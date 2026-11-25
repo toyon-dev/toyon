@@ -1,23 +1,59 @@
-# Inter: licence
+# The prose faces: licences
 
-`inter.woff2` is a modified version of Inter 4.1 by Rasmus Andersson
-(https://github.com/rsms/inter), built from the release's `InterVariable.ttf`. The upstream
-licence follows the list of changes, unaltered.
+The shell ships five proportional faces, each cut from its upstream release and each under the
+SIL Open Font License 1.1, reproduced once at the end of this file. Inter is the shell's prose
+face; the other four are the choices of the font setting.
 
-Changes from upstream:
+Every file is cut the same way: the weight axis to 400-700, the character set to Latin,
+punctuation, currency, arrows, mathematical operators and technical symbols, and the features to
+the ones on by default plus the figure styles, so an optional stylistic set or character variant
+a face carries upstream is not in its file. No outline is redrawn. Where a file differs further,
+its entry says how.
 
-- The weight axis is cut to 400-700. The optical size axis is whole.
-- The lowercase l with a tail (`cv05`) is the default shape. Its lookup is added to the `ccmp`
-  feature, so the other features still apply on top of it in upstream's lookup order.
-- The character set is cut to Latin, punctuation, currency, arrows, mathematical operators and
-  technical symbols. The circled and squared character sets (`ss05`, `ss06`) are dropped; the
-  other character variants and stylistic sets are kept.
+## Inter
 
-## Upstream licence
+`inter.woff2`, from `InterVariable.ttf` in Inter 4.1 (https://github.com/rsms/inter).
 
-```
 Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter)
 
+- The lowercase l with a tail (`cv05`) is the default shape. Its lookup is added to the `ccmp`
+  feature, so the other features still apply on top of it in upstream's lookup order.
+- The optical size axis is whole.
+- The character variants and stylistic sets are kept, apart from the circled and squared
+  character sets (`ss05`, `ss06`).
+
+## Overused Grotesk
+
+`overused-grotesk.woff2`, from `OverusedGrotesk-VF.ttf`, version 0.600
+(https://github.com/RandomMaerks/Overused-Grotesk).
+
+Copyright (c) 2023-2026, Bao Nguyen/RandomMaerks (rmforbusiness@gmail.com).
+
+## Geist
+
+`geist.woff2`, from `Geist[wght].ttf`, version 1.800 (https://github.com/vercel/geist-font).
+
+Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
+
+## Public Sans
+
+`public-sans.woff2`, from `PublicSans[wght].ttf`, version 2.001
+(https://github.com/uswds/public-sans).
+
+Copyright 2015 The Public Sans Project Authors (https://github.com/uswds/public-sans)
+
+## Roboto
+
+`roboto.woff2`, from `Roboto[wdth,wght].ttf`, version 3.015
+(https://github.com/googlefonts/roboto-classic).
+
+Copyright 2011 The Roboto Project Authors (https://github.com/googlefonts/roboto-classic)
+
+- The width axis is fixed at its normal width.
+
+## SIL Open Font License 1.1
+
+```
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
 http://scripts.sil.org/OFL

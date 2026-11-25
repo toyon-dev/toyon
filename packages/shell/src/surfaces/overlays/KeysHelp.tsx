@@ -7,6 +7,7 @@ import {
   resolveTheme,
 } from "@toyon/shared";
 import { useEffect } from "react";
+import { uiFaceLabel, useUiFace } from "../../app/uiFace.ts";
 import { CHECK_SETTLE_MS, versionRow } from "../../app/versionRow.ts";
 import { agentItems, notReady } from "../../state/actions/agent.ts";
 import { projectItems } from "../../state/actions/project.ts";
@@ -40,6 +41,7 @@ export function KeysHelp() {
   const themes = useStore((s) => s.themes);
   const chatSide = useStore((s) => s.chatSide);
   const keepAwake = useStore((s) => s.keepAwake);
+  const uiFace = useUiFace();
   const dark = useDarkNow();
   const agents = useStore((s) => s.agents);
   // the worktree's project, not the rail's: a guest row's settings are its own project's
@@ -99,6 +101,12 @@ export function KeysHelp() {
             <span className="keys-d">theme</span>
             <Button variant="field" mono onClick={() => open({ a: "open", overlay: { kind: "theme", slot: "theme" } })}>
               {resolveTheme(prefs, themes, dark).name}
+            </Button>
+          </div>
+          <div className="keys-setting">
+            <span className="keys-d">font</span>
+            <Button variant="field" mono onClick={() => open({ a: "open", overlay: { kind: "font" } })}>
+              {uiFaceLabel(uiFace)}
             </Button>
           </div>
           {/* two values, so the row is the switch: a press flips it and nothing opens */}

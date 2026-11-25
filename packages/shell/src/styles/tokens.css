@@ -32,7 +32,7 @@
    the browser draws the tighter display cut as the size grows, the way the system face does. The
    file is cut to Latin, punctuation, arrows and key symbols; any other script falls through to
    the system face behind it in --face-ui. The l with a tail is the file's own default
-   (src/fonts/LICENSE-inter.md lists the changes) and not a font-feature-settings rule: every
+   (src/fonts/LICENSE-sans.md lists the changes) and not a font-feature-settings rule: every
    --type-* token is a `font` shorthand, which resets that property on each element that takes
    one, so a rule on the root would reach almost nothing. There is no italic file; an emphasis is
    the upright slanted by the browser. */
@@ -41,6 +41,35 @@
   font-weight: 400 700;
   font-display: swap;
   src: url("../fonts/inter.woff2") format("woff2");
+}
+/* The other faces of the font setting (app/uiFace.ts), each one variable file cut the way Inter's
+   is. A browser fetches an @font-face's file only once a rule asks for its family, and nothing
+   does until the setting writes that family into --face-ui, so a face nobody picked costs no
+   download. Each family is named in full: an installed copy under the same name is not what
+   draws, the file is. */
+@font-face {
+  font-family: "Overused Grotesk";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/overused-grotesk.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Geist";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/geist.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Public Sans";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/public-sans.woff2") format("woff2");
+}
+@font-face {
+  font-family: "Roboto";
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("../fonts/roboto.woff2") format("woff2");
 }
 
 @layer tokens {

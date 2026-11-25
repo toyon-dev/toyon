@@ -124,6 +124,7 @@ describe("buildCommands", () => {
     const hits = filterCommands(cmds, "theme").map((c) => c.label);
     expect(hits.sort()).toEqual([
       "theme: dark slot override…",
+      "theme: font…",
       "theme: import a VS Code theme…",
       "theme: light or dark…",
       "theme: light slot override…",

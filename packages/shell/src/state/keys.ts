@@ -49,6 +49,8 @@ export const STORAGE = {
   clipboardOffer: "toyon-clipboard-offer",
   /** "1" while the phone frame stands its dark theme on black, for an OLED panel */
   blackGround: "toyon-black",
+  /** the prose face this browser reads the shell in (app/uiFace.ts); absent for the default */
+  uiFace: "toyon-ui-face",
   /** "1" once the composer's one-time offer to install Toyon as an app was pressed or turned down */
   installOffered: "toyon-install-offered",
   /** every project's layout, keyed by repo id: {"<repo>":{changes,changesTab,chat,term,design}} */
@@ -85,6 +87,7 @@ export const WINDOW_KEYS: readonly Key[] = [
   STORAGE.chatSide,
   STORAGE.clipboardOffer,
   STORAGE.blackGround,
+  STORAGE.uiFace,
   STORAGE.installOffered,
   STORAGE.layouts,
   STORAGE.token,

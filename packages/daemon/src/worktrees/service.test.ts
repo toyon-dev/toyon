@@ -1058,6 +1058,8 @@ describe("open a ref", () => {
     expect(wt.from).toEqual({ kind: "branch", ref: "feat" });
     expect(wt.path.startsWith(w.paths.worktreesDir)).toBe(true);
     expect((await git(wt.path, "branch", "--show-current")).out).toBe("feat");
+    expect((await git(wt.path, "status", "--porcelain")).out).toBe("");
+    expect(existsSync(join(wt.path, "README.md"))).toBe(true);
     expect(w.procs.get(wt.id)?.started.map((p) => p.name)).toEqual(["web"]);
     expect(w.agents.get(wt.id)?.sent ?? []).toEqual([]);
     // nothing was sent, so it sorts by when it was made

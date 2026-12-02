@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { parseWorktreeList, unquote } from "./worktrees.ts";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { sh, tmpRepo } from "../../test/helpers/tmp-repo.ts";
+import { GIT } from "./exec.ts";
+import { withRepoLock } from "./lock.ts";
+import { listWorktrees, parseWorktreeList, unquote, writeAdded } from "./worktrees.ts";
 
 describe("unquote", () => {
   test("reads git's C-style quoting: octal bytes as UTF-8, letter escapes, a quote and a backslash", () => {
@@ -119,5 +124,59 @@ describe("parseWorktreeList", () => {
 
   test("empty output", () => {
     expect(parseWorktreeList("")).toEqual([]);
+  });
+});
+
+describe("writeAdded", () => {
+  test("writes the files of a worktree added with no checkout, on the branch the add made", async () => {
+    const t = tmpRepo();
+    try {
+      const wt = join(dirname(t.repo), "wt");
+      sh(t.repo, GIT, "worktree", "add", "-q", "--no-checkout", "-b", "feat", wt, "main");
+      expect(existsSync(join(wt, "README.md"))).toBe(false);
+      await writeAdded(t.repo, wt);
+      expect(readFileSync(join(wt, "README.md"), "utf8")).toBe("hello\n");
+      expect(sh(wt, GIT, "status", "--porcelain")).toBe("");
+      expect(sh(wt, GIT, "branch", "--show-current")).toBe("feat");
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  test("the write goes through while the repo lock is held, as it is for the length of a land", async () => {
+    const t = tmpRepo();
+    try {
+      const wt = join(dirname(t.repo), "wt");
+      sh(t.repo, GIT, "worktree", "add", "-q", "--no-checkout", "--detach", wt, "main");
+      let free = () => {};
+      const held = withRepoLock(
+        t.repo,
+        () =>
+          new Promise<void>((r) => {
+            free = r;
+          }),
+      );
+      await writeAdded(t.repo, wt);
+      expect(existsSync(join(wt, "README.md"))).toBe(true);
+      free();
+      await held;
+    } finally {
+      t.cleanup();
+    }
+  });
+
+  test("a write that fails takes the registration with it", async () => {
+    const t = tmpRepo();
+    try {
+      const wt = join(dirname(t.repo), "wt");
+      sh(t.repo, GIT, "worktree", "add", "-q", "--no-checkout", "--detach", wt, "main");
+      // another git holds this worktree's index, so the reset cannot write it
+      writeFileSync(join(sh(wt, GIT, "rev-parse", "--absolute-git-dir"), "index.lock"), "");
+      await expect(writeAdded(t.repo, wt)).rejects.toThrow("git reset --hard failed");
+      expect((await listWorktrees(t.repo)).map((x) => x.path)).toHaveLength(1);
+      expect(existsSync(wt)).toBe(false);
+    } finally {
+      t.cleanup();
+    }
   });
 });

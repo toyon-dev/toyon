@@ -23,8 +23,9 @@ import type { Paths } from "../core/paths.ts";
 import type { StateStore } from "../core/state.ts";
 import { commitOf } from "../git/archive.ts";
 import { git, gitOrThrow, lockfileHash } from "../git/exec.ts";
-import { withLock, withRepoLock } from "../git/lock.ts";
+import { withRepoLock } from "../git/lock.ts";
 import { filesBetween } from "../git/status.ts";
+import { writeAdded } from "../git/worktrees.ts";
 import { configFor } from "../repos/config.ts";
 import type { RunService } from "../runs/service.ts";
 import { STAGGER_MS } from "../runtime/idle.ts";
@@ -175,12 +176,8 @@ export class SparePool {
     let cut = () => {};
     const added = (async () => {
       if (existsSync(wt.path)) return;
-      // the repo lock covers what is shared, the worktree list and the refs; the files are this
-      // worktree's alone and are written outside it, so a land or a branch write never waits on
-      // a checkout of a large tree. Checkouts of one repo still take turns, on a key of their
-      // own: two 30k-file writes at once contend for the disk and both come later. The write
-      // stands on the row as a setup stage, the one line a reserved row has to show, and the one
-      // a claim of it keeps showing.
+      // the write stands on the row as a setup stage, the one line a reserved row has to show,
+      // and the one a claim of it keeps showing
       const run = this.d.runs.begin(wt.id, "setup", {
         // the tree is not written yet, so the ceiling is the repo's; setup's own is the base's
         timeoutMs: timeoutFor(repo.config, "setup"),
@@ -191,7 +188,7 @@ export class SparePool {
         await withRepoLock(repo.path, () =>
           gitOrThrow(repo.path, "worktree", "add", "--detach", "--no-checkout", wt.path, baseOf(repo)),
         );
-        await withLock(`checkout:${repo.path}`, () => gitOrThrow(wt.path, "reset", "--hard"));
+        await writeAdded(repo.path, wt.path);
       } finally {
         this.writing.delete(wt.id);
         run.finish(0);

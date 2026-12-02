@@ -5,7 +5,10 @@
 // long gone, and only git filters them out (it reports those as prunable, if at all).
 // The parser is pure; the function around it shells out through git/exec.
 
-import { git } from "./exec.ts";
+import { availableParallelism } from "node:os";
+import { log } from "../core/log.ts";
+import { GIT, git, run } from "./exec.ts";
+import { withLock, withRepoLock } from "./lock.ts";
 
 export interface GitWorktree {
   /** absolute path to the worktree's directory */
@@ -105,4 +108,37 @@ export async function listWorktrees(repoPath: string): Promise<GitWorktree[]> {
   const r = await git(repoPath, "worktree", "list", "--porcelain");
   if (!r.ok || !r.out) return [];
   return parseWorktreeList(r.out);
+}
+
+/**
+ * How many processes git writes a tree's files on. One wrote a 97k-file tree in 8.2s on APFS and
+ * four in 4.8s; eight, and one per core, both came later than four. Git keeps a tree of under a
+ * hundred files on one process whatever this says. In the environment rather than `-c`, so the
+ * command still reads `reset --hard` in the log and in the spawn counts.
+ */
+const CHECKOUT_ENV: Record<string, string> = {
+  GIT_CONFIG_COUNT: "1",
+  GIT_CONFIG_KEY_0: "checkout.workers",
+  GIT_CONFIG_VALUE_0: String(Math.min(4, availableParallelism())),
+};
+
+/**
+ * Write the files of a worktree that `worktree add --no-checkout` registered.
+ *
+ * The add is the caller's, under the repo lock, which covers what is shared: the worktree list
+ * and the refs. The files are this worktree's alone and are written outside that lock, so a land
+ * or a branch write never waits on the checkout of a large tree. Checkouts of one repo still take
+ * turns, on a key of their own: two 30k-file writes at once contend for the disk and both come
+ * later. Call it outside the repo lock: the undo below takes it.
+ *
+ * A write that fails takes the registration with it, as a one-step add that fails does: a
+ * directory git lists with half a tree in it would come back as a found worktree. A branch the
+ * add made stays, since this cannot tell it from one that was already there.
+ */
+export async function writeAdded(repoPath: string, wtPath: string): Promise<void> {
+  const r = await withLock(`checkout:${repoPath}`, () => run(GIT, ["reset", "--hard"], wtPath, CHECKOUT_ENV));
+  if (r.ok) return;
+  const gone = await withRepoLock(repoPath, () => git(repoPath, "worktree", "remove", "--force", wtPath));
+  if (!gone.ok) log.warn("git", `a worktree whose checkout failed is still registered at ${wtPath}`, gone.err);
+  throw new Error(`git reset --hard failed (${r.exit}): ${r.err}`);
 }

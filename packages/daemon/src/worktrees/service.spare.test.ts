@@ -47,6 +47,10 @@ describe("spare pool", () => {
     expect(wt.id).not.toBe(spare.id);
     expect(wt.kind).toBe("worktree");
     expect(wt.title).toBe("A piece");
+    // its tree is written by the time the row exists, on the branch the add made
+    expect(existsSync(join(wt.path, "README.md"))).toBe(true);
+    expect((await git(wt.path, "status", "--porcelain")).out).toBe("");
+    expect((await git(wt.path, "branch", "--show-current")).out).toBe(wt.branch);
     // the spare is untouched: same id, still the spare, nothing sent into its agent, so the box
     // keyed on its id still holds what was typed, and the person's own send still claims it
     expect(spare.kind).toBe("spare");

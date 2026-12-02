@@ -77,7 +77,7 @@ import { withRepoLock } from "../git/lock.ts";
 import { logCommits, rangeSubjects, commitFiles as readCommitFiles } from "../git/log.ts";
 import { type StatusRead, statusFiles, treeEmpty } from "../git/status.ts";
 import { dropTurnRefs, markTurn } from "../git/turn.ts";
-import { listWorktrees } from "../git/worktrees.ts";
+import { listWorktrees, writeAdded } from "../git/worktrees.ts";
 import { configFor, settingsLines } from "../repos/config.ts";
 import { isInside } from "../repos/create.ts";
 import { type RunHandle, RunService } from "../runs/service.ts";
@@ -573,8 +573,9 @@ export class WorktreeService {
     // born on the base, which under a remote base is a remote-tracking ref: --no-track, or git
     // would set the new branch's upstream to origin/main and a push of it would go there
     await withRepoLock(repo.path, () =>
-      gitOrThrow(repo.path, "worktree", "add", "--no-track", "-b", branch, wtPath, baseOf(repo)),
+      gitOrThrow(repo.path, "worktree", "add", "--no-checkout", "--no-track", "-b", branch, wtPath, baseOf(repo)),
     );
+    await writeAdded(repo.path, wtPath);
 
     const wt: WorktreeInfo = {
       id,
@@ -767,9 +768,9 @@ export class WorktreeService {
       const out = (await listWorktrees(repo.path)).find((w) => w.branch === branch);
       if (out) throw new UserError(`${branch} is already checked out at ${out.path}`);
       if (kind === "branch") {
-        await gitOrThrow(repo.path, "worktree", "add", wtPath, ref);
+        await gitOrThrow(repo.path, "worktree", "add", "--no-checkout", wtPath, ref);
       } else if (kind === "remote") {
-        await gitOrThrow(repo.path, "worktree", "add", "--track", "-b", ref, wtPath, `origin/${ref}`);
+        await gitOrThrow(repo.path, "worktree", "add", "--no-checkout", "--track", "-b", ref, wtPath, `origin/${ref}`);
       } else {
         // the base repo exposes every PR's head under refs/pull, fork or not, so no second remote
         // is needed; a credential prompt would hang a daemon, so it fails instead
@@ -780,9 +781,10 @@ export class WorktreeService {
           NO_PROMPT,
         );
         if (!f.ok) throw new UserError(`could not fetch PR #${number}: ${f.err.slice(-200)}`);
-        await gitOrThrow(repo.path, "worktree", "add", wtPath, branch);
+        await gitOrThrow(repo.path, "worktree", "add", "--no-checkout", wtPath, branch);
       }
     });
+    await writeAdded(repo.path, wtPath);
 
     const wt: WorktreeInfo = {
       id: shortId(),
@@ -1879,8 +1881,11 @@ export class WorktreeService {
           branch = `toyon/${slug}-${n++}`;
           r = await git(wt.path, "branch", "-m", wt.branch, branch);
         }
-        if (r.ok) wt.branch = branch;
-        else stayed = r.err.trim() || `git branch -m ${branch} failed`;
+        if (r.ok) {
+          wt.branch = branch;
+          // a read that began on the old name would hand it back to the record as the checkout's
+          this.tree.invalidate(wt.id);
+        } else stayed = r.err.trim() || `git branch -m ${branch} failed`;
       }
       wt.title = clean;
       delete wt.unnamed;

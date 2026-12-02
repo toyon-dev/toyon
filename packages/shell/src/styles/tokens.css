@@ -218,15 +218,18 @@
    *               second.
    *
    * Editor.tsx and XTerm.tsx read --face-mono off the root because their editors want a string.
-   * The prose face is the device's own. system-ui is the name every browser resolves; Chromium
-   * does not know -apple-system and falls through it to sans-serif, which on a Mac is Helvetica.
-   * -apple-system stays for a browser older than system-ui. Both resolve optical sizing on Apple
-   * platforms; naming "SF Pro Text" pins the Text cut and defeats the switch to Display at larger
-   * sizes. The mono fallbacks are Toyon Mono's own family (Menlo is DejaVu Sans Mono with Apple's
-   * tweaks, DejaVu is Vera): the same cell and x-height, so the swap once the woff2 is in moves
-   * nothing. SF Mono shares the cell but not the x-height and reflowed every line, so it and
-   * ui-monospace, which is SF Mono on a Mac, are out. */
-    --face-ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+   * The prose face is Helvetica, named first on purpose: on an Apple device system-ui alone would
+   * give San Francisco, and Helvetica is the one the shell is meant to be read in. Where a device
+   * has no Helvetica the stack lands on a face of nearly its measure, so a line breaks at nearly
+   * the same word everywhere and nothing is fetched: Arial on Windows, drawn to Helvetica's
+   * widths, and through system-ui Roboto on Android, whose x-height and line width at the body
+   * size are within about 1% of Helvetica's. system-ui is the name every browser resolves for
+   * the device's own face; Chromium does not know -apple-system, which stays for a browser older
+   * than system-ui. The mono fallbacks are Toyon Mono's own family (Menlo is DejaVu Sans Mono
+   * with Apple's tweaks, DejaVu is Vera): the same cell and x-height, so the swap once the woff2
+   * is in moves nothing. SF Mono shares the cell but not the x-height and reflowed every line, so
+   * it and ui-monospace, which is SF Mono on a Mac, are out. */
+    --face-ui: Helvetica, Arial, system-ui, -apple-system, "Segoe UI", sans-serif;
     --face-mono: "Toyon Mono", Menlo, "DejaVu Sans Mono", "Bitstream Vera Sans Mono", monospace;
 
     /* Type is two families by two tiers, plus one rung above for the things that arrive. Each token

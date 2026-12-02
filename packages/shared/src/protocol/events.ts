@@ -428,7 +428,9 @@ export type AgentEvent =
     }
   /** prose a subagent wrote, going to the row that spawned it rather than the transcript. It reads
    * as the main agent's own writing anywhere else, and the panel is where the rest of that call's
-   * work already is. Superseded by the `tool-end` output, which is the report it finished with. */
+   * work already is. Superseded by the `tool-end` output, which is the report it finished with.
+   * What a command the daemon itself watches printed (a `!` command, a landing step, one sent to
+   * the background) comes the same way; a command the agent runs is `ToolOutput`, off the record. */
   | { type: "tool-delta"; toolId: string; text: string }
   /** `images` are the pictures the call returned, which the row shows in place of output it has
    * none of: a read of a png says nothing in words. `detached` is a spawn whose call returned with
@@ -649,6 +651,17 @@ export type AgentEvent =
       choiceId?: string;
       ts: number;
     };
+
+/** What a command the agent is running has printed, for the row of its call. Sent to the tabs
+ * watching as it comes and never written to the transcript: the call's `tool-end` carries the
+ * output the row keeps, and a chat pays for a command's output once. `text` adds to what the row
+ * holds, unless `replace` says it takes the place of all of it: the adapter fell behind the
+ * command and sent the last of what it printed, or a tab has only now started watching. */
+export interface ToolOutput {
+  toolId: string;
+  text: string;
+  replace?: true;
+}
 
 /** one line of a worktree's transcript: the daemon numbers each event as it lands, and the number
  * is what a backfill, a live frame and a chat search all name a row by */

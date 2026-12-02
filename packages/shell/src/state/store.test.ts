@@ -892,6 +892,29 @@ describe("chat folding", () => {
     const tools = done.local.a?.chat.filter((i) => i.kind === "tool") ?? [];
     expect(tools.map((t) => (t.kind === "tool" ? [t.output, t.done] : null))).toEqual([["the report", true]]);
   });
+  test("a running command's output fills its row, replaces it when told to, and never follows the end", () => {
+    const out = (text: string, replace?: true): Action =>
+      server({ t: "tool-output", worktreeId: "a", toolId: "t1", text, ...(replace ? { replace } : {}) });
+    const start = agent("a", {
+      type: "tool-start",
+      toolId: "t1",
+      name: "Bash",
+      input: { command: "make" },
+      kind: "execute",
+    });
+    const row = (s: ReturnType<typeof run>) => {
+      const tool = s.local.a?.chat.find((i) => i.kind === "tool");
+      return tool?.kind === "tool" ? [tool.output, tool.done] : null;
+    };
+    const s = run([hello(wt("a")), start, out("line 1\n"), out("line 2\n")]);
+    expect(row(s)).toEqual(["line 1\nline 2\n", false]);
+    expect(row(run([out("line 90\n", true), out("line 91\n")], s))).toEqual(["line 90\nline 91\n", false]);
+    // the result is the row's output for good, and a chunk for a row that is not there is let go
+    const ended = run([agent("a", { type: "tool-end", toolId: "t1", output: "```console\nall\n```" })], s);
+    expect(row(run([out("late\n")], ended))).toEqual(["```console\nall\n```", true]);
+    const none = run([hello(wt("a"))]);
+    expect(run([out("x")], none).local.a?.chat ?? []).toEqual(none.local.a?.chat ?? []);
+  });
   test("tool-update refines a running tool row in place", () => {
     const s = run([
       hello(wt("a")),

@@ -67,6 +67,7 @@ import type {
   ThemePrefs,
   ToolImage,
   ToolKind,
+  ToolOutput,
   TrunkStatus,
   UpdateCheck,
   UpdateState,
@@ -3528,6 +3529,11 @@ function onServer(s: State, msg: StoreServerMsg): State {
         ...l,
         log: applyLog(l.log.slice(-400), msg.proc, msg.line, msg.retract),
       }));
+    case "tool-output":
+      return withLocal(s, msg.worktreeId, (l) => {
+        const chat = applyOutput(l.chat, msg);
+        return chat === l.chat ? l : { ...l, chat, chatAt: Date.now() };
+      });
     case "agent": {
       const ev = msg.event;
       const id = msg.worktreeId;
@@ -3844,6 +3850,15 @@ function repeats(message: string, prose: string): boolean {
  * can land on as they start: a message, and prose, which keeps its first delta's seq while the rest
  * stream in. A coalesced backfill names a run by its first seq too, so a row has one name whether it
  * arrived live or on a subscribe. */
+/** What a running command printed, onto the row of its call. A call that has ended holds its
+ * result, which is the whole output and the row's for good; a chunk that trails it changes nothing. */
+function applyOutput(items: ChatItem[], output: ToolOutput): ChatItem[] {
+  const idx = items.findLastIndex((i) => i.kind === "tool" && i.id === output.toolId);
+  const tool = items[idx] as Extract<ChatItem, { kind: "tool" }> | undefined;
+  if (!tool || tool.done) return items;
+  return items.with(idx, { ...tool, output: output.replace ? output.text : (tool.output ?? "") + output.text });
+}
+
 function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatItem[] {
   const last = items[items.length - 1];
   const stamp = seq === undefined ? {} : { seq };

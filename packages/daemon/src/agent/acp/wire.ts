@@ -60,16 +60,41 @@ const CLAUDE: AdapterWire = {
       gap:
         "Nothing says a call started running: `tool_call` when it is written, then one update with " +
         "`completed` or `failed` when it returns. The `in_progress` beats since 0.95.0 ride Claude Code's " +
-        "tool progress, seconds into a long tool, never at the start. A foreground command's output streams " +
-        "since 0.108.0, as `_meta.terminal_output_delta` on updates with no status, and only to a client " +
-        "declaring that key.",
+        "tool progress, seconds into a long tool, never at the start. A command's output (terminalChannel) " +
+        "starts three seconds into it, so its first chunk is a late sign, and a quick command gives none.",
       here:
         "session.ts holdInput releases a held input after a quiet second, so a running call does not read " +
-        "as still being written; the shell counts the oldest open call as the one executing. Flag: the timer.",
+        "as still being written; the shell counts the oldest open call as the one executing. A command's " +
+        "first chunk of output releases a held input too (map.ts), as any update that is not a refine does. " +
+        "Flag: the timer.",
       upstream:
         "Owed to agentclientprotocol/claude-agent-acp: a PreToolUse hook sending `in_progress` on the call's " +
         "id (0.95.0 has one, for v2 Edit and Write previews only). Then mapUpdate forwards it as the start " +
         "stamp and the shell shines from it rather than from the head of the batch.",
+      open: true,
+    },
+    terminalChannel: {
+      gap:
+        "A command's output comes on private `_meta` keys, to a client declaring " +
+        "`clientCapabilities._meta.terminal_output_delta`, and declaring it moves every command's result " +
+        "there as well. While a command runs (since 0.108.0): updates with no status carrying " +
+        "`terminal_output_delta`, text to add, or `terminal_output`, the whole output again, polled every " +
+        "half second once Claude Code has made the command a task, three seconds in. The result: the " +
+        "whole output on one of the same keys, then a second update with the status and `terminal_exit`, " +
+        "and no text content block. Nothing tells the result's output from a chunk of a command still " +
+        "running. A command sent to the background gets `terminal_exit` with a null code when its task " +
+        "ends, on an update with no status.",
+      here:
+        "session.ts declares the key at initialize. map.ts keeps the text per call (terminalOf), ends the " +
+        "row with it fenced as the adapter fences the content block it replaces (endOf), and reads a " +
+        "backgrounded command's notice off it. session.ts holdOutput sends a chunk to the tabs watching " +
+        "the row, never to the transcript, 100 ms after it arrives unless the status came first, so a " +
+        "result is not sent as a chunk and again as the end. The " +
+        "late exit of a backgrounded command goes unread: it has no code, and the session log's notice " +
+        "has. No flag: an agent that sends none of the keys is read as before.",
+      upstream:
+        "The keys are the terminal extension Zed's adapters started; ACP v2 has display terminals of its " +
+        "own. Not asked: the status on the update that carries the result's output would retire the hold.",
       open: true,
     },
     cutCallUnreported: {
@@ -108,7 +133,7 @@ const CLAUDE: AdapterWire = {
     backgroundFinish: {
       gap:
         "A command sent to the background returns at once with a task id and an output path, and the wire " +
-        "never mentions it again.",
+        "says nothing more of it but a `terminal_exit` with no code when its task ends (terminalChannel).",
       here:
         "background.ts tails the output file into the row and reads the finish off Claude Code's own session " +
         "log, on four strings toyon does not own. A task the agent stops gets no notice there, and its row " +
@@ -357,6 +382,23 @@ const CODEX: AdapterWire = {
       upstream: "The adapter's spelling; see Claude's elicitSpelling.",
       open: true,
     },
+    terminalChannel: {
+      gap:
+        "A command's output comes only on the `_meta` terminal keys, whatever the client declares: " +
+        "`terminal_output_delta` chunks as the command prints, the last of them (the whole output of a " +
+        "quick command) on the update that carries the status, and `terminal_exit` beside it. A command " +
+        "given no terminal (a read, a listing) sends `rawOutput: { exit_code }` in place of the exit. " +
+        "No content block carries the output, and `rawOutput` never does. What a command prints first can " +
+        "be missing altogether: of a command printing a line a second, the first line never reached the " +
+        "wire in four runs of four.",
+      here:
+        "map.ts reads the keys as it reads Claude's (terminalOf), so the row fills as the command prints, " +
+        "off the transcript, and ends with the output fenced; exitCodeOf reads the raw exit code, which " +
+        "is never printed. " +
+        "No flag.",
+      upstream: "Not reported: the lost first chunk is the adapter's or Codex's own, and nothing here can restore it.",
+      open: true,
+    },
     subagentFlat: {
       gap:
         "Subagents arrive as lifecycle calls only ('Start subagent x', 'Complete subagent x'); no child call is " +
@@ -583,9 +625,12 @@ export const PROTOCOL: AdapterWire = {
     withheldCapabilities: {
       gap:
         "Capabilities toyon does not declare, so the agent never sends what rides on them: client fs (the " +
-        "agent edits with its own tools), a client terminal (terminal content blocks are dropped), URL " +
+        "agent edits with its own tools), a client terminal (a terminal content block is a marker with " +
+        "nothing behind it; a command's output comes on the adapters' `_meta` terminal keys instead), URL " +
         "elicitation (a browser mid-turn), `session.notices`, and the AIR meta above.",
-      here: "session.ts initialize declares form elicitation and terminal-auth only. No flag.",
+      here:
+        "session.ts initialize declares form elicitation, terminal-auth and `terminal_output_delta` only. " +
+        "No flag.",
       upstream: "Toyon's choice per capability; notices and URL elicitation are the two worth revisiting.",
       open: true,
     },

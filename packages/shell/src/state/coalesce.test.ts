@@ -110,6 +110,18 @@ describe("coalesceDeltas", () => {
     ]);
   });
 
+  test("a running command's output goes straight through and leaves held text for its tick", () => {
+    const h = harness();
+    const out: StoreServerMsg = { t: "tool-output", worktreeId: "wt", toolId: "t1", text: "line\n" };
+    h.push(text(1, "a"));
+    h.push(text(2, "b"));
+    h.push(out);
+    h.push(text(3, "c"));
+    expect(h.out).toEqual([text(1, "a"), out]);
+    h.advance(STREAM_TICK_MS);
+    expect(h.out).toEqual([text(1, "a"), out, text(2, "bc")]);
+  });
+
   test("text for another message, or another worktree, starts its own run", () => {
     const h = harness();
     h.push(think(1, "hm"));

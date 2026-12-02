@@ -12,6 +12,7 @@ import type {
   ModelChoice,
   ProcState,
   QueuedMessage,
+  ToolOutput,
   WorktreeInfo,
 } from "@toyon/shared";
 import type { OptionCategory } from "../agent/acp/options.ts";
@@ -23,6 +24,8 @@ export interface HubEvents {
   /** one line of a proc's output; `retract` is how many of its last lines this one redraws over */
   log: (worktreeId: string, proc: string, line: string, retract?: number) => void;
   agent: (worktreeId: string, seq: number, event: AgentEvent) => void;
+  /** what a command the agent is running printed, for the tabs watching: on no transcript */
+  toolOutput: (worktreeId: string, output: ToolOutput) => void;
   agentStatus: (worktreeId: string, status: AgentStatus) => void;
   /** a row held open past the turn (a command in the background, a wakeup booked) opened or
    * closed: the rows carry the count, and nothing else moves, so only the rows frame listens */

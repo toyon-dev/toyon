@@ -240,6 +240,8 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
       ...backfillOf(agent.transcript(), msg.since),
       log: s.runtime.recentLogs(msg.worktreeId),
     });
+    // what a command running now has printed is on no transcript: the row gets it here, whole
+    for (const output of agent.output?.() ?? []) ctx.reply({ t: "tool-output", worktreeId: msg.worktreeId, ...output });
     ctx.reply({ t: "queue", worktreeId: msg.worktreeId, items: agent.queueItems });
     ctx.reply({ t: "agent-commands", worktreeId: msg.worktreeId, commands: agent.commands });
     await gitAndPages(s, ctx, msg.worktreeId);

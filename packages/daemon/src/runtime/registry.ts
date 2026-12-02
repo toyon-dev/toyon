@@ -321,6 +321,7 @@ function defaultAgent(
     getSessionId: () => d.state.session(wt.id),
     setSessionId: (id) => d.state.setSession(wt.id, id),
     onEvent: (event, seq) => d.hub.emit("agent", wt.id, seq, event),
+    onOutput: (output) => d.hub.emit("toolOutput", wt.id, output),
     onStatus: (status) => d.hub.emit("agentStatus", wt.id, status),
     onHolding: () => d.hub.emit("agentHolding", wt.id),
     beforeTurn: async () => d.turnStarting?.(wt.id),

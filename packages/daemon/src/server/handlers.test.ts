@@ -603,6 +603,34 @@ describe("handlers", () => {
     });
   });
 
+  test("a tab that subscribes while a command runs is sent what its row holds, after the transcript", async () => {
+    const { services, ctx, replies, repo, agents } = make();
+    const r = await services.repos.register(repo);
+    r.needsSetup = false;
+    const task = await services.worktrees.create(r.id, "a task");
+    // made by the first subscribe; a second socket is the tab that comes late
+    await opened(task.id, ctx, services);
+    const agent = agents.get(task.id)!;
+    agent.note({ type: "tool-start", toolId: "c1", name: "Bash", input: { command: "make" }, kind: "execute" });
+    Object.assign(agent, { output: () => [{ toolId: "c1", text: "cc main.c\n", replace: true }] });
+    ctx.unsubscribe(task.id);
+    replies.length = 0;
+    await dispatch({ t: "subscribe", worktreeId: task.id }, ctx, services);
+    const kinds = replies.map((m) => m.t);
+    expect(kinds.indexOf("tool-output")).toBe(kinds.indexOf("backfill") + 1);
+    expect(replies.find((m) => m.t === "tool-output")).toEqual({
+      t: "tool-output",
+      worktreeId: task.id,
+      toolId: "c1",
+      text: "cc main.c\n",
+      replace: true,
+    });
+    // the output is on no transcript: the backfill holds the call and nothing it printed
+    const backfill = replies.find((m) => m.t === "backfill");
+    if (backfill?.t !== "backfill") throw new Error("expected a backfill");
+    expect(backfill.events.some((e) => e.event.type === "tool-delta")).toBe(false);
+  });
+
   test("an edit reaches a subscriber as a new tree state, and the same tree again sends nothing", async () => {
     const { services, ctx, replies, repo } = make();
     const r = await services.repos.register(repo);

@@ -84,7 +84,9 @@ export function coalesceDeltas(
       }
       return;
     }
-    flush();
+    // a running command's output belongs to its own row and rides no transcript order: it goes
+    // through as it is, already paced by the daemon, and leaves the text held for the tick alone
+    if (msg.t !== "tool-output") flush();
     deliver(msg);
   };
 }

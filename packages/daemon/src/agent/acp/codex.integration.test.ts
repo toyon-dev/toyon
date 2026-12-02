@@ -176,6 +176,41 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
     }
   }, 300_000);
 
+  test("a command's output reaches its row while it runs, and the row ends with all of it", async () => {
+    // what the row is sent as the command runs, each with how far the transcript had got
+    const chunks: Array<{ at: number; toolId: string; text: string }> = [];
+    const { t, events, session, settle, trace } = world({
+      mode: () => "auto",
+      onOutput: (o) => chunks.push({ at: events.length, toolId: o.toolId, text: o.text }),
+    });
+    try {
+      session.send(
+        // Codex sends a command's output nowhere but its terminal keys, chunk by chunk
+        `Run exactly this shell command and nothing else, then reply with only the word ok: python3 -u -c 'import time; [(print("line", i, flush=True), time.sleep(1)) for i in range(6)]'`,
+      );
+      await settle();
+      expect(session.status).toBe("idle");
+      const start = events.find((e) => e.type === "tool-start" && e.kind === "execute") as { toolId: string };
+      expect(start, `no command started: ${trace()}`).toBeDefined();
+      const ofCall = events.filter((e) => "toolId" in e && e.toolId === start.toolId);
+      const end = ofCall.findIndex((e) => e.type === "tool-end");
+      expect(end, "the command never ended").toBeGreaterThan(-1);
+      const endAt = events.indexOf(ofCall[end]!);
+      expect(chunks.length, "nothing reached the row while the command ran").toBeGreaterThan(1);
+      expect(chunks.every((c) => c.toolId === start.toolId && c.at <= endAt)).toBe(true);
+      expect(events.some((e) => e.type === "tool-delta")).toBe(false);
+      // from the second line: at 2.13.0 what a command prints first never reaches the wire
+      const lines = Array.from({ length: 5 }, (_, i) => `line ${i + 1}`).join("\n");
+      const ended = ofCall[end] as { output?: string; isError?: boolean };
+      expect(ended.output).toMatch(/^```console\n/);
+      expect(ended.output).toContain(`${lines}\n\`\`\``);
+      expect(ended.isError).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
   test("a stop mid-command ends the turn at the press, and the next message is answered", async () => {
     const { t, events, session, settle, trace } = world({ mode: () => "auto" });
     try {

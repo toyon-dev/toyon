@@ -20,10 +20,12 @@ import {
   TOOL_SEARCH,
   TOYON_MCP_SERVER,
   type ToolImage,
+  type ToolOutput,
   writingCall,
 } from "@toyon/shared";
 import { log } from "../../core/log.ts";
 import { toolImage } from "../attachments.ts";
+import { OUTPUT_CAP } from "../output.ts";
 import { type BackgroundStart, backgroundStart, spawnDetached, stoppedTask } from "./background.ts";
 import { unifiedDiff } from "./diff.ts";
 import { currentValues, readOptions } from "./options.ts";
@@ -53,6 +55,13 @@ export interface ToolMemo {
   parent?: string;
   /** the call starts a subagent, so its return may be only the launch (endOf) */
   spawns?: boolean;
+  /** what the command has printed, where the adapter sends a command's output on its terminal
+   * channel (`terminalOf`): the whole of it as last heard, which is the output the call ends with */
+  printed?: string;
+  /** how much of `printed` the row has been sent (`printedSince`) */
+  shown?: string;
+  /** the command's exit code, where the terminal channel named one */
+  exit?: number;
 }
 
 /** the fields of a call that an update can change */
@@ -99,6 +108,72 @@ function spawnOf(meta: Record<string, unknown> | null | undefined): { parentTool
 
 function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+/** What an update carries of a command's output, on the terminal channel both builtin adapters that
+ * have one write under `_meta`: `terminal_output_delta` is text to add to what the command has
+ * printed, `terminal_output` the whole of it again, and `terminal_exit` its end. The keys are the
+ * extension Zed's adapters started; ACP's own terminals are the client's to run, which is not this. */
+function terminalOf(meta: Record<string, unknown> | null | undefined): {
+  add?: string;
+  whole?: string;
+  exit?: number;
+} {
+  const data = (key: string) => {
+    const text = asRecord(asRecord(meta)[key]).data;
+    return typeof text === "string" ? text : undefined;
+  };
+  const add = data("terminal_output_delta");
+  const whole = data("terminal_output");
+  const exit = asRecord(asRecord(meta).terminal_exit).exit_code;
+  return {
+    ...(add !== undefined ? { add } : {}),
+    ...(whole !== undefined ? { whole } : {}),
+    ...(typeof exit === "number" ? { exit } : {}),
+  };
+}
+
+/** A command's output on the terminal channel, kept for its row (`printedSince`) and its result
+ * (`endOf`). Capped as every watched command's is: one that prints without end is still one row. */
+function takePrinted(memo: ToolMemo, meta: Record<string, unknown> | null | undefined) {
+  // an ended call's output is on its row: what trails in after (a backgrounded command's exit) is
+  // not kept, since the memo outlives the call by as long as the agent's process runs
+  if (memo.ended) return;
+  const terminal = terminalOf(meta);
+  if (terminal.whole !== undefined) memo.printed = terminal.whole.slice(0, OUTPUT_CAP);
+  else if (terminal.add !== undefined) {
+    const had = memo.printed ?? "";
+    memo.printed = had + terminal.add.slice(0, OUTPUT_CAP - had.length);
+  }
+  if (terminal.exit !== undefined) memo.exit = terminal.exit;
+}
+
+/** What a running command has printed that its row has not been sent, as the chunk that brings the
+ * row level: the new end of it, or all of it where what the row holds is no longer how it starts.
+ * Null where the row is level, or the call has ended and its result is the row's output.
+ *
+ * Not an event: it goes to the tabs watching and never to the transcript, which holds a command's
+ * output once, on its end. And not sent as it arrives (session.ts holdOutput): a command's result
+ * comes as its whole output on this channel and then its status, and only what follows tells that
+ * from a chunk of a command still running. Sent at once, every row would be sent its output twice. */
+export function printedSince(toolId: string, memo: ToolMemo): ToolOutput | null {
+  const printed = memo.printed;
+  const shown = memo.shown ?? "";
+  if (memo.ended || printed === undefined || printed === shown) return null;
+  memo.shown = printed;
+  return printed.startsWith(shown)
+    ? { toolId, text: printed.slice(shown.length) }
+    : { toolId, text: printed, replace: true };
+}
+
+/** What the rows of the commands still running hold, each as the whole of it: for a tab that has
+ * only now started watching, which the chunks sent before it came never reached. */
+export function shownOutput(memos: ToolMemos): ToolOutput[] {
+  const out: ToolOutput[] = [];
+  for (const [toolId, memo] of memos) {
+    if (!memo.ended && memo.shown) out.push({ toolId, text: memo.shown, replace: true });
+  }
+  return out;
 }
 
 /** Claude's sandbox asking whether a command may reach a host. The adapter draws the question as a
@@ -353,6 +428,7 @@ export function mapUpdate(
         ...(spawn.subagent ? { spawns: true } : {}),
       };
       memos.set(update.toolCallId, memo);
+      takePrinted(memo, update._meta);
       out.push({
         type: "tool-start",
         toolId: update.toolCallId,
@@ -428,6 +504,7 @@ export function mapUpdate(
       // PostToolUse hook, and keeping both prints the same hunk twice on the card
       if (update.content) memo.content = update.content;
       if (update.rawOutput !== undefined) memo.rawOutput = update.rawOutput;
+      takePrinted(memo, update._meta);
       if ((update.status === "completed" || update.status === "failed") && !memo.ended) {
         out.push(endOf(update.toolCallId, memo, update.status, sink, background, wakeup, stopped));
       }
@@ -475,7 +552,12 @@ function endOf(
   stopped?: StopSink,
 ): AgentEvent {
   memo.ended = true;
-  const output = summarizeToolOutput(memo.content, memo.rawOutput);
+  const output = [printedBlock(memo.printed, status), summarizeToolOutput(memo.content, memo.rawOutput)]
+    .filter(Boolean)
+    .join("\n");
+  // the text has gone into the output, and the memo stays for the life of the agent's process
+  delete memo.printed;
+  delete memo.shown;
   // a command sent to the background has only started: its row stays open, marked, and the
   // session ends it once the command has (background.ts). The wire says nothing more about it.
   if (status === "completed" && memo.kind === "execute" && background) {
@@ -510,10 +592,19 @@ function endOf(
     type: "tool-end",
     toolId,
     output,
-    isError: status === "failed" || exitCodeOf(memo.rawOutput) > 0,
+    isError: status === "failed" || (memo.exit ?? exitCodeOf(memo.rawOutput)) > 0,
     ...(detached ? { detached: true } : {}),
     ...(images.length ? { images } : {}),
   };
+}
+
+/** What a command printed on the terminal channel, as the block its row ends with. Fenced the way
+ * the Claude adapter fences the same text for a client with no terminal, so a row reads the same
+ * whichever way its output came: a `console` block, a plain one for a command that failed, and
+ * nothing for a command that printed nothing. */
+function printedBlock(printed: string | undefined, status: "completed" | "failed"): string {
+  if (!printed?.trim()) return "";
+  return truncate(`\`\`\`${status === "failed" ? "" : "console"}\n${printed.trimEnd()}\n\`\`\``);
 }
 
 /** every word the call returned, uncut */
@@ -539,9 +630,11 @@ export function toolImages(content: ToolCallContent[], sink: ImageSink): ToolIma
 }
 
 /** A command's exit code, where the agent reports one beside the output. OpenCode marks every shell
- * call it ran as completed, a refused write included, and says how it went only here. */
+ * call it ran as completed, a refused write included, and says how it went only here. Codex sends
+ * one as the whole raw output of a command it gave no terminal (a read, a listing). */
 function exitCodeOf(rawOutput: unknown): number {
-  const exit = (rawOutput as { metadata?: { exit?: unknown } } | null | undefined)?.metadata?.exit;
+  const raw = asRecord(rawOutput);
+  const exit = asRecord(raw.metadata).exit ?? raw.exit_code;
   return typeof exit === "number" ? exit : 0;
 }
 
@@ -562,7 +655,8 @@ export function summarizeToolOutput(content: ToolCallContent[], rawOutput: unkno
       const body = unifiedDiff(c.oldText ?? "", c.newText);
       if (body) parts.push(`\`\`\`diff\n${body}\n\`\`\``);
     }
-    // terminal blocks refer to a client terminal, which we do not offer
+    // a terminal block is a marker and no text: what the command printed comes beside it, on the
+    // terminal channel (terminalOf), or from a client terminal, which toyon does not offer
   }
   if (parts.length > 0) return truncate(parts.join("\n"));
   if (pictured) return "";
@@ -571,6 +665,8 @@ export function summarizeToolOutput(content: ToolCallContent[], rawOutput: unkno
     const rec = rawOutput as Record<string, unknown>;
     for (const k of ["formatted_output", "output", "stdout", "text"])
       if (typeof rec[k] === "string") return truncate(rec[k] as string);
+    // an exit code and nothing else is how the command went, which the row's mark says (exitCodeOf)
+    if (Object.keys(rec).every((k) => k === "exit_code")) return "";
     return truncate(JSON.stringify(rawOutput, null, 1));
   }
   return "";

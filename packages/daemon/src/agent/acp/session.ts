@@ -25,6 +25,7 @@ import type {
   Piece,
   QueuedMessage,
   StoppedBy,
+  ToolOutput,
 } from "@toyon/shared";
 import { DEFAULT_PERMISSION_MODE, nextNumbers, relistChoice } from "@toyon/shared";
 import { UserError } from "../../core/errors.ts";
@@ -64,7 +65,18 @@ import {
 import { BackgroundTasks, claudeConfigDir } from "./background.ts";
 import { parseForm, toContent } from "./elicit.ts";
 import { errorWords, isInvalidParams } from "./errors.ts";
-import { endOfAsk, mapCommands, mapStopReason, mapUpdate, preempted, release, type ToolMemos } from "./map.ts";
+import {
+  endOfAsk,
+  mapCommands,
+  mapStopReason,
+  mapUpdate,
+  preempted,
+  printedSince,
+  release,
+  shownOutput,
+  type ToolMemo,
+  type ToolMemos,
+} from "./map.ts";
 import {
   currentName,
   currentValues,
@@ -101,6 +113,8 @@ export interface AcpSessionDeps {
   getSessionId: () => string | undefined;
   setSessionId: (id: string) => void;
   onEvent: AgentEventListener;
+  /** what a running command printed, for the tabs watching its row: off the transcript */
+  onOutput?: (output: ToolOutput) => void;
   onStatus: AgentStatusListener;
   /** `holding` moved: a row held open past the turn for something still going (a command sent
    * to the background, a wakeup booked) opened or closed */
@@ -126,6 +140,8 @@ export interface AcpSessionDeps {
   stopGraceMs?: number;
   /** how long a call's input is held for the rest of it before it is read as whole */
   inputHoldMs?: number;
+  /** how long what a running command printed waits before it goes to the row, and how often */
+  outputHoldMs?: number;
   /** how long a message waits for the fresh conversation a plan's yes asked for to report itself */
   swapWaitMs?: number;
   /** where Claude Code keeps its session logs, for the end of a command sent to the background
@@ -236,6 +252,11 @@ const STOP_GRACE_MS = 5_000;
  * all, so a half-written input rarely reaches the row; short enough that a command already running
  * does not read as one still being written. */
 const INPUT_HOLD_MS = 1000;
+/** A command's result is its output and then its status, written one after the other; a chunk of
+ * a command still running is followed by nothing for half a second, the Claude adapter's poll.
+ * Long enough to tell the two apart, and the rate the shell paints streamed text at, so a command
+ * printing a thousand lines a second (Codex sends each as it comes) reaches a row ten times one. */
+const OUTPUT_HOLD_MS = 100;
 /** How long a message waits for the fresh conversation a clear-context yes starts. The adapter
  * has it up in under a second and says so; this is for one that never says, and by then the old
  * conversation is long gone, so the message lands in the new one or is handed back. */
@@ -416,6 +437,8 @@ export class AcpSession implements AgentAdapter {
    * past the end of the turn that started it and prompts itself when the command exits, so its
    * work then arrives as updates alone; without this the worktree reads idle while it edits. */
   private own: OwnTurn | null = null;
+  /** the calls whose output is on its way to their rows (holdOutput) */
+  private printing = new WeakSet<ToolMemo>();
   /** the commands the agent sent to the background and has not heard the end of: their rows are
    * open, and the process they run under stays up for them */
   private tasks: BackgroundTasks;
@@ -695,6 +718,11 @@ export class AcpSession implements AgentAdapter {
   /** a message that will never be recorded gives up the uploads it was holding */
   private letGo(item: QueueItem) {
     if (!item.recorded) this.d.attachments.uploads.release(uploadIds(item.attachments));
+  }
+
+  /** what the rows of the commands running now hold, for a tab that starts watching mid-command */
+  output(): ToolOutput[] {
+    return this.live && (this.running || this.own) && !this.turn?.stopping ? shownOutput(this.live.tools) : [];
   }
 
   transcript(): TranscriptEntry[] {
@@ -1481,8 +1509,11 @@ export class AcpSession implements AgentAdapter {
           // unadvertised: it is for sending someone to a browser mid-turn, which toyon cannot do.
           elicitation: { form: {} },
           // an agent offers its terminal login only to a client that says it can run one; toyon's
-          // terminal pane can (OpenCode's `opencode auth login`)
-          _meta: { "terminal-auth": true },
+          // terminal pane can (OpenCode's `opencode auth login`). `terminal_output_delta` asks the
+          // Claude adapter for a command's output while it runs, and with it the adapter sends
+          // every command's output as `_meta` on the call's updates and none of it as content
+          // (map.ts terminalOf). Codex sends that form whatever is declared.
+          _meta: { "terminal-auth": true, terminal_output_delta: true },
         },
         clientInfo: { name: "toyon", version: "0" },
       });
@@ -1804,6 +1835,7 @@ export class AcpSession implements AgentAdapter {
     );
     this.forward(live, events);
     this.holdInput(live, params.update);
+    this.holdOutput(live, params.update);
   }
 
   private forward(live: Live, all: AgentEvent[]) {
@@ -1868,6 +1900,27 @@ export class AcpSession implements AgentAdapter {
       const sent = release(toolId, memo);
       if (sent) this.forward(live, [sent]);
     }, this.d.inputHoldMs ?? INPUT_HOLD_MS);
+    t.unref?.();
+  }
+
+  /** What a command printed goes to its row a beat after it arrives, unless the call ended in that
+   * beat: the result carries the whole output the same way a chunk is carried, and its status is
+   * the next thing on the wire (map.ts printedSince). One beat at a time for a call, so what
+   * arrives inside it goes out as one chunk. To the tabs watching, and not onto the transcript.
+   * Nothing goes for a stopped turn: its rows closed at the press. */
+  private holdOutput(live: Live, update: acp.SessionUpdate) {
+    if (update.sessionUpdate !== "tool_call_update") return;
+    const toolId = update.toolCallId;
+    const memo = live.tools.get(toolId);
+    if (!memo || memo.ended || memo.printed === undefined || memo.printed === memo.shown) return;
+    if (this.printing.has(memo)) return;
+    this.printing.add(memo);
+    const t = setTimeout(() => {
+      this.printing.delete(memo);
+      if (this.live !== live || !(this.running || this.own) || this.turn?.stopping) return;
+      const sent = printedSince(toolId, memo);
+      if (sent) this.d.onOutput?.(sent);
+    }, this.d.outputHoldMs ?? OUTPUT_HOLD_MS);
     t.unref?.();
   }
 

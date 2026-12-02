@@ -12,7 +12,15 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
-import type { AgentCommand, AgentEvent, AgentLimits, AgentStatus, AuthStatus, PermissionMode } from "@toyon/shared";
+import type {
+  AgentCommand,
+  AgentEvent,
+  AgentLimits,
+  AgentStatus,
+  AuthStatus,
+  PermissionMode,
+  ToolOutput,
+} from "@toyon/shared";
 import { AttachmentStore } from "../attachments.ts";
 import { formatOutput } from "../output.ts";
 import { ownPlanPath, PLANS_DIR, planEdited, writePlanDoc } from "../planDoc.ts";
@@ -1131,6 +1139,70 @@ describe("AcpSession", () => {
     await w.session.close();
   });
 
+  test("what a running command prints reaches its row as it comes, off the transcript, and a result's output only as the end", async () => {
+    const fake = fakeAgent(async (p, client) => {
+      const update = (u: acp.SessionUpdate) =>
+        client.notify(acp.methods.client.session.update, { sessionId: p.sessionId, update: u });
+      const printed = (toolCallId: string, data: string, key = "terminal_output_delta") =>
+        update({ sessionUpdate: "tool_call_update", toolCallId, _meta: { [key]: { terminal_id: toolCallId, data } } });
+      const ended = (toolCallId: string) =>
+        update({
+          sessionUpdate: "tool_call_update",
+          toolCallId,
+          status: "completed",
+          _meta: { terminal_exit: { terminal_id: toolCallId, exit_code: 0, signal: null } },
+        });
+      await update({ sessionUpdate: "tool_call", toolCallId: "c1", title: "make", kind: "execute", rawInput: {} });
+      // two polls of a command still running, each followed by nothing for longer than the hold
+      await printed("c1", "one\n");
+      await Bun.sleep(60);
+      await printed("c1", "two\n");
+      await Bun.sleep(60);
+      // the result: the whole output and the status, back to back
+      await printed("c1", "one\ntwo\nthree", "terminal_output");
+      await ended("c1");
+      // a command too quick to be polled has only the result
+      await update({ sessionUpdate: "tool_call", toolCallId: "c2", title: "ls", kind: "execute", rawInput: {} });
+      await printed("c2", "a.txt");
+      await ended("c2");
+      await Bun.sleep(60);
+      return { stopReason: "end_turn" };
+    });
+    // what the rows are sent, and what a tab starting to watch at that moment would be
+    const sent: ToolOutput[] = [];
+    const joining: ToolOutput[][] = [];
+    const w: ReturnType<typeof world> = world(fake, claudeSpec, 60_000, undefined, {
+      outputHoldMs: 20,
+      onOutput: (o) => {
+        sent.push(o);
+        joining.push(w.session.output());
+      },
+    });
+    w.session.send("go");
+    await w.idle();
+    // the command's output is declared at initialize, which is what makes the adapter send it
+    expect(fake.inits[0]?.clientCapabilities?._meta).toMatchObject({ terminal_output_delta: true });
+    expect(sent).toEqual([
+      { toolId: "c1", text: "one\n" },
+      { toolId: "c1", text: "two\n" },
+    ]);
+    expect(joining).toEqual([
+      [{ toolId: "c1", text: "one\n", replace: true }],
+      [{ toolId: "c1", text: "one\ntwo\n", replace: true }],
+    ]);
+    // none of it is on the transcript: a command's output is there once, on its end
+    expect(w.events.filter((e) => "toolId" in e)).toEqual([
+      expect.objectContaining({ type: "tool-start", toolId: "c1" }),
+      { type: "tool-end", toolId: "c1", output: "```console\none\ntwo\nthree\n```", isError: false },
+      expect.objectContaining({ type: "tool-start", toolId: "c2" }),
+      { type: "tool-end", toolId: "c2", output: "```console\na.txt\n```", isError: false },
+    ]);
+    expect(w.session.transcript().some((e) => e.event.type === "tool-delta")).toBe(false);
+    // and with the turn over there is nothing to hand a tab
+    expect(w.session.output()).toEqual([]);
+    await w.session.close();
+  });
+
   test("a command open when a steer lands is left to run where the adapter delivers between steps", async () => {
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
@@ -2104,7 +2176,7 @@ describe("AcpSession", () => {
     w.session.send("a");
     await w.idle();
     // the login is only offered to a client that says it can run one
-    expect(fake.inits[0]?.clientCapabilities?._meta).toEqual({ "terminal-auth": true });
+    expect(fake.inits[0]?.clientCapabilities?._meta).toMatchObject({ "terminal-auth": true });
     const card = w.events.at(-2) as Extract<AgentEvent, { type: "agent-auth-required" }>;
     expect(card.methods).toContainEqual({ id: "opencode-login", name: "Login with opencode", kind: "terminal" });
     expect(await w.session.authenticate("opencode-login")).toMatchObject({

@@ -10,6 +10,7 @@ import type {
   AttachmentInput,
   QueuedMessage,
   StoppedBy,
+  ToolOutput,
 } from "@toyon/shared";
 
 /** what a message sent on another agent's behalf records beside its text: the plan this
@@ -131,6 +132,10 @@ export interface AgentAdapter {
    * while its uploads are still held: a message taken back to be changed goes to its box there. */
   unqueue(index: number, taken?: (message: QueuedMessage) => void): void;
   transcript(): Array<{ seq: number; event: AgentEvent }>;
+  /** what the rows of the commands the agent is running hold, each as the whole of it: what a
+   * tab that starts watching mid-command is sent, since a command's output as it runs is on no
+   * transcript. Absent on an adapter that streams none. */
+  output?(): ToolOutput[];
   /** put an event the daemon produced itself (a command the person ran from the composer) on the
    * worktree's transcript and stream, in sequence with what the agent is saying */
   note(event: AgentEvent): void;

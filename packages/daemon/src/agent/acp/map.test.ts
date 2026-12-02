@@ -11,7 +11,9 @@ import {
   mapStopReason,
   mapUpdate,
   preempted,
+  printedSince,
   release,
+  shownOutput,
   summarizeToolOutput,
   type ToolMemos,
   truncate,
@@ -907,11 +909,269 @@ describe("mapUpdate", () => {
   });
 });
 
+// The frames are the Claude adapter's at 0.114.0 for a client declaring `terminal_output_delta`,
+// and codex-acp's at 2.13.0, as recorded off the wire.
+describe("a command's output on the terminal channel", () => {
+  const open = (toolCallId: string, rawInput: unknown = {}): SessionUpdate => ({
+    sessionUpdate: "tool_call",
+    toolCallId,
+    name: "Bash",
+    title: "Terminal",
+    kind: "execute",
+    status: "pending",
+    rawInput,
+    content: [{ type: "terminal", terminalId: toolCallId }],
+    _meta: { claudeCode: { toolName: "Bash" }, terminal_info: { terminal_id: toolCallId } },
+  });
+  const chunk = (toolCallId: string, data: string, key = "terminal_output_delta"): SessionUpdate => ({
+    sessionUpdate: "tool_call_update",
+    toolCallId,
+    _meta: { [key]: { terminal_id: toolCallId, data } },
+  });
+  const whole = (toolCallId: string, data: string) => chunk(toolCallId, data, "terminal_output");
+  const exit = (toolCallId: string, status: "completed" | "failed", code: number | null): SessionUpdate => ({
+    sessionUpdate: "tool_call_update",
+    toolCallId,
+    status,
+    _meta: {
+      claudeCode: { toolName: "Bash" },
+      terminal_exit: { terminal_id: toolCallId, exit_code: code, signal: null },
+    },
+  });
+
+  test("a chunk is kept, not sent: the row gets what it lacks when asked, once", () => {
+    const memos: ToolMemos = new Map();
+    expect(run([open("c1"), chunk("c1", "line 0\nline 1\n")], memos).map((e) => e.type)).toEqual(["tool-start"]);
+    const memo = memos.get("c1")!;
+    expect(printedSince("c1", memo)).toEqual({ toolId: "c1", text: "line 0\nline 1\n" });
+    expect(printedSince("c1", memo)).toBeNull();
+    // two chunks between looks go out as one
+    expect(run([chunk("c1", "line 2\n"), chunk("c1", "line 3\n")], memos)).toEqual([]);
+    expect(printedSince("c1", memo)).toEqual({ toolId: "c1", text: "line 2\nline 3\n" });
+  });
+
+  test("the whole output again replaces what the row holds, unless it only adds to it", () => {
+    const memos: ToolMemos = new Map();
+    run([open("c1"), whole("c1", "x 23\nx 24\n")], memos);
+    const memo = memos.get("c1")!;
+    // nothing shown yet, so the first snapshot is all there is to add
+    expect(printedSince("c1", memo)).toEqual({ toolId: "c1", text: "x 23\nx 24\n" });
+    run([chunk("c1", "x 25\n")], memos);
+    expect(printedSince("c1", memo)).toEqual({ toolId: "c1", text: "x 25\n" });
+    // a snapshot that starts as the row does is only its new end
+    run([whole("c1", "x 23\nx 24\nx 25\nx 26\n")], memos);
+    expect(printedSince("c1", memo)).toEqual({ toolId: "c1", text: "x 26\n" });
+    // the adapter fell behind and sends the last of what the command printed
+    run([whole("c1", "x 90\nx 91\n")], memos);
+    expect(printedSince("c1", memo)).toEqual({ toolId: "c1", text: "x 90\nx 91\n", replace: true });
+  });
+
+  test("a tab that starts watching is owed what the rows of running commands hold, whole", () => {
+    const memos: ToolMemos = new Map();
+    run(
+      [
+        open("c1", { command: "a" }),
+        chunk("c1", "one\n"),
+        open("c2", { command: "b" }),
+        chunk("c2", "kept back\n"),
+        open("c3", { command: "c" }),
+        chunk("c3", "x"),
+      ],
+      memos,
+    );
+    // only what a row was sent: the rest reaches every tab alike when it goes
+    printedSince("c1", memos.get("c1")!);
+    run([chunk("c1", "two\n")], memos);
+    printedSince("c3", memos.get("c3")!);
+    run([exit("c3", "completed", 0)], memos);
+    expect(shownOutput(memos)).toEqual([{ toolId: "c1", text: "one\n", replace: true }]);
+  });
+
+  test("the first chunk says the command is running: an input still held goes out with it", () => {
+    const memos: ToolMemos = new Map();
+    const events = run(
+      [
+        open("c1"),
+        { sessionUpdate: "tool_call_update", toolCallId: "c1", title: "make", rawInput: { command: "make" } },
+        chunk("c1", "cc main.c\n"),
+      ],
+      memos,
+    );
+    expect(events.at(-1)).toEqual({ type: "tool-update", toolId: "c1", title: "make", input: { command: "make" } });
+    expect(memos.get("c1")?.held).toBeUndefined();
+  });
+
+  test("the result is the output on the channel and then the status: the row ends with it, fenced", () => {
+    const memos: ToolMemos = new Map();
+    // a command that ran long enough to stream: the result repeats the whole output
+    const events = run(
+      [
+        open("c1"),
+        chunk("c1", "line 0\nline 1\n"),
+        chunk("c1", "line 2\n"),
+        whole("c1", "line 0\nline 1\nline 2"),
+        exit("c1", "completed", 0),
+      ],
+      memos,
+    );
+    expect(events).toEqual([
+      expect.objectContaining({ type: "tool-start", toolId: "c1" }),
+      { type: "tool-end", toolId: "c1", output: "```console\nline 0\nline 1\nline 2\n```", isError: false },
+    ]);
+    // the end is the row's output now: nothing of the stream follows it, and the memo, which
+    // outlives the call, lets go of the text, whatever trails in for the call afterwards
+    expect(printedSince("c1", memos.get("c1")!)).toBeNull();
+    expect(run([chunk("c1", "late\n")], memos)).toEqual([]);
+    expect(memos.get("c1")).toMatchObject({ ended: true });
+    expect(memos.get("c1")?.printed).toBeUndefined();
+    expect(memos.get("c1")?.shown).toBeUndefined();
+    // a quick command never streams: its output comes once, as a chunk, with the result
+    expect(run([open("c2"), chunk("c2", "hello\nworld"), exit("c2", "completed", 0)]).at(-1)).toEqual({
+      type: "tool-end",
+      toolId: "c2",
+      output: "```console\nhello\nworld\n```",
+      isError: false,
+    });
+    // and one that printed nothing ends with nothing
+    expect(run([open("c3"), chunk("c3", ""), exit("c3", "completed", 0)]).at(-1)).toEqual({
+      type: "tool-end",
+      toolId: "c3",
+      output: "",
+      isError: false,
+    });
+  });
+
+  test("a failed command ends as an error with what it printed, and an exit code alone is one too", () => {
+    expect(
+      run([
+        open("c1"),
+        chunk("c1", "line 0\n"),
+        whole("c1", "Exit code 3\nline 0\nline 1"),
+        exit("c1", "failed", 3),
+      ]).at(-1),
+    ).toEqual({ type: "tool-end", toolId: "c1", output: "```\nExit code 3\nline 0\nline 1\n```", isError: true });
+    expect(run([open("c2"), chunk("c2", "no\n"), exit("c2", "completed", 2)]).at(-1)).toMatchObject({ isError: true });
+    // no code is no verdict: the status says how it went
+    expect(run([open("c3"), chunk("c3", "ok\n"), exit("c3", "completed", null)]).at(-1)).toMatchObject({
+      isError: false,
+    });
+  });
+
+  test("a call closed without a result keeps what it printed above the sentence that closed it", () => {
+    const closed: SessionUpdate = {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c1",
+      status: "failed",
+      content: [{ type: "content", content: { type: "text", text: "Claude stopped this tool call before it ran." } }],
+      _meta: { terminal_exit: { terminal_id: "c1", exit_code: null, signal: null } },
+    };
+    expect(run([open("c1"), chunk("c1", "half\n"), closed]).at(-1)).toEqual({
+      type: "tool-end",
+      toolId: "c1",
+      output: "```\nhalf\n```\nClaude stopped this tool call before it ran.",
+      isError: true,
+    });
+  });
+
+  test("a command sent to the background is read off the channel, and its late exit says nothing", () => {
+    const started =
+      "Command running in background with ID: b1. Output is being written to: /t/claude-501/-wt/s1/tasks/b1.output. You will be notified when it completes.";
+    const updates: SessionUpdate[] = [
+      open("c1", { command: "bun run check", run_in_background: true }),
+      chunk("c1", started),
+      // the terminal runs on with the task, so the result carries no exit
+      { sessionUpdate: "tool_call_update", toolCallId: "c1", status: "completed" },
+    ];
+    const taken: unknown[] = [];
+    const memos: ToolMemos = new Map();
+    const take = (u: SessionUpdate) =>
+      mapUpdate(u, memos, "t", undefined, (toolId, start) => {
+        taken.push([toolId, start]);
+        return true;
+      });
+    expect(updates.flatMap(take).at(-1)).toEqual({ type: "tool-update", toolId: "c1", background: true });
+    expect(taken).toEqual([["c1", { taskId: "b1", file: "/t/claude-501/-wt/s1/tasks/b1.output" }]]);
+    // the notice is not the command's output, and the row is the tail's from here
+    expect(printedSince("c1", memos.get("c1")!)).toBeNull();
+    // the task ended: the adapter exits the terminal, with no code
+    const late: SessionUpdate = {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "c1",
+      _meta: { terminal_exit: { terminal_id: "c1", exit_code: null, signal: null } },
+    };
+    expect(take(late)).toEqual([]);
+  });
+
+  test("Codex's form: chunks as the command prints, the last of them on the update that ends it", () => {
+    const start = (toolCallId: string, kind: "execute" | "read"): SessionUpdate => ({
+      sessionUpdate: "tool_call",
+      toolCallId,
+      name: "exec_command",
+      kind,
+      title: "ls",
+      status: "in_progress",
+      rawInput: { command: "ls" },
+    });
+    const memos: ToolMemos = new Map();
+    run([start("e1", "execute"), chunk("e1", "line 1\n"), chunk("e1", "line 2\n")], memos);
+    expect(printedSince("e1", memos.get("e1")!)).toEqual({ toolId: "e1", text: "line 1\nline 2\n" });
+    expect(run([exit("e1", "completed", 0)], memos)).toEqual([
+      { type: "tool-end", toolId: "e1", output: "```console\nline 1\nline 2\n```", isError: false },
+    ]);
+    // a quick command: output, exit and status in one update
+    const quick: SessionUpdate = {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "e2",
+      status: "completed",
+      _meta: {
+        terminal_output_delta: { terminal_id: "e2", data: "hello\n" },
+        terminal_exit: { terminal_id: "e2", exit_code: 0, signal: null },
+      },
+    };
+    expect(run([start("e2", "execute"), quick]).at(-1)).toEqual({
+      type: "tool-end",
+      toolId: "e2",
+      output: "```console\nhello\n```",
+      isError: false,
+    });
+    // a command with no terminal says how it went as a raw exit code, which is not its output
+    const listing = (code: number, data?: string): SessionUpdate => ({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "e3",
+      status: code === 0 ? "completed" : "failed",
+      rawOutput: { exit_code: code },
+      ...(data ? { _meta: { terminal_output_delta: { terminal_id: "e3", data } } } : {}),
+    });
+    expect(run([start("e3", "read"), listing(1, "ls: /x: No such file or directory\n")]).at(-1)).toEqual({
+      type: "tool-end",
+      toolId: "e3",
+      output: "```\nls: /x: No such file or directory\n```",
+      isError: true,
+    });
+    expect(run([start("e3", "read"), listing(0)]).at(-1)).toEqual({
+      type: "tool-end",
+      toolId: "e3",
+      output: "",
+      isError: false,
+    });
+  });
+
+  test("a command that prints without end stops adding to its row at the cap", () => {
+    const memos: ToolMemos = new Map();
+    run([open("c1"), chunk("c1", "a".repeat(150_000)), chunk("c1", "b".repeat(150_000)), chunk("c1", "c")], memos);
+    expect(memos.get("c1")?.printed).toHaveLength(200_000);
+    // the whole output again starts the count over: it is what the adapter holds now
+    run([whole("c1", "tail\n")], memos);
+    expect(memos.get("c1")?.printed).toBe("tail\n");
+  });
+});
+
 describe("summarizeToolOutput / truncate / stop reasons", () => {
   test("content wins over rawOutput; object rawOutput picks a known text field, else JSON", () => {
     expect(summarizeToolOutput([{ type: "content", content: { type: "text", text: "c" } }], "raw")).toBe("c");
     expect(summarizeToolOutput([], { formatted_output: "f", output: "o" })).toBe("f");
     expect(summarizeToolOutput([], { n: 1 })).toBe('{\n "n": 1\n}');
+    expect(summarizeToolOutput([], { exit_code: 0 })).toBe("");
     expect(summarizeToolOutput([], undefined)).toBe("");
   });
   test("a picture is the output: the raw result behind it (the same picture as base64) is not printed", () => {

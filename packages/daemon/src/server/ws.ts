@@ -274,6 +274,8 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
   // the only path by which they reach a shell live, so a backfill on subscribe is all a tab would
   // ever see without it
   s.hub.on("agent", (worktreeId, seq, event) => sendTo(worktreeId, { t: "agent", worktreeId, seq, event }));
+  // and the one thing a row shows that the transcript never records: a running command's output
+  s.hub.on("toolOutput", (worktreeId, output) => sendTo(worktreeId, { t: "tool-output", worktreeId, ...output }));
   s.hub.on("queue", (worktreeId, items) => sendTo(worktreeId, { t: "queue", worktreeId, items }));
   s.hub.on("agentCommands", (worktreeId, commands) =>
     sendTo(worktreeId, { t: "agent-commands", worktreeId, commands }),

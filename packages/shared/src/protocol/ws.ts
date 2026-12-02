@@ -44,7 +44,7 @@ import type {
 } from "../model.ts";
 import { KEEP_AWAKE_MODES, LOGIN_STREAM, SHELL_STREAM } from "../model.ts";
 import type { PageEntry, WorktreePages } from "../routes.ts";
-import type { AgentCommand, AgentEvent, AskAnswer, PasteSource, PickMeta, PickRef } from "./events.ts";
+import type { AgentCommand, AgentEvent, AskAnswer, PasteSource, PickMeta, PickRef, ToolOutput } from "./events.ts";
 import {
   FILE_MAX_CHARS,
   IMAGE_MAX_BYTES,
@@ -227,6 +227,9 @@ export type ServerMsg =
    * process moved on is a retract with an empty line */
   | { t: "log"; worktreeId: string; proc: string; line: string; retract?: number }
   | { t: "agent"; worktreeId: string; seq: number; event: AgentEvent }
+  /** what a running command has printed, for the row of its call: no `seq`, since it is on no
+   * transcript. A tab that subscribes mid-command is sent the output so far, as a `replace`. */
+  | ({ t: "tool-output"; worktreeId: string } & ToolOutput)
   /** On subscribe: the transcript and the dev servers' recent output. `last` is the highest raw
    * seq on the transcript (-1 for none), which the coalesced events do not say, since a run is
    * named by its first. With `after`, the events are only those past the subscribe's `since`,

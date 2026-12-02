@@ -187,6 +187,66 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
     }
   }, 300_000);
 
+  test("a command's output reaches its row while it runs, and the row ends with all of it", async () => {
+    // what the row is sent as the command runs, each with how far the transcript had got
+    const chunks: Array<{ at: number; toolId: string; text: string }> = [];
+    const { t, events, session, settle } = world(BUILTIN_AGENTS, {
+      mode: () => "auto",
+      onOutput: (o) => chunks.push({ at: events.length, toolId: o.toolId, text: o.text }),
+    });
+    try {
+      session.send(
+        // python and not a shell loop: the CLI refuses a sleep chained to a command. Claude Code
+        // makes a command a task three seconds in, and only a task's output can be read as it runs
+        `Run exactly this shell command with the Bash tool and nothing else, then reply with only the word ok: python3 -u -c 'import time; [(print("line", i, flush=True), time.sleep(1)) for i in range(10)]'`,
+      );
+      await settle();
+      expect(session.status).toBe("idle");
+      const start = events.find((e) => e.type === "tool-start" && e.kind === "execute") as { toolId: string };
+      expect(start, "no command started").toBeDefined();
+      const ofCall = events.filter((e) => "toolId" in e && e.toolId === start.toolId);
+      const end = ofCall.findIndex((e) => e.type === "tool-end");
+      expect(end, "the command never ended").toBeGreaterThan(-1);
+      // chunks land before the end, and none after it: the result's own output is the end's
+      const ended = events.indexOf(ofCall[end]!);
+      expect(chunks.length, "nothing reached the row while the command ran").toBeGreaterThan(1);
+      expect(chunks.every((c) => c.toolId === start.toolId && c.at <= ended)).toBe(true);
+      expect(chunks[0]!.text).toContain("line 0");
+      // and the transcript holds the output once, on the end
+      expect(events.some((e) => e.type === "tool-delta")).toBe(false);
+      const lines = Array.from({ length: 10 }, (_, i) => `line ${i}`).join("\n");
+      expect(ofCall[end]).toMatchObject({ output: `\`\`\`console\n${lines}\n\`\`\``, isError: false });
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
+  test("a command sent to the background keeps its row open until the command ends", async () => {
+    const { t, events, session, settle } = world(BUILTIN_AGENTS, { mode: () => "auto" });
+    try {
+      session.send(
+        `Run exactly this shell command with the Bash tool with run_in_background set to true, and nothing else. Then reply with only the word ok and end your turn without waiting for the command: python3 -u -c 'import time; [(print("bg", i, flush=True), time.sleep(1)) for i in range(5)]'`,
+      );
+      await settle();
+      const start = events.find((e) => e.type === "tool-start" && e.kind === "execute") as { toolId: string };
+      expect(start, "no command started").toBeDefined();
+      const ofCall = () => events.filter((e) => "toolId" in e && e.toolId === start.toolId);
+      // the call returned with the command only started: the row is held, marked, and not ended
+      expect(ofCall().some((e) => e.type === "tool-update" && e.background)).toBe(true);
+      for (let i = 0; i < 300 && !ofCall().some((e) => e.type === "tool-end"); i++) await Bun.sleep(100);
+      await settle();
+      const end = ofCall().find((e) => e.type === "tool-end") as { output?: string; isError?: boolean };
+      expect(end, "the background command's row never ended").toBeDefined();
+      expect(end.output ?? "").toContain("bg 4");
+      expect(end.isError).not.toBe(true);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
   test("a stop mid-command ends the turn at the press, and the agent lets go in time for the next message", async () => {
     const ups: boolean[] = [];
     const { t, events, session, settle } = world(BUILTIN_AGENTS, {

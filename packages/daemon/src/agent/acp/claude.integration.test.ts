@@ -266,6 +266,56 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
     }
   }, 300_000);
 
+  test("a model the list lacks runs when the account has it, and one it cannot run is said once", async () => {
+    const record: { model?: string } = {};
+    let listed: string[] = [];
+    const { t, events, session, settle } = world(BUILTIN_AGENTS, {
+      option: (c) => (c === "model" ? record.model : undefined),
+      onOptionsLearned: (c, choices) => {
+        if (c === "model") listed = choices.map((m) => m.id);
+      },
+      // the record follows, as the runtime's does
+      onOptionChanged: (c, v) => {
+        if (c === "model") record.model = v || undefined;
+      },
+    });
+    const running = () =>
+      (events.findLast((e) => e.type === "session-info") as Extract<AgentEvent, { type: "session-info" }>).model;
+    const switched = () => events.filter((e) => e.type === "model-switched");
+    const turn = async () => {
+      session.send("Reply with the single word: ok");
+      await settle();
+      expect(session.status).toBe("idle");
+    };
+    try {
+      // the list is the session's: nothing is known of it until one has opened
+      await turn();
+      // models the picker has dropped and Claude Code still runs; which of them is the account's
+      const offList = ["claude-opus-4-5", "claude-opus-4-1"].find((id) => !listed.includes(id));
+      expect(offList, `the list carries every candidate: ${listed.join(", ")}`).toBeDefined();
+      record.model = offList;
+      await turn();
+      expect(running(), `the list: ${listed.join(", ")}`).toBe(offList);
+      expect(record.model).toBe(offList);
+      // the id has a row of its own now, so the picker can show what runs
+      expect(listed).toContain(offList!);
+      expect(switched()).toEqual([]);
+      record.model = "no-such-model-toyon";
+      await turn();
+      expect(switched()).toEqual([expect.objectContaining({ type: "model-switched", asked: "no-such-model-toyon" })]);
+      expect(record.model).toBeUndefined();
+      expect(running()).toBe(offList);
+      // cleared, so the next turn asks for nothing and says nothing
+      await turn();
+      expect(switched()).toHaveLength(1);
+      expect(events.filter((e) => e.type === "turn-end")).toHaveLength(4);
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
   test("a plan card goes through approval: the auto yes leads, sets the mode, and the work follows", async () => {
     const record: { mode: PermissionMode } = { mode: "plan" };
     const { t, wt, events, session, settle, said } = world(BUILTIN_AGENTS, {

@@ -34,7 +34,7 @@ export interface WireFlags {
   cutCallUnreported: boolean;
   /** a backgrounded command's finish is off the wire: the tail of its output (background.ts) */
   backgroundFinish: boolean;
-  /** a model id off the advertised list is refused: the id is left unsent (session.ts applyOption) */
+  /** a model id off the advertised list is refused unread: the id is left unsent (session.ts applyOption) */
   modelIdOffList: boolean;
 }
 
@@ -135,17 +135,16 @@ const CLAUDE: AdapterWire = {
     },
     modelIdOffList: {
       gap:
-        "Since 0.107.3 `session/set_config_option` passes a model id the picker did not list on to Claude " +
-        "Code, and the id becomes the current value with a row of its own. It still throws -32602, `Invalid " +
-        "value for config option model: <id>. <reason>`, when Claude Code refuses the id, and that refusal " +
-        "is the one thing the unsent check still stands in for.",
+        "Closed since 0.107.3: `session/set_config_option` passes a model id the picker did not list on to " +
+        "Claude Code, and the id becomes the current value with a row of its own. An id Claude Code will " +
+        "not run is still refused, as -32602 `Invalid value for config option model: <id>. <reason>`.",
       here:
-        "session.ts applyOption follows a wanted id to the one the list carries for it now (`relistChoice`) " +
-        "and leaves one the list lacks unsent, saying so in the chat. Flag: the unsent check, which stays " +
-        "until applyOption takes the refusal as the same not-offered answer; flipped before that, a model " +
-        "the account has lost would fail every turn.",
-      upstream: "Shipped in 0.107.3. What is left is daemon work: send the id, and read the refusal.",
-      open: true,
+        "session.ts applyOption sends a wanted id the list lacks as written and lets the record follow the " +
+        "id that comes back. An invalid-params refusal is the agent's answer, not a failed turn: the id is " +
+        "then placed on the list (`relistChoice`), or the chat says it is not offered and the record is " +
+        "cleared. Flag: the send; for an agent with the gap the id is placed on the list or left unsent.",
+      upstream: "Shipped in 0.107.3. The shell's picker offering an id that was typed is what is left, and is toyon's.",
+      open: false,
     },
     subagentMeta: {
       gap:

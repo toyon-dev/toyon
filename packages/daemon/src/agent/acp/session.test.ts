@@ -140,6 +140,12 @@ function fakeAgent(
     /** push the new list as a `config_option_update` ahead of the reply to set_config_option, as
      * codex-acp and OpenCode do */
     pushesOnSet?: boolean;
+    /** answer a switch to this model as invalid params, as Claude's adapter does for an id off its
+     * list that Claude Code will not run */
+    invalid?: string;
+    /** take a model id as another, as Claude's adapter resolves one onto a row its list spells
+     * differently */
+    alias?: Record<string, string>;
   } = {},
 ): FakeAgent {
   const f: FakeAgent = {
@@ -191,6 +197,10 @@ function fakeAgent(
         { value: "test-model", name: "Test Model" },
         { value: "big-model", name: "Big Model", description: "slower" },
         ...(opts.models ?? []),
+        // a model taken off the list gets a row of its own, as Claude's adapter gives it
+        ...(["test-model", "big-model", ...(opts.models ?? []).map((m) => m.value)].includes(f.model)
+          ? []
+          : [{ value: f.model, name: f.model }]),
       ],
     },
     ...(opts.effort?.for.includes(f.model)
@@ -306,7 +316,13 @@ function fakeAgent(
       f.calls.push(`config ${c.params.configId}=${String(c.params.value)}`);
       // a plain throw, as the adapter's own handler fails: the words reach the client as details
       if (opts.refuse && c.params.value === opts.refuse) throw new Error(`API error: 403 no access to ${opts.refuse}`);
-      if (c.params.configId === "model") f.model = String(c.params.value);
+      if (opts.invalid && c.params.value === opts.invalid) {
+        throw acp.RequestError.invalidParams(
+          undefined,
+          `Invalid value for config option model: ${opts.invalid}. Model '${opts.invalid}' not found`,
+        );
+      }
+      if (c.params.configId === "model") f.model = opts.alias?.[String(c.params.value)] ?? String(c.params.value);
       else if (c.params.configId === "mode") agentMode = String(c.params.value);
       else f.effort = String(c.params.value);
       if (opts.pushesOnSet) {
@@ -3804,16 +3820,133 @@ describe("AcpSession options", () => {
     await w.idle();
     expect(fake.configs).toEqual(["model=big-model"]);
     expect(w.types()).not.toContain("model-switched");
-    // a model the agent does not offer is ignored rather than sent, the chat says what answers,
-    // and the record is cleared to the agent's choice so it is said once
-    model = "nope";
-    w.session.send("four");
+    expect(changed).toEqual([]);
+    await w.session.close();
+  });
+
+  test("a model off the list of an adapter that checks values is ignored rather than sent", async () => {
+    let model: string | undefined = "nope";
+    const changed: string[] = [];
+    const fake = fakeAgent(say("ok"));
+    // no row says this agent's adapter passes an unlisted id on, so it is taken to refuse one
+    const w = world(fake, { ...claudeSpec, id: "someone-else" }, 60_000, undefined, {
+      option: (c) => (c === "model" ? model : undefined),
+      onOptionChanged: (c, v) => {
+        changed.push(`${c}=${v}`);
+        if (c === "model") model = v || undefined;
+      },
+    });
+    w.session.send("one");
     await w.idle();
-    expect(fake.configs).toEqual(["model=big-model"]);
+    // the chat says what answers, and the record is cleared to the agent's choice so it is said once
+    expect(fake.configs).toEqual([]);
     expect(w.events.filter((e) => e.type === "model-switched")).toEqual([
-      { type: "model-switched", name: "Big Model", asked: "nope", ts: expect.any(Number) },
+      { type: "model-switched", name: "Test Model", asked: "nope", ts: expect.any(Number) },
     ]);
     expect(changed).toEqual(["model="]);
+    w.session.send("two");
+    await w.idle();
+    expect(w.events.filter((e) => e.type === "model-switched")).toHaveLength(1);
+    await w.session.close();
+  });
+
+  test("a model off the list goes to an adapter that passes it on, and runs when the agent takes it", async () => {
+    const changed: string[] = [];
+    const fake = fakeAgent(say("ok"));
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      option: (c) => (c === "model" ? "off-list-model" : undefined),
+      onOptionChanged: (c, v) => changed.push(`${c}=${v}`),
+    });
+    w.session.send("one");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=off-list-model"]);
+    expect(fake.model).toBe("off-list-model");
+    expect(infos(w.events)).toEqual([{ model: "test-model" }, { model: "off-list-model" }]);
+    // the person's pick is running: nothing to say, and the record stands
+    expect(w.types()).not.toContain("model-switched");
+    expect(changed).toEqual([]);
+    expect(w.events.filter((e) => e.type === "turn-end")).toEqual([
+      expect.objectContaining({ stopReason: "end_turn" }),
+    ]);
+    // current now, so not asked for again
+    w.session.send("two");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=off-list-model"]);
+    await w.session.close();
+  });
+
+  test("a model off the list that the agent refuses is said once, and the turn runs on the agent's choice", async () => {
+    let model: string | undefined = "lost-model";
+    const changed: string[] = [];
+    const fake = fakeAgent(say("ok"), { invalid: "lost-model" });
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      option: (c) => (c === "model" ? model : undefined),
+      onOptionChanged: (c, v) => {
+        changed.push(`${c}=${v}`);
+        if (c === "model") model = v || undefined;
+      },
+    });
+    w.session.send("one");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=lost-model"]);
+    expect(fake.model).toBe("test-model");
+    expect(w.events.filter((e) => e.type === "model-switched")).toEqual([
+      { type: "model-switched", name: "Test Model", asked: "lost-model", ts: expect.any(Number) },
+    ]);
+    expect(changed).toEqual(["model="]);
+    // the refusal is not the turn's failure: the prompt went out and was answered
+    expect(fake.prompts).toHaveLength(1);
+    expect(w.types()).not.toContain("agent-error");
+    expect(w.events.filter((e) => e.type === "turn-end")).toEqual([
+      expect.objectContaining({ stopReason: "end_turn" }),
+    ]);
+    // the record was cleared, so the next turn asks for nothing and says nothing
+    w.session.send("two");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=lost-model"]);
+    expect(fake.prompts).toHaveLength(2);
+    expect(w.events.filter((e) => e.type === "model-switched")).toHaveLength(1);
+    await w.session.close();
+  });
+
+  test("a model off the list that fails for another reason fails the turn and keeps the record", async () => {
+    const changed: string[] = [];
+    // not a judgement of the id: the provider did not answer, or the login is gone
+    const fake = fakeAgent(say("ok"), { refuse: "off-list-model" });
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      option: (c) => (c === "model" ? "off-list-model" : undefined),
+      onOptionChanged: (c, v) => changed.push(`${c}=${v}`),
+    });
+    w.session.send("one");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=off-list-model"]);
+    expect(fake.prompts).toHaveLength(0);
+    expect(w.types()).toContain("agent-error");
+    expect(w.types()).not.toContain("model-switched");
+    expect(changed).toEqual([]);
+    await w.session.close();
+  });
+
+  test("a model off the list that the agent takes under an id of its own moves the record to that id", async () => {
+    let model: string | undefined = "big-model-2026";
+    const changed: string[] = [];
+    const fake = fakeAgent(say("ok"), { alias: { "big-model-2026": "big-model" } });
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      option: (c) => (c === "model" ? model : undefined),
+      onOptionChanged: (c, v) => {
+        changed.push(`${c}=${v}`);
+        if (c === "model") model = v || undefined;
+      },
+    });
+    w.session.send("one");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=big-model-2026"]);
+    expect(changed).toEqual(["model=big-model"]);
+    expect(w.types()).not.toContain("model-switched");
+    // the record names the row now, so the next turn does not ask again
+    w.session.send("two");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=big-model-2026"]);
     await w.session.close();
   });
 
@@ -3839,7 +3972,8 @@ describe("AcpSession options", () => {
     let model: string | undefined = "claude-fable-5-1[1m]";
     const changed: string[] = [];
     const fake = fakeAgent(say("ok"), { models: [{ value: "fable", name: "Fable 5.1" }] });
-    const w = world(fake, claudeSpec, 60_000, undefined, {
+    // an adapter that checks values against its list: the id is placed on the list before it goes
+    const w = world(fake, { ...claudeSpec, id: "someone-else" }, 60_000, undefined, {
       option: (c) => (c === "model" ? model : undefined),
       onOptionChanged: (c, v) => {
         changed.push(`${c}=${v}`);
@@ -3856,6 +3990,32 @@ describe("AcpSession options", () => {
     w.session.send("two");
     await w.idle();
     expect(fake.configs).toEqual(["model=fable"]);
+    await w.session.close();
+  });
+
+  test("a model off the list that the agent refuses as written is set by the id the list spells it under", async () => {
+    let model: string | undefined = "claude-fable-5-1[1m]";
+    const changed: string[] = [];
+    const fake = fakeAgent(say("ok"), {
+      models: [{ value: "fable", name: "Fable 5.1" }],
+      invalid: "claude-fable-5-1[1m]",
+    });
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      option: (c) => (c === "model" ? model : undefined),
+      onOptionChanged: (c, v) => {
+        changed.push(`${c}=${v}`);
+        if (c === "model") model = v;
+      },
+    });
+    w.session.send("one");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=claude-fable-5-1[1m]", "model=fable"]);
+    expect(changed).toEqual(["model=fable"]);
+    expect(w.types()).not.toContain("model-switched");
+    expect(w.types()).not.toContain("agent-error");
+    w.session.send("two");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=claude-fable-5-1[1m]", "model=fable"]);
     await w.session.close();
   });
 

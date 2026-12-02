@@ -12,3 +12,9 @@ export function errorWords(e: unknown): string {
   const message = typeof details === "string" && details ? details : e instanceof Error ? e.message : String(e);
   return message.replace(/^Internal error: /, "");
 }
+
+/** The agent judged what was sent and would not take it (JSON-RPC's invalid params), as opposed to
+ * failing while it tried. Read off the code: the words are each adapter's own. */
+export function isInvalidParams(e: unknown): boolean {
+  return e instanceof acp.RequestError && e.code === -32602;
+}

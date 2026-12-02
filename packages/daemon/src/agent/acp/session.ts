@@ -63,11 +63,12 @@ import {
 } from "./authstatus.ts";
 import { BackgroundTasks, claudeConfigDir } from "./background.ts";
 import { parseForm, toContent } from "./elicit.ts";
-import { errorWords } from "./errors.ts";
+import { errorWords, isInvalidParams } from "./errors.ts";
 import { endOfAsk, mapCommands, mapStopReason, mapUpdate, preempted, release, type ToolMemos } from "./map.ts";
 import {
   currentName,
   currentValues,
+  type LiveOption,
   type LiveOptions,
   type OptionCategory,
   readModeOption,
@@ -1632,45 +1633,66 @@ export class AcpSession implements AgentAdapter {
   }
 
   /** ask for the worktree's value in a category when it names one the agent offers and is not
-   * already on. The agent's reply carries every option afresh (a model switch can take the effort
-   * list with it), so the whole set is re-read from it, and the transcript gets the session-info
-   * that says what it settled on. A value the current list lacks is left alone at debug level: a
-   * worktree stamped with an effort its model has since lost is an ordinary state, not a fault. */
+   * already on. A value the current list lacks is left alone at debug level: a worktree stamped
+   * with an effort its model has since lost is an ordinary state, not a fault. */
   private async applyOption(live: Live, category: OptionCategory): Promise<void> {
     const opt = live.options.get(category);
     const wanted = this.d.option?.(category);
     if (!opt || !wanted || wanted === opt.current) return;
-    // the record's id as this agent lists it now: the adapter renames its ids between versions,
-    // and the record follows the rename so the next turn finds it listed. An id off the list goes
-    // through to an adapter that takes one (wire.ts); one that checks values would refuse it.
-    const listed =
-      category === "model" ? relistChoice(wanted, opt.choices) : opt.ids.includes(wanted) ? wanted : undefined;
-    const target =
-      listed ?? (category === "model" && !wireFlags(live.conn.spec.id).modelIdOffList ? wanted : undefined);
-    if (target === undefined) {
-      log.info(this.d.worktreeId, `acp: ${category} ${wanted} is not offered; ${opt.current} answers`);
-      // a model the agent does not list (one the account can no longer pay for) would otherwise
-      // read on the chip while another answers. The record is cleared to the agent's own choice,
-      // which is what answers, so the chat says so once and not on every turn. An effort is left
-      // alone: its list follows the model, and the next model may have it again.
-      if (category === "model") {
-        this.emit({ type: "model-switched", name: currentName(opt), asked: wanted, ts: Date.now() });
-        this.d.onOptionChanged?.(category, "");
+    let target = opt.ids.includes(wanted) ? wanted : undefined;
+    // A model id the list lacks goes as written to an adapter that passes it on (wire.ts): the list
+    // is a picker's, shorter than what the account runs, and the agent's word on the id is better
+    // than a guess made from the list. An adapter that checks values against its own list would
+    // refuse every one, so it is not asked.
+    if (target === undefined && category === "model" && !wireFlags(live.conn.spec.id).modelIdOffList) {
+      try {
+        await this.setOption(live, category, opt, wanted);
+        // taken under a spelling of the agent's own: the record follows, as it follows a rename
+        // below, or every turn would ask for it again
+        const now = live.options.get(category)?.current;
+        if (now !== undefined && now !== wanted) this.d.onOptionChanged?.(category, now);
+        return;
+      } catch (e) {
+        // the agent's no to the id is an answer, not the turn's failure. Any other failure (a
+        // provider that did not answer, a login that is gone) is the turn's to report.
+        if (!isInvalidParams(e)) throw e;
       }
-      return;
     }
+    // the record's id as this agent lists it now: the adapter renames its ids between versions,
+    // and the record follows the rename so the next turn finds it listed
+    if (category === "model") target ??= relistChoice(wanted, opt.choices);
+    if (target === undefined) return this.notOffered(category, opt, wanted);
     if (target !== wanted) this.d.onOptionChanged?.(category, target);
     if (target === opt.current) return;
-    live.asking.set(category, target);
+    await this.setOption(live, category, opt, target);
+  }
+
+  /** set one option. The agent's reply carries every option afresh (a model switch can take the
+   * effort list with it), so the whole set is re-read from it, and the transcript gets the
+   * session-info that says what it settled on. */
+  private async setOption(live: Live, category: OptionCategory, opt: LiveOption, value: string): Promise<void> {
+    live.asking.set(category, value);
     const r = await live.conn.ctx
       .request(acp.methods.agent.session.setConfigOption, {
         sessionId: live.sessionId,
         configId: opt.id,
-        value: target,
+        value,
       })
       .finally(() => live.asking.delete(category));
     this.absorb(live, r.configOptions);
     this.emit({ type: "session-info", sessionId: live.sessionId, ...currentValues(live.options) });
+  }
+
+  /** the record's value is one the agent will not run, and what it was on answers instead */
+  private notOffered(category: OptionCategory, opt: LiveOption, wanted: string) {
+    log.info(this.d.worktreeId, `acp: ${category} ${wanted} is not offered; ${opt.current} answers`);
+    // a model the agent will not run (one the account can no longer pay for) would otherwise
+    // read on the chip while another answers. The record is cleared to the agent's own choice,
+    // which is what answers, so the chat says so once and not on every turn. An effort is left
+    // alone: its list follows the model, and the next model may have it again.
+    if (category !== "model") return;
+    this.emit({ type: "model-switched", name: currentName(opt), asked: wanted, ts: Date.now() });
+    this.d.onOptionChanged?.(category, "");
   }
 
   /** the agent's full option list, as its reply or its own update carries it: a category missing

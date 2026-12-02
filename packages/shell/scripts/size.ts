@@ -3,7 +3,7 @@
 // A report, not a gate: nothing here fails a build. The number that matters is the entry chunk,
 // because everything in it is parsed and evaluated before the first frame, and the shell's two
 // lazy() calls already keep Monaco and XTerm out of it. The trap this is here to catch is a
-// value import that drags a library into the entry by accident: `sideEffects: false` lets rollup
+// value import that drags a library into the entry by accident: `sideEffects: false` lets the bundler
 // drop a whole unused module, but once one binding is used the module is kept, and a top-level
 // `z.object(...)` is an opaque call it will not shake out. That is how a type guard and eight
 // constants once cost 95 KB of zod.

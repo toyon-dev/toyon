@@ -893,7 +893,11 @@
          A browser without scroll timelines gets the plain clip, and has to be kept off the
          animation altogether: with the timeline ignored it is a zero-length animation on the
          clock, over at once, and `both` holds its last frame, which left every table at rest
-         with its first column faded out on iOS before 26. */
+         with its first column faded out on iOS before 26.
+         The animation is written as longhands so the duration is never said: left at `auto` it
+         spans its range of the timeline. The build's minifier spells the `animation` shorthand
+         out with `0s` in that slot, and a stated zero is the same zero-length animation, with
+         the left fade full at rest in every browser. */
       --md-table-fade-l: 0px;
       --md-table-fade-r: 0px;
       @supports (animation-timeline: scroll()) {
@@ -904,9 +908,9 @@
           #000 calc(100% - var(--md-table-fade-r)),
           transparent
         );
-        animation:
-          md-table-fade-l linear both,
-          md-table-fade-r linear both;
+        animation-name: md-table-fade-l, md-table-fade-r;
+        animation-timing-function: linear;
+        animation-fill-mode: both;
         animation-timeline: scroll(self x);
         animation-range:
           0 24px,

@@ -3383,8 +3383,23 @@ function onServer(s: State, msg: StoreServerMsg): State {
         (a) => s.archiving.includes(a.id) && !msg.items.some((i) => i.id === a.id),
       );
       const archived = { ...s.archived, [msg.repoId]: mine.length ? [...mine, ...msg.items] : msg.items };
+      // A list that names a row this tab is archiving says its record is written: the remove is
+      // done, and the rows in hand are behind it. The row leaves them here and not at the next
+      // rows frame, since that frame may never show it gone: a message sent while the archive
+      // ran brings the worktree back under the same id before the daemon publishes its rows
+      // again, and a row still hidden as archiving would stay hidden for good. Listed after
+      // this, it is a restored worktree like any other. The stamp no longer vouches for the rows.
+      const written = s.archiving.filter((id) => msg.items.some((i) => i.id === id));
+      const rows = written.length ? s.rows.filter((w) => !written.includes(w.id)) : s.rows;
       // a worktree deleted from the archive leaves the walk here, where its going is first known
-      return { ...s, archived, viewed: pruneViewed(s.viewed, viewedReach({ rows: s.rows, archived })) };
+      return {
+        ...s,
+        archived,
+        rows,
+        archiving: written.length ? s.archiving.filter((id) => !written.includes(id)) : s.archiving,
+        stamps: written.length ? stamped(s, "rows", "") : s.stamps,
+        viewed: pruneViewed(s.viewed, viewedReach({ rows, archived })),
+      };
     }
     case "draft":
       // this tab wrote it and already has it, maybe with keystrokes since; a walk is showing a sent

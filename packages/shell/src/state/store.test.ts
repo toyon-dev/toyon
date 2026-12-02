@@ -3705,6 +3705,18 @@ describe("rail order", () => {
 describe("archiving a worktree", () => {
   const three = () => hello(wt("main", "main"), wt("a"), wt("b"));
   const ids = (s: State) => s.visible.map((w) => w.worktree.id);
+  /** the record as the daemon lists it once written */
+  const listed = (id: string): ArchivedWorktree => ({
+    id,
+    repoId: "r",
+    title: id,
+    branch: `toyon/${id}`,
+    path: `/w/${id}`,
+    createdAt: 0,
+    archivedAt: 5,
+    restorable: true,
+    transcript: `/x/${id}.jsonl`,
+  });
 
   test("the row is hidden at once and the daemon's list is left alone", () => {
     const s = run([three(), { a: "archive-worktrees", ids: ["a"] }]);
@@ -3828,17 +3840,6 @@ describe("archiving a worktree", () => {
   });
 
   test("the daemon's list takes the row's place; one sent for another change keeps it meanwhile", () => {
-    const listed = (id: string): ArchivedWorktree => ({
-      id,
-      repoId: "r",
-      title: id,
-      branch: `toyon/${id}`,
-      path: `/w/${id}`,
-      createdAt: 0,
-      archivedAt: 5,
-      restorable: true,
-      transcript: `/x/${id}.jsonl`,
-    });
     let s = run([three(), server({ t: "archived", repoId: "r", items: [listed("old")] })]);
     s = reducer(s, { a: "archive-worktrees", ids: ["a"] });
     expect(s.archived.r?.map((a) => a.id)).toEqual(["a", "old"]);
@@ -3870,6 +3871,21 @@ describe("archiving a worktree", () => {
     s = reducer(s, worktrees(wt("main", "main"), wt("b")));
     expect(ids(s)).toEqual(["main", "b"]);
     expect(s.archiving).toEqual([]);
+  });
+
+  test("a message sent while the archive ran brings the row back, though no frame showed it gone", () => {
+    let s = run([three(), { a: "archive-worktrees", ids: ["a"] }, { a: "open-archived", id: "a" }]);
+    // the record is written: the remove is done, whatever the rows in hand say
+    s = reducer(s, server({ t: "archived", repoId: "r", items: [listed("a")] }));
+    expect(s.archiving).toEqual([]);
+    expect(s.rows.map((w) => w.id)).toEqual(["main", "b"]);
+    expect(s.archivedPage).toBe("a");
+    // the restore took the record back out and listed the row under its id, in one breath
+    s = reducer(s, server({ t: "archived", repoId: "r", items: [] }));
+    s = reducer(s, worktrees(wt("main", "main"), wt("a", "worktree", ME), wt("b")));
+    expect(ids(s)).toEqual(["main", "a", "b"]);
+    expect(s.archivedPage).toBeNull();
+    expect(s.activeId).toBe("a");
   });
 
   test("the row's page opens from the press, over a row the daemon still lists, and stays as it goes", () => {

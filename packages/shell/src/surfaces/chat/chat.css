@@ -736,7 +736,7 @@
     &.nested .tool-block.cmd {
       padding-left: 30px;
     }
-    /* the row that started the subagent sits at the log tier like every other closed call: the fork
+    /* the row that started the subagent sits at the log tier like every other closed call: its
      glyph and the count after the line are what set it apart. A line brighter than its neighbours
      is what a running call wears, so a finished spawn lifted a rung read as one still at work.
      Open, the seat lifts it with everything else. */

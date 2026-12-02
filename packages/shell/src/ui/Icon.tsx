@@ -148,13 +148,14 @@ const ICON_PATHS: Record<IconName, string> = {
   // a bulb for a thought: the glass as one arc over two shoulders, the base as one line under
   // it. At 13px a filament or a second base line is a smudge, so there is neither.
   bulb: "M4.8 8.8a4 4 0 1 1 6.4 0L9.5 10.6v1.4H6.5v-1.4z M6.7 13.8h2.6",
-  // a call that starts another agent: a ring, and a smaller ring below and to its right, nothing
-  // between them. A subagent is the same kind of thing as the agent, one size down, hired for a
-  // brief, and it never leaves this chat: its calls fold under this row and its report goes to
-  // the agent. So no line out (that is `handoff`'s arrow), no rail under the rings (that would
-  // make them commits), and no diagonal joining them, which at 16px is `search`'s handle. It
-  // carries no bulb because ACP files the call under "think" and the row is not a thought.
-  spawn: "M2.3 5.8a3 3 0 1 0 6 0a3 3 0 1 0-6 0z M9.4 11.4a1.9 1.9 0 1 0 3.8 0a1.9 1.9 0 1 0-3.8 0z",
+  // a call that starts another agent: a list with a lens over its foot. A subagent is nearly
+  // always sent to look something up across many places and report back, and its calls fold
+  // under this row as a list. The lens is two thirds of `search`'s and sits low and right, so a
+  // grep row under this one does not wear the same mark. The first line runs the full width and
+  // the two under it stop 1.2 short of the lens: at 13px on a 1x screen a nearer line fuses with
+  // the ring. No line out (that is `handoff`'s arrow), and no bulb, because ACP files the call
+  // under "think" and the row is not a thought.
+  spawn: "M2.4 3h8.6 M2.4 6.7h2.2 M2.4 10.4h2.2 M6.5 9.6a3.1 3.1 0 1 0 6.2 0a3.1 3.1 0 1 0-6.2 0z M11.9 11.9 13.8 13.8",
   // work leaving this chat for a sibling worktree: `branch` on its side. The rail lies flat with
   // its ring at each end (the line this chat is on, which goes on), and the same diverging curve
   // ends in an arrowhead where branch's third ring sits, run 3px past the end ring: the piece

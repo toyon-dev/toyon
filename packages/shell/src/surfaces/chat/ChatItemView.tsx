@@ -899,7 +899,7 @@ export const ToolRow = memo(
         summary={
           <>
             {/* the kind says "think", which is the nearest word ACP has for a call that starts
-                another agent, and the bulb is a thought's glyph: this row is a fork, not a thought */}
+                another agent, and the bulb is a thought's glyph: this row is an errand, not a thought */}
             <Icon name={run ? "spawn" : icon} className="tool-icon" />
             {/* one shine to a line: each span sweeps on its own width, so a name and a hint both lit
                 are two bands out of step. The hint is what the call is doing, so the name shines

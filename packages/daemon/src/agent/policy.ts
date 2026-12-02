@@ -6,8 +6,10 @@
 // ExitPlanMode, Codex's plan review), is a card in every mode: approving a plan nobody read is not
 // a decision toyon can make. An agent with no OS sandbox of any kind has nothing under its commands,
 // so each one is a card even in `auto`; and toyon's own secrets are refused to every tool, reads
-// included. Toyon's own MCP tools pass in every mode: their arguments are routes and project
-// names, not files, and the daemon checks them when the call lands.
+// included. An agent that sandboxes its own commands runs them without asking, so the command it
+// does ask about is one its sandbox would not take, and a yes runs it with nothing under it: a
+// card in every mode as well. Toyon's own MCP tools pass in every mode: their arguments are
+// routes and project names, not files, and the daemon checks them when the call lands.
 
 import { isAbsolute, resolve } from "node:path";
 import type {
@@ -18,12 +20,14 @@ import type {
 import type { PermissionMode } from "@toyon/shared";
 import { toyonTool } from "./acp/map.ts";
 import { canonical, within } from "./bounds.ts";
+import type { Confinement } from "./registry.ts";
 import type { Bounds } from "./sandbox.ts";
 
 export type Verdict =
   | { kind: "allow" }
   | { kind: "reject"; tool: string; path: string; reason: string }
-  | { kind: "prompt" };
+  /** `escapes`: the yes would let a command out of the agent's own sandbox, which the card says */
+  | { kind: "prompt"; escapes?: true };
 
 /** tool kinds that never write through the file tools; their side effects are the sandbox's job */
 const NON_WRITE_KINDS = new Set(["execute", "read", "search", "fetch", "think"]);
@@ -44,18 +48,34 @@ export function requestedPaths(req: RequestPermissionRequest): string[] {
   return [...new Set(raw)];
 }
 
+/** A request to widen the agent's own sandbox rather than to run one call: Codex's
+ * `request_permissions` tool sends the profile it wants as `permissions`, and a command that asks
+ * for more than the sandbox gives carries `additionalPermissions`. */
+function widensSandbox(req: RequestPermissionRequest): boolean {
+  const input = req.toolCall.rawInput;
+  if (!input || typeof input !== "object") return false;
+  const rec = input as Record<string, unknown>;
+  return [rec.permissions, rec.additionalPermissions].some((p) => !!p && typeof p === "object");
+}
+
 export function decide(
   req: RequestPermissionRequest,
   bounds: Bounds,
   cwd: string,
   mode: PermissionMode = "auto",
-  /** the agent's commands run inside an OS sandbox; without one, a person sees each command */
-  sandboxed = true,
+  /** what holds the agent's commands, which is what a command's request means */
+  confinement: Confinement = "claude-settings",
 ): Verdict {
   const tool = req.toolCall.name ?? req.toolCall.title ?? "tool";
   const paths = requestedPaths(req);
   const kind = req.toolCall.kind;
-  const commandAsks = kind === "execute" && !sandboxed;
+  // Claude's sandbox and Toyon's hold a command whatever the answer, so `auto` can say yes. An
+  // agent that sandboxes its own commands asks only for what that sandbox would not take (Codex:
+  // a write outside the workspace, the network, its own git metadata), and the yes runs it
+  // unconfined; Toyon cannot tell from the command what it touches, so a person reads it.
+  const escapes = confinement === "adapter-sandbox" && (kind === "execute" || widensSandbox(req));
+  const commandAsks = escapes || (kind === "execute" && confinement === "none");
+  const card: Verdict = escapes ? { kind: "prompt", escapes: true } : { kind: "prompt" };
   // Claude's ExitPlanMode arrives here: a plan to read and a set of "yes, and…" options. Allowing
   // it would approve the plan and start the edits without anyone having seen it, so it is the one
   // request a person answers in every mode.
@@ -69,7 +89,7 @@ export function decide(
   // outside write is a refusal with a reason, never a card offering to allow it
   const asks = mode !== "auto";
   if (paths.length === 0) {
-    if (kind === "execute") return asks || commandAsks ? { kind: "prompt" } : { kind: "allow" };
+    if (kind === "execute" || escapes) return asks || commandAsks ? card : { kind: "allow" };
     if (kind && NON_WRITE_KINDS.has(kind)) return { kind: "allow" };
     if (kind === "edit" || kind === "delete" || kind === "move") {
       return {
@@ -114,8 +134,8 @@ export function decide(
     }
   }
   // a read that names a path (Claude's Read, a search scoped to a directory) is never a card
-  if (kind && NON_WRITE_KINDS.has(kind) && kind !== "execute") return { kind: "allow" };
-  return asks || commandAsks ? { kind: "prompt" } : { kind: "allow" };
+  if (kind && NON_WRITE_KINDS.has(kind) && kind !== "execute" && !escapes) return { kind: "allow" };
+  return asks || commandAsks ? card : { kind: "allow" };
 }
 
 /** the rules with nobody to ask. A side session (naming, planning, a recap) has no chat to draw a
@@ -125,8 +145,9 @@ export function decideUnattended(
   req: RequestPermissionRequest,
   bounds: Bounds,
   cwd: string,
+  confinement?: Confinement,
 ): RequestPermissionResponse {
-  const verdict = decide(req, bounds, cwd, "plan");
+  const verdict = decide(req, bounds, cwd, "plan", confinement);
   if (verdict.kind !== "prompt") return pickOption(req.options, verdict);
   const tool = req.toolCall.name ?? req.toolCall.title ?? "tool";
   return pickOption(req.options, { kind: "reject", tool, path: "", reason: "nobody is watching this session" });

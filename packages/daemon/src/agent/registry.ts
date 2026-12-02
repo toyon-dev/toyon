@@ -27,7 +27,8 @@ import { type Bounds, type Prepared, writeClaudeLocalSettings } from "./sandbox.
 export type Confinement =
   /** toyon writes a sandbox block into <wt>/.claude/settings.local.json (Claude Code reads it) */
   | "claude-settings"
-  /** the adapter runs its agent under the agent's own OS sandbox */
+  /** the adapter runs its agent under the agent's own OS sandbox, which runs a command without
+   * asking; the command it does ask about would leave that sandbox, and is a card in every mode */
   | "adapter-sandbox"
   /** toyon starts the adapter inside its own OS sandbox (confine.ts), for an agent that brings none */
   | "toyon-sandbox"
@@ -139,21 +140,24 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     name: "Codex",
     builtin: true,
     run: { kind: "npm-bin", pkg: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
-    // "agent" is Codex's workspace-write mode: its own OS sandbox around every shell command.
+    // "workspace-write" is Codex's own OS sandbox around every shell command, with the person as
+    // the reviewer: a command that would leave it comes here as a permission request. The adapter's
+    // default, "agent", is the same sandbox with Codex's reviewer answering instead, so a write
+    // outside the worktree that reviewer rates harmless runs and no request is ever sent.
     // No browser in the cloud: the login method that opens one would hang there.
     // CODEX_CONFIG is merged into every thread's config by the adapter. Codex lists its
     // request_user_input tool outside plan mode only behind this feature, and without the tool a
     // question that needs a yes ends the turn as prose; with it the ask comes over ACP as a form
     // and blocks until answered (autoResolutionMs null, adapter 2.13.0).
     env: {
-      INITIAL_AGENT_MODE: "agent",
+      INITIAL_AGENT_MODE: "workspace-write",
       CODEX_CONFIG: JSON.stringify({ features: { default_mode_request_user_input: true } }),
       ...(cloud.enabled ? { NO_BROWSER: "1" } : {}),
     },
     confinement: "adapter-sandbox",
     systemPrompt: "prompt-prefix",
-    mode: "agent",
-    modes: { plan: "read-only", build: "agent" },
+    mode: "workspace-write",
+    modes: { plan: "read-only", build: "workspace-write" },
     quickModel: "gpt-5.6-luna",
     loginHint: "Codex is not logged in",
   },

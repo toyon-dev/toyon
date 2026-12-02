@@ -3494,6 +3494,45 @@ describe("AcpSession ask cards", () => {
     await w.session.close();
   });
 
+  test("a command Codex asks to run outside its sandbox is a card in auto, and a no is the answer it gets", async () => {
+    // the escalation as codex-acp sends it in workspace-write: the command as the title, no path,
+    // and one reject, which ends the turn
+    const command = "touch ~/outside.txt";
+    const fake = fakeAgent(async (p, client) => {
+      const outcome = await client.request(acp.methods.client.session.requestPermission, {
+        sessionId: p.sessionId,
+        toolCall: {
+          toolCallId: "exec-1",
+          title: command,
+          kind: "execute",
+          status: "pending",
+          rawInput: { command, cwd: wt },
+        },
+        options: [
+          { optionId: "allow_once", name: "Yes, proceed", kind: "allow_once" },
+          { optionId: "accept_execpolicy_amendment", name: "Yes, and don't ask again", kind: "allow_always" },
+          { optionId: "cancel", name: "No, and tell Codex what to do differently", kind: "reject_once" },
+        ],
+      });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: p.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(outcome) } },
+      });
+      return { stopReason: "end_turn" };
+    });
+    const w = world(fake, codexSpec, 60_000, undefined, { mode: () => "auto" });
+    w.session.send("touch it");
+    await waitFor(() => !!openAsk(w.events));
+    const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+    expect(card).toMatchObject({ title: "run this command outside the sandbox?", command, toolId: "exec-1" });
+    // the yes that would write a rule into Codex is not offered
+    expect(card.choices.map((c) => c.id)).toEqual(["allow_once", "cancel"]);
+    w.session.answer(card.id, { kind: "choice", choiceId: "cancel" });
+    await w.idle();
+    expect(saidBack(w.events)).toEqual({ outcome: { outcome: "selected", optionId: "cancel" } });
+    await w.session.close();
+  });
+
   test("a card the daemon died under is closed when the transcript is read back", async () => {
     const fake = fakeAgent(asks());
     const w = world(fake);
@@ -4297,6 +4336,25 @@ describe("permissionParts", () => {
       request({ toolCallId: "t1", name: "Bash", title: "Bash", kind: "execute", rawInput: { command }, content: [] }),
     );
     expect(parts).toEqual({ title: "run this command?", command });
+  });
+
+  test("a command that would leave the agent's sandbox is asked about as that, over the agent's own title", () => {
+    const escalation = request({ toolCallId: "t1", title: "Run command", kind: "execute", rawInput: { command } });
+    expect(permissionParts(escalation, true)).toEqual({ title: "run this command outside the sandbox?", command });
+    expect(permissionParts(escalation)).toEqual({ title: "Run command", command });
+    // what the agent says it is for stays on the card, under the question
+    const network = request({
+      toolCallId: "t1",
+      title: "https network access to example.com",
+      kind: "execute",
+      rawInput: { command, url: "https://example.com" },
+      content: [{ type: "content", content: { type: "text", text: "https access to example.com" } }],
+    });
+    expect(permissionParts(network, true)).toEqual({
+      title: "run this command outside the sandbox?",
+      command,
+      detail: "https access to example.com",
+    });
   });
 
   test("a plan and an edit read as before: the call's title over its markdown", () => {

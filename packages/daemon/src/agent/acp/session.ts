@@ -49,7 +49,7 @@ import { formatOutput } from "../output.ts";
 import { adoptPicture, PICTURES_MAX, pictureLinks } from "../pictures.ts";
 import { decide, decideUnattended, pickOption } from "../policy.ts";
 import { ambientBlock, buildPrompt, SYSTEM_APPEND } from "../prompt.ts";
-import type { AgentSpec } from "../registry.ts";
+import type { AgentSpec, Confinement } from "../registry.ts";
 import { type Bounds, type Prepared, prepareLaunch } from "../sandbox.ts";
 import { sealOpenTurn, Transcript, type TranscriptEntry, transcriptPathFor } from "../transcript.ts";
 import { uploadIds } from "../uploads.ts";
@@ -1442,12 +1442,14 @@ export class AcpSession implements AgentAdapter {
       // dropped while the launch was being prepared: nothing is spawned for a start nobody holds
       if (this.start !== start) throw stoppedStarting();
       const { bounds } = prepared;
-      const sandboxed = spec.confinement !== "none";
+      const { confinement } = spec;
       const side = new Map<string, (text: string) => void>();
       const commands = new Map<string, AgentCommand[]>();
       const app = acp
         .client({ name: "toyon" })
-        .onRequest(acp.methods.client.session.requestPermission, (c) => this.onPermission(c.params, bounds, sandboxed))
+        .onRequest(acp.methods.client.session.requestPermission, (c) =>
+          this.onPermission(c.params, bounds, confinement),
+        )
         .onRequest(acp.methods.client.elicitation.create, (c) => this.onElicit(c.params, c.signal))
         .onNotification(acp.methods.client.session.update, (c) => this.onUpdate(c.params, side, commands))
         // the agent pushes its identity unasked, here and whenever it changes; settings shows the last one
@@ -1872,11 +1874,11 @@ export class AcpSession implements AgentAdapter {
   private onPermission(
     params: acp.RequestPermissionRequest,
     bounds: Bounds,
-    sandboxed: boolean,
+    confinement: Confinement,
   ): Promise<acp.RequestPermissionResponse> {
     // taken now: a card the process took down with it settles after `live` is already gone
     const tools = this.live?.tools;
-    return Promise.resolve(this.answerPermission(params, bounds, sandboxed)).then((res) => {
+    return Promise.resolve(this.answerPermission(params, bounds, confinement)).then((res) => {
       const end = tools && endOfAsk(params, res, tools);
       // a stop closed the turn, and the call with it
       if (end && !this.turn?.stopping) this.emit(end);
@@ -1887,14 +1889,16 @@ export class AcpSession implements AgentAdapter {
   private answerPermission(
     params: acp.RequestPermissionRequest,
     bounds: Bounds,
-    sandboxed: boolean,
+    confinement: Confinement,
   ): acp.RequestPermissionResponse | Promise<acp.RequestPermissionResponse> {
     // a side session shares this connection but has no chat: its requests are never a card or a
     // blocked row in the worktree's transcript, the same way its elicitations are declined
     const live = this.live;
-    if (!live || params.sessionId !== live.sessionId) return decideUnattended(params, bounds, this.d.cwd);
-    const verdict = decide(params, bounds, this.d.cwd, this.mode(), sandboxed);
-    if (verdict.kind === "prompt") return this.askPermission(params);
+    if (!live || params.sessionId !== live.sessionId) {
+      return decideUnattended(params, bounds, this.d.cwd, confinement);
+    }
+    const verdict = decide(params, bounds, this.d.cwd, this.mode(), confinement);
+    if (verdict.kind === "prompt") return this.askPermission(params, verdict.escapes);
     if (verdict.kind === "reject") {
       this.emit({
         type: "agent-blocked",
@@ -1908,10 +1912,14 @@ export class AcpSession implements AgentAdapter {
   }
 
   /** a decision toyon will not make for the person: draw the agent's own options as a card and
-   * hold its request open until one is clicked */
-  private async askPermission(params: acp.RequestPermissionRequest): Promise<acp.RequestPermissionResponse> {
+   * hold its request open until one is clicked. `escapes` is the policy's word that a yes lets the
+   * command out of the agent's sandbox, which is why the card is there in `auto`. */
+  private async askPermission(
+    params: acp.RequestPermissionRequest,
+    escapes = false,
+  ): Promise<acp.RequestPermissionResponse> {
     const plan = params.toolCall.kind === "switch_mode";
-    const parts = permissionParts(params);
+    const parts = permissionParts(params, escapes);
     const detail = parts.detail ?? "";
     // the card names a file that is already there to open: the agent's own plan file (Claude
     // reports it beside the plan, and goes on editing it after a no), else one written before the
@@ -2304,7 +2312,7 @@ function stringField(raw: unknown, key: string): string | undefined {
  * from there and the sentence is the input's description, else whichever text the request carries
  * that is not the command. The card's title is the sentence, so a four-line pipeline is never what
  * a person reads as the question, and the command goes apart for the code face. */
-export function permissionParts(params: acp.RequestPermissionRequest): PermissionParts {
+export function permissionParts(params: acp.RequestPermissionRequest, escapes = false): PermissionParts {
   const { toolCall } = params;
   const parts: { text: boolean; md: string }[] = [];
   for (const c of toolCall.content ?? []) {
@@ -2326,11 +2334,13 @@ export function permissionParts(params: acp.RequestPermissionRequest): Permissio
   // never the command itself, and never the tool's bare name, which an adapter sends as the title
   // when the agent wrote no sentence
   const prose = (s: string | undefined) => (s && !same(s, command) && s !== toolCall.name ? s : undefined);
+  // a command that would leave the agent's sandbox is asked about in Toyon's words: the agent's
+  // own title for it ("Run command", "List files") does not say why a card is up in `auto`
   const title =
     stringField(raw, "description") ??
-    parts.find((p) => p.text && prose(p.md))?.md ??
-    prose(toolCall.title ?? undefined) ??
-    "run this command?";
+    (escapes
+      ? "run this command outside the sandbox?"
+      : (parts.find((p) => p.text && prose(p.md))?.md ?? prose(toolCall.title ?? undefined) ?? "run this command?"));
   // the sentence and the command have their own places on the card; a text that repeats either
   // is not detail
   const detail = parts

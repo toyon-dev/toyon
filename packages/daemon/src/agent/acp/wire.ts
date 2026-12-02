@@ -388,16 +388,26 @@ const CODEX: AdapterWire = {
     },
     guardianEscalation: {
       gap:
-        "In the `agent` mode (Auto review) a command the sandbox would refuse can be approved by Codex's " +
-        "own reviewer: it arrives as a `Guardian Review` call of kind `think` whose `rawOutput.decisionSource` " +
-        "is `agent`, and the command then runs outside the sandbox with no `session/request_permission`. " +
-        "Seen at 2.13.0 writing a file under the home directory; the mode is defined the same at 2.5.0.",
+        "In the `agent` mode (Auto review), the adapter's default, a command the sandbox would refuse goes " +
+        "to Codex's own reviewer: a `Guardian Review` call of kind `think` whose `rawOutput.decisionSource` " +
+        "is `agent`, and once approved the command runs outside the sandbox with no " +
+        "`session/request_permission`. Seen at 2.5.0 and at 2.13.0 writing a file under the home directory. " +
+        "In `workspace-write`, the same sandbox with the person as reviewer, the command comes as a " +
+        "permission request of kind `execute` that names the command and no path, and its one reject is " +
+        "`cancel`. Nothing on the request says it is an escalation, and the reason Codex gives for it " +
+        "reaches a v2 client only. A commit in a linked worktree is one: the sandbox refuses the index " +
+        "lock under the main checkout's git directory, though that directory is sent as an additional root.",
       here:
-        "Nothing: policy.ts never sees the request, so a write outside the worktree the reviewer rates low " +
-        "risk lands. The row draws as an ordinary call. No flag.",
+        "registry.ts runs Codex in `workspace-write`, never `agent`. policy.ts makes a command's request " +
+        "from an agent with its own sandbox a card in every mode, since the yes runs it unconfined and " +
+        "the command does not say what it touches; session.ts permissionParts asks it as that. A request " +
+        "for more permissions (`request_permissions`, or `additionalPermissions` beside a command) is " +
+        "held the same way, read from the adapter's code alone: nothing here has made Codex send one. " +
+        "No flag.",
       upstream:
-        "Nothing to ask of the adapter: its `workspace-write` mode sends the same escalation to the client " +
-        "as a permission request, which policy.ts would decide. The choice of mode is toyon's.",
+        "Nothing to ask about the mode; the choice is toyon's. Worth asking: a mark on the request for " +
+        "what the sandbox refused (a write outside, the network, the git directory), which would let the " +
+        "policy refuse the first and allow the last without a card.",
       open: true,
     },
     asyncQuestion: {
@@ -438,7 +448,8 @@ const CODEX: AdapterWire = {
         "A file change's permission request offers one reject, `cancel`, which ends the turn, so a refused " +
         "out-of-tree edit ends it. A command's request carries a second reject since 2.5.0, `decline` " +
         '("No, continue without running it"), which returns to the model; one asking for additional ' +
-        "permissions offers only `cancel`. Since 2.6.0 a command request's title is the command itself.",
+        "permissions offers only `cancel`, and so did each escalation out of the sandbox seen at 2.13.0. " +
+        "Since 2.6.0 a command request's title is the command itself.",
       here:
         "policy.ts pickOption prefers a reject whose id is not `cancel`, so a refused command now continues; " +
         "a refused edit still shows the turn as blocked by the agent (`agent-blocked`). No flag.",

@@ -26,6 +26,7 @@ import { noteSync, treeReads } from "../core/metrics.ts";
 import { gitRaw, nulSplit } from "../git/exec.ts";
 import {
   aheadBehind,
+  aheadBehindAt,
   aheadUpstream,
   committedFiles,
   countEntries,
@@ -87,6 +88,18 @@ export interface TreeRecord {
 }
 
 export type RowCounts = { ahead?: number; behind?: number; unpushed?: number; dirty?: number };
+
+/** ahead and behind as git last counted them for a row, with what they were counted for */
+interface KeptCounts {
+  /** the row's commit */
+  head: string;
+  /** the ref counted against, by name */
+  base: string;
+  ahead: number;
+  behind: number;
+  /** when git counted */
+  at: number;
+}
 
 /** a read as it lands: the record, and whether the rail's numbers moved with it */
 export type Read = TreeRecord & { moved: boolean };
@@ -179,6 +192,16 @@ export class TreeState {
   /** how many of a row's marks were its own (`invalidate`: its tree or its state moved, or
    * someone asked), as against main moving under it */
   private own = new Map<string, number>();
+  /** Ahead and behind are a function of two commits, the row's and the base's tip, and an edit,
+   * which is what nearly every read answers, moves neither. So the last count is kept per row
+   * and a read whose status names the same commit takes it and starts no git. The row's commit
+   * is the status's own word. The base's tip is not read at all: no value held here is as fresh
+   * as a read needs (the ref watcher confirms a move a second after it), so the count stands
+   * until something says the base may have moved (`doubt`), and never longer than the floor
+   * lets a record age, which is how long a move nothing reported can go unseen. */
+  private kept = new Map<string, KeptCounts>();
+  /** the count under way per row: one a doubt overtook is for the base before it, and is not kept */
+  private counting = new Map<string, object>();
   private extrasRunning = new Map<string, Promise<void>>();
   /** rows whose read is inside its side effects: a refresh asked from there (a hand landing's
    * reset) would wait on the read it is part of, so it marks and lets the read's own rerun answer */
@@ -220,6 +243,7 @@ export class TreeState {
       // the rest keep their number until the floor reaches them.
       hub.on("repoTick", (repoId) => {
         for (const id of this.d.rowsOf(repoId)) {
+          this.doubt(id);
           this.mark(id);
           if (this.hot(id)) this.signal(id, "now");
         }
@@ -298,10 +322,24 @@ export class TreeState {
   }
 
   /** the row's HEAD or files moved: a read in flight rereads when it lands, and the next ask
-   * reads again. Nothing starts here. */
+   * reads again. Nothing starts here. The caller may have moved the base as well (a fetch ahead
+   * of a sync, a land) before any watcher says so, so the next read counts against it again. */
   invalidate(id: string): void {
+    this.doubt(id);
+    this.markOwn(id);
+  }
+
+  /** the row's own tree moved, as a signal reports it: its commit is read with the status, and
+   * nothing here says the base moved */
+  private markOwn(id: string): void {
     this.own.set(id, (this.own.get(id) ?? 0) + 1);
     this.mark(id);
+  }
+
+  /** the base may have moved under the row: its kept counts go, and a count under way is not kept */
+  private doubt(id: string): void {
+    this.kept.delete(id);
+    this.counting.delete(id);
   }
 
   /** the row's numbers are in doubt, its own tree untouched: main moved under it */
@@ -316,6 +354,8 @@ export class TreeState {
    * them, a few per frame, rather than every row's git in one tick. */
   invalidateAll(): void {
     this.markAll++;
+    this.kept.clear();
+    this.counting.clear();
     const now = this.now();
     for (const [id, rec] of this.records) {
       rec.staleSince ??= now;
@@ -328,6 +368,7 @@ export class TreeState {
     this.records.delete(id);
     this.marks.delete(id);
     this.own.delete(id);
+    this.doubt(id);
     this.rest.delete(id);
     this.misses.delete(id);
     this.slow.delete(id);
@@ -473,7 +514,7 @@ export class TreeState {
 
   /** read now and say so when the rail's number moved */
   private kick(id: string): void {
-    this.invalidate(id);
+    this.markOwn(id);
     if (this.d.going(id)) return;
     const read = this.reading.get(id) ?? this.readOne(id);
     this.track(
@@ -691,12 +732,14 @@ export class TreeState {
     // main is its own base; a found row with no branch has nothing to count against, and no
     // fetch to run on its behalf
     const countable = !isMain && (!!r.wt || !!r.branch);
-    const [entries, ab, unpushed] = await Promise.all([
+    const [entries, trunk, unpushed] = await Promise.all([
       statusEntries(r.path, opts),
-      isMain ? this.d.trunkBehind(r.id, r.path) : countable ? aheadBehind(r.path, r.base) : Promise.resolve({}),
+      isMain ? this.d.trunkBehind(r.id, r.path) : Promise.resolve({}),
       this.d.prOpen(r.id) ? aheadUpstream(r.path, r.branch) : Promise.resolve(null),
     ]);
     const { head, branch } = entries;
+    // after the status, whose commit says whether the kept counts still answer
+    const ab = countable ? await this.aheadBehindFor(r, head) : trunk;
     const files = entries.files.map((f) => ({
       path: f.path,
       xy: f.xy,
@@ -736,6 +779,31 @@ export class TreeState {
       signature,
     };
   };
+
+  /** Ahead and behind for a core read: the kept counts while they answer for this commit and
+   * base, else git's, kept for the next read. Counted from that commit and not from `HEAD`, so
+   * a HEAD that moves while git counts cannot leave one commit's numbers under another's. */
+  private async aheadBehindFor(
+    r: ReadableWorktree,
+    head: string | undefined,
+  ): Promise<{ ahead: number; behind: number }> {
+    // no commit yet: nothing to keep an answer under
+    if (!head) return aheadBehind(r.path, r.base);
+    const now = this.now();
+    const kept = this.kept.get(r.id);
+    if (kept && kept.head === head && kept.base === r.base && now - kept.at <= (this.d.floorMs ?? FLOOR_MS))
+      return { ahead: kept.ahead, behind: kept.behind };
+    const mine = {};
+    this.counting.set(r.id, mine);
+    const { ok, ...counts } = await aheadBehindAt(r.path, r.base, head);
+    if (this.counting.get(r.id) === mine) {
+      this.counting.delete(r.id);
+      // a count that failed reads as zero, which is no answer to keep
+      if (ok) this.kept.set(r.id, { head, base: r.base, ...counts, at: now });
+      else this.kept.delete(r.id);
+    }
+    return counts;
+  }
 
   private readExtras = async (r: ReadableWorktree, core: TreeCore, folded: Set<string>): Promise<TreeExtras> => {
     const isMain = r.wt?.kind === "main";

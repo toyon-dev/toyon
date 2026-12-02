@@ -473,14 +473,30 @@ export async function aheadOf(worktreePath: string, base: string): Promise<numbe
  * re-dated or reworded) is not work the branch still holds, and a count that says it is keeps a
  * finished row open for good. git skips the comparison when either side is empty, so a branch
  * level with its base or not behind it pays nothing. A merge has no patch and always counts. */
-export const ownCommits = (base: string): string[] => ["--cherry-pick", "--right-only", `${base}...HEAD`];
+export const ownCommits = (base: string, head = "HEAD"): string[] => [
+  "--cherry-pick",
+  "--right-only",
+  `${base}...${head}`,
+];
 
 /** `ahead` is the branch's own work (`ownCommits`); `behind` is every commit the base has that
  * HEAD does not reach, by sha, since that is what a rebase has to walk. */
 export async function aheadBehind(worktreePath: string, defaultBr: string): Promise<{ ahead: number; behind: number }> {
+  const { ahead, behind } = await aheadBehindAt(worktreePath, defaultBr, "HEAD");
+  return { ahead, behind };
+}
+
+/** aheadBehind for a reader that keeps the answer. `head` is the commit counted from, so the
+ * answer is for that commit whatever HEAD does while git counts, and `ok` is false when either
+ * count failed and its zero is git not saying rather than a number. */
+export async function aheadBehindAt(
+  worktreePath: string,
+  base: string,
+  head: string,
+): Promise<{ ahead: number; behind: number; ok: boolean }> {
   const [a, b] = await Promise.all([
-    git(worktreePath, "rev-list", "--count", ...ownCommits(defaultBr)),
-    git(worktreePath, "rev-list", "--count", `HEAD..${defaultBr}`),
+    git(worktreePath, "rev-list", "--count", ...ownCommits(base, head)),
+    git(worktreePath, "rev-list", "--count", `${head}..${base}`),
   ]);
-  return { ahead: Number(a.out) || 0, behind: Number(b.out) || 0 };
+  return { ahead: Number(a.out) || 0, behind: Number(b.out) || 0, ok: a.ok && b.ok };
 }

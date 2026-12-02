@@ -618,3 +618,165 @@ describe("the core read, against a real repo", () => {
     expect(core).toEqual({ files: [{ path: "a.txt", xy: "??" }], ahead: 0, behind: 0, branch: "main" });
   });
 });
+
+describe("ahead and behind, kept between reads", () => {
+  const COUNTED = { "status --porcelain=v2": 1, "rev-list --count": 2 };
+  const KEPT = { "status --porcelain=v2": 1 };
+
+  /** a branch one commit ahead of main in a repo of its own, read as a row a tab shows */
+  function row(base = "main") {
+    const { repo, cleanup } = tmpRepo();
+    sh(repo, GIT, "checkout", "-q", "-b", "feat");
+    writeFileSync(join(repo, "a.txt"), "one\n");
+    sh(repo, GIT, "add", "-A");
+    sh(repo, GIT, "commit", "-q", "-m", "one");
+    const hub = new Hub();
+    let now = 1_000_000;
+    const tree = new TreeState({
+      hub,
+      readable: (id) =>
+        ({ id, repoId: "r", path: repo, name: id, defaultBranch: "main", base, wt: { kind: "worktree" } }) as never,
+      going: () => false,
+      interested: () => false,
+      shown: () => true,
+      live: () => false,
+      opOut: () => false,
+      trunkBehind: async () => ({}),
+      prOpen: () => false,
+      afterCore: async () => false,
+      rowsOf: () => ["a"],
+      now: () => now,
+    });
+    /** what a read ran for whatever `act` set off, and the counts the row ends with. Only the
+     * read's own two commands: the tally is the process's, and a watcher another file left
+     * running asks git about its refs on a timer. */
+    const reading = async (act: () => unknown) => {
+      const before = { ...gitSpawns };
+      await act();
+      await tree.settled();
+      const spawned = Object.keys(COUNTED).flatMap((cmd) => {
+        const d = (gitSpawns[cmd] ?? 0) - (before[cmd] ?? 0);
+        return d ? [[cmd, d] as const] : [];
+      });
+      return { counts: tree.counts("a"), spawned: Object.fromEntries(spawned) };
+    };
+    return {
+      repo,
+      tree,
+      hub,
+      cleanup,
+      reading,
+      /** the read a signal of the row's own sets off: an edit, a settled turn */
+      edit: () => reading(() => tree.signal("a", "now")),
+      /** a commit on main with nobody told: the checkout stays on feat */
+      mainMoves: () => {
+        const tip = sh(repo, GIT, "commit-tree", "main^{tree}", "-p", "main", "-m", "on main");
+        sh(repo, GIT, "update-ref", "refs/heads/main", tip);
+      },
+      tick: (ms: number) => {
+        now += ms;
+      },
+    };
+  }
+
+  test("a read after an edit takes the counts the last one read, and git is asked for the status alone", async () => {
+    const r = row();
+    try {
+      expect(await r.edit()).toEqual({ counts: { ahead: 1, behind: 0, dirty: 0 }, spawned: COUNTED });
+      writeFileSync(join(r.repo, "b.txt"), "two\n");
+      expect(await r.edit()).toEqual({ counts: { ahead: 1, behind: 0, dirty: 1 }, spawned: KEPT });
+      writeFileSync(join(r.repo, "b.txt"), "two\nthree\n");
+      expect(await r.edit()).toEqual({ counts: { ahead: 1, behind: 0, dirty: 1 }, spawned: KEPT });
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  test("a commit and a rewritten one are each counted, once", async () => {
+    const r = row();
+    try {
+      await r.edit();
+      writeFileSync(join(r.repo, "b.txt"), "two\n");
+      sh(r.repo, GIT, "add", "-A");
+      sh(r.repo, GIT, "commit", "-q", "-m", "two");
+      expect(await r.edit()).toEqual({ counts: { ahead: 2, behind: 0, dirty: 0 }, spawned: COUNTED });
+      expect((await r.edit()).spawned).toEqual(KEPT);
+      // a rebase leaves the same work under another commit
+      sh(r.repo, GIT, "commit", "-q", "--amend", "-m", "two, reworded");
+      expect(await r.edit()).toEqual({ counts: { ahead: 2, behind: 0, dirty: 0 }, spawned: COUNTED });
+      expect((await r.edit()).spawned).toEqual(KEPT);
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  test("main moving counts again once the repo says so, and the count is then kept against the new main", async () => {
+    const r = row();
+    try {
+      await r.edit();
+      r.mainMoves();
+      expect(await r.reading(() => r.hub.emit("repoTick", "r"))).toEqual({
+        counts: { ahead: 1, behind: 1, dirty: 0 },
+        spawned: COUNTED,
+      });
+      expect(await r.edit()).toEqual({ counts: { ahead: 1, behind: 1, dirty: 0 }, spawned: KEPT });
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  test("a base that moved under every row, as a fetch or a land moves it, counts again", async () => {
+    const r = row();
+    try {
+      await r.edit();
+      r.mainMoves();
+      expect(await r.reading(() => r.tree.invalidateAll())).toEqual({
+        counts: { ahead: 1, behind: 1, dirty: 0 },
+        spawned: COUNTED,
+      });
+      expect((await r.edit()).spawned).toEqual(KEPT);
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  test("an ask from outside counts again: an op may have moved the base before anything said so", async () => {
+    const r = row();
+    try {
+      await r.edit();
+      r.mainMoves();
+      // nothing told the owner, so a signal's read still carries the count it kept
+      expect(await r.edit()).toEqual({ counts: { ahead: 1, behind: 0, dirty: 0 }, spawned: KEPT });
+      expect(await r.reading(() => r.tree.refresh("a"))).toEqual({
+        counts: { ahead: 1, behind: 1, dirty: 0 },
+        spawned: COUNTED,
+      });
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  test("a kept count is no older than the floor lets a record get", async () => {
+    const r = row();
+    try {
+      await r.edit();
+      r.mainMoves();
+      r.tick(FLOOR_MS - 1);
+      expect((await r.edit()).spawned).toEqual(KEPT);
+      r.tick(2);
+      expect(await r.edit()).toEqual({ counts: { ahead: 1, behind: 1, dirty: 0 }, spawned: COUNTED });
+    } finally {
+      r.cleanup();
+    }
+  });
+
+  test("a count git could not make is not kept", async () => {
+    const r = row("no-such-branch");
+    try {
+      expect((await r.edit()).counts).toEqual({ ahead: 0, behind: 0, dirty: 0 });
+      expect(await r.edit()).toEqual({ counts: { ahead: 0, behind: 0, dirty: 0 }, spawned: COUNTED });
+    } finally {
+      r.cleanup();
+    }
+  });
+});

@@ -71,6 +71,9 @@ describe("the picks for new worktrees", () => {
   });
   afterEach(async () => {
     await w.runtime.shutdown();
+    // a registered repo is watched: left running, its check asks git about a repo already
+    // removed, a second later and inside whichever file runs next
+    w.repos.stopWatchers();
     w.cleanup();
   });
 

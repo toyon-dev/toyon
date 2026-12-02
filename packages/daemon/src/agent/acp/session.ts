@@ -1957,8 +1957,10 @@ export class AcpSession implements AgentAdapter {
     const verdict = decide(params, bounds, this.d.cwd, mode, confinement);
     if (verdict.kind === "prompt") {
       // the card for a command leaving the sandbox is also where `sandbox` becomes `auto`, the
-      // mode that would not have asked; never for a request `auto` would put to a person as well
+      // mode that would not have asked; never for a request `auto` would put to a person as well,
+      // and never where the mode is not this session's to set
       const toAuto =
+        !!this.d.setMode &&
         !!verdict.escapes &&
         mode === "sandbox" &&
         decide(params, bounds, this.d.cwd, "auto", confinement).kind === "allow";
@@ -2038,8 +2040,7 @@ export class AcpSession implements AgentAdapter {
           if (plan) this.releasePlanHold();
           return { outcome: { outcome: "cancelled" } };
         }
-        // approving a plan is also choosing how the work after it runs: Claude's options say
-        // whether edits are auto-accepted or approved one by one, and the worktree's mode follows
+        // Toyon's own yes: the mode changes on the record, and the agent hears its one-time yes
         const switched = once && choice.id === SWITCH_TO_AUTO;
         if (switched) this.d.setMode?.("auto");
         const res: acp.RequestPermissionResponse = {
@@ -2051,6 +2052,8 @@ export class AcpSession implements AgentAdapter {
         const clears = plan && approved && clearsContext(choice.id);
         if (clears) this.holdForSwap();
         else if (plan) this.releasePlanHold();
+        // approving a plan is also choosing how the work after it runs: Claude's options say
+        // whether edits are auto-accepted or approved one by one, and the worktree's mode follows
         if (plan && approved) this.d.setMode?.(modeAfterPlan(choice.name));
         // after the mode, so the act reads the mode the work runs in. The list is the one held
         // as the card is answered, not as it went up: one handed over late, while the card was

@@ -43,13 +43,13 @@ An agent cannot change its sandbox or another agent's. These paths in the copy a
 
 Skills, commands and prompts in those directories, and their scripts, can be edited.
 
-Agents cannot read or write `~/.toyon/token` or `agents.json`. The exception is Codex, whose shell commands can read the token.
+Agents cannot read or write `~/.toyon/token` or `agents.json`. The exceptions are Codex, whose shell commands can read the token, and any command that runs outside the sandbox.
 
 ## Permission modes
 
 Each chat has a permission mode: sandbox, auto, ask or plan. The mode is per chat, so one chat can run in ask while the others run in sandbox. See [using.md](using.md#permission-modes).
 
-In auto mode, a command that Claude Code or Codex runs outside its sandbox runs without asking. That command can write anywhere your user can. New chats start in sandbox mode. To switch a chat to auto, pick it next to the prompt, type `/auto`, or choose it on the approval card. Approving a plan also switches the chat to auto, unless you choose manual approval.
+In auto mode, a command that Claude Code or Codex runs outside its sandbox runs without asking. That command can read and write anything your user can, including Toyon's token and the agent's settings. New chats start in sandbox mode. To switch a chat to auto, pick it next to the prompt, type `/auto`, or choose it on the approval card. Approving a plan also switches the chat to auto, unless you choose manual approval.
 
 ## Pushing
 

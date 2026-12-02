@@ -3592,7 +3592,7 @@ describe("AcpSession ask cards", () => {
       });
       return { stopReason: "end_turn" };
     });
-    const w = world(fake, codexSpec, 60_000, undefined, { mode: () => "sandbox" });
+    const w = world(fake, codexSpec, 60_000, undefined, { mode: () => "sandbox", setMode: () => {} });
     w.session.send("touch it");
     await waitFor(() => !!openAsk(w.events));
     const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;

@@ -8,7 +8,7 @@ const base = mkdtempSync(join(tmpdir(), "toyon-context-"));
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 
 describe("machine context", () => {
-  test("holds the bundle, the Dockerfile and entrypoint, and a package.json that installs only bun-pty", () => {
+  test("holds the bundle, the Dockerfile and entrypoint, and a package.json that installs only what the bundle leaves out", () => {
     const dist = join(base, "src", "dist");
     const cloud = join(base, "src", "cloud");
     mkdirSync(join(dist, "shell"), { recursive: true });
@@ -22,11 +22,15 @@ describe("machine context", () => {
     for (const f of ["dist/daemon.js", "dist/shell/index.html", "Dockerfile", "entrypoint.sh", "package.json"]) {
       expect(existsSync(join(out, f))).toBe(true);
     }
-    expect(Object.keys(JSON.parse(readFileSync(join(out, "package.json"), "utf8")).dependencies)).toEqual(["bun-pty"]);
+    expect(Object.keys(JSON.parse(readFileSync(join(out, "package.json"), "utf8")).dependencies)).toEqual([
+      "bun-pty",
+      "@vscode/ripgrep",
+    ]);
   });
 
-  test("the manifest pins bun-pty to the version the CLI package depends on", () => {
+  test("the manifest pins each dependency to the version the CLI package depends on", () => {
     const cli = JSON.parse(readFileSync(join(import.meta.dir, "..", "..", "package.json"), "utf8"));
-    expect(JSON.parse(machinePackageJson()).dependencies["bun-pty"]).toBe(cli.dependencies["bun-pty"]);
+    const machine = JSON.parse(machinePackageJson()).dependencies;
+    for (const name of ["bun-pty", "@vscode/ripgrep"]) expect(machine[name]).toBe(cli.dependencies[name]);
   });
 });

@@ -26,7 +26,8 @@ export function searchHits(text: string, query: string): number[] | null {
   return out.length ? out : null;
 }
 
-/** ⌘⇧F: content search across the active worktree (git grep in the daemon, debounced) */
+/** ⌘⇧F: content search across the active worktree (a scan in the daemon, debounced). The page
+ * comes in parts while the scan runs, each adding rows under the ones already shown. */
 export function SearchPalette({ worktreeId }: { worktreeId: string }) {
   const dispatch = useDispatch();
   const sock = useSock();
@@ -47,6 +48,8 @@ export function SearchPalette({ worktreeId }: { worktreeId: string }) {
     [sock, worktreeId],
   );
   const isStale = (q: string) => !results || results.query.trim() !== q.trim();
+  // the scan for this query is still reading the tree: more rows may come, or the first
+  const isScanning = (q: string) => !isStale(q) && !results?.done;
   // the palette closing mid-search: the daemon would finish scanning the repo for a page nobody
   // sees. On a socket swap the stop goes to the old socket, which is also right.
   useEffect(() => () => sock?.send({ t: "search-stop" }), [sock]);
@@ -70,14 +73,18 @@ export function SearchPalette({ worktreeId }: { worktreeId: string }) {
       empty={(q) =>
         q.trim().length < MIN ? (
           "type at least two characters"
-        ) : isStale(q) ? (
+        ) : isStale(q) || isScanning(q) ? (
           <span className="live-text">searching</span>
         ) : (
           "no matches"
         )
       }
       footer={(q, rows) =>
-        results?.truncated && !isStale(q) && rows.length > 0 ? (
+        rows.length === 0 || isStale(q) ? null : isScanning(q) ? (
+          <div className="empty">
+            <span className="live-text">searching</span>
+          </div>
+        ) : results?.truncated ? (
           <div className="empty">not every match is shown; narrow the search</div>
         ) : null
       }

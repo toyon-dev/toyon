@@ -37,8 +37,9 @@ async function bundle(entry: string, name: string, external: string[] = []) {
   }
 }
 
-// bun-pty finds its native library beside its own source, so it stays a real dependency
-await bundle(join(pkgs, "daemon", "src", "index.ts"), "daemon.js", ["bun-pty"]);
+// bun-pty finds its native library beside its own source, and @vscode/ripgrep finds its binary in
+// the package npm installed for this platform, so both stay real dependencies
+await bundle(join(pkgs, "daemon", "src", "index.ts"), "daemon.js", ["bun-pty", "@vscode/ripgrep"]);
 await bundle(join(pkgs, "cli", "src", "cli.ts"), "cli.js");
 cpSync(join(pkgs, "bridge", "dist", "bridge.js"), join(out, "bridge.js"));
 // the Dock helper's executable, built on a Mac only: the package is published from one, and the

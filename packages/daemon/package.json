@@ -10,6 +10,7 @@
   "dependencies": {
     "@agentclientprotocol/sdk": "2.2.0",
     "@toyon/shared": "workspace:*",
+    "@vscode/ripgrep": "1.18.0",
     "bun-pty": "0.4.10",
     "hono": "^4.6.0",
     "jsonc-parser": "^3.3.1"

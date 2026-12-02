@@ -325,7 +325,18 @@ export type ServerMsg =
   /** what git ignores, a folder ignored whole named once with a trailing slash. Apart from the
    * files because finding it walks the checkout, and the tree does not wait for that. */
   | { t: "ignored-files"; worktreeId: string; ignored: string[] }
-  | { t: "search-results"; worktreeId: string; query: string; hits: SearchHit[]; truncated: boolean }
+  /** a part of a content search's page, sent while the scan runs. `first` starts the page for
+   * `query` and every part after it adds its hits; `done` says the scan is over. `truncated` is
+   * for the page so far: not every match is on it. */
+  | {
+      t: "search-results";
+      worktreeId: string;
+      query: string;
+      hits: SearchHit[];
+      first: boolean;
+      done: boolean;
+      truncated: boolean;
+    }
   /** where a picked element with no recorded source may be written, best first; `sure` when the first
    * is clearly it. `seq` is the find-element's, so a file opened since is not taken over. */
   | { t: "element-sources"; worktreeId: string; seq: number; hits: SearchHit[]; sure: boolean }
@@ -771,8 +782,8 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
   /** open the `/` menu on a worktree whose agent has not run yet: start it so it says what
    * commands it has. Answered by an `agent-commands` push, or by nothing if it will not start. */
   z.object({ t: z.literal("list-commands"), worktreeId: id }),
-  /** answered by one `search-results`, unless a later `search` or a `search-stop` from the same
-   * socket stops it first; then by nothing */
+  /** answered by `search-results` parts, the last one `done`, unless a later `search` or a
+   * `search-stop` from the same socket stops it first; then no more parts come */
   z.object({ t: z.literal("search"), worktreeId: id, query: z.string().max(500) }),
   /** the search palette closed: whatever search still runs for this socket is work nobody reads */
   z.object({ t: z.literal("search-stop") }),

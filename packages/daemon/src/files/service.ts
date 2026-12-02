@@ -27,32 +27,33 @@ import type { ReadableWorktree } from "../worktrees/service.ts";
 import { decodeText, encodeText, hasBom, looksBinary, versionOf } from "./content.ts";
 import { type ElementSources, needlesOf, rankElementSources } from "./elementSource.ts";
 import { parseIgnored, parseTracked, type Tracked } from "./listing.ts";
+import { contentScanner, parseGrepRow, type Scanner, submodulePaths } from "./scan.ts";
 import { viteLineOffset } from "./vite-offset.ts";
 
-/** the page a search answers with; git is stopped once it is full */
+/** the page a search answers with; the scan is stopped once it is full */
 export const SEARCH_MAX = 300;
-/** the most of the page one file gets: hits come in path order, and a lockfile at the root
- * matching every line would otherwise be the whole page */
+/** the most of the page one file gets: a lockfile at the root matching every line would otherwise
+ * be the whole page */
 export const SEARCH_PER_FILE = 20;
 /** the most of a hit's line the row shows */
 const HIT_TEXT_MAX = 200;
+/** how long hits gather before they are sent, so a scan that ends inside it answers with one
+ * part and a longer one shows what it has this soon and goes on */
+const SEARCH_PART_MS = 50;
+/** rows after which the page is certainly full: every file at its share and the row past it that
+ * says so, then one more */
+const SEARCH_ENOUGH = SEARCH_MAX + SEARCH_MAX / SEARCH_PER_FILE + 1;
 
-export interface SearchPage {
+/** a part of a search's page, sent while the scan runs: the hits found since the last one */
+export interface SearchPart {
+  /** in path order, and after every hit of the parts before */
   hits: SearchHit[];
-  /** the page is not every match: it filled, or a file gave more than its share */
+  /** the first of this search: it starts the page, where every later one adds to it */
+  first: boolean;
+  /** the scan is over and the page is whole */
+  done: boolean;
+  /** the page so far is not every match: it filled, or a file gave more than its share */
   truncated: boolean;
-}
-
-/** a `git grep -n -z` row: path, NUL, line number, NUL, the line as written (the element ranking
- * reads it whole; the palette cuts it to show) */
-export function parseGrepRow(row: string): SearchHit | null {
-  const a = row.indexOf("\0");
-  if (a < 0) return null;
-  const b = row.indexOf("\0", a + 1);
-  if (b < 0) return null;
-  const line = Number(row.slice(a + 1, b));
-  if (!Number.isInteger(line) || line < 1) return null;
-  return { path: row.slice(0, a), line, text: row.slice(b + 1) };
 }
 
 /** rows an element search reads before ranking; its traits are rare by the time they count */
@@ -152,6 +153,8 @@ export class FileService {
     /** id -> directory + default branch. Injected rather than reached for, because it also answers
      * for worktrees toyon only knows about, which have no record in the state store. */
     private readable: (id: string) => ReadableWorktree | null,
+    /** what a content search runs; a test names one to cover both */
+    private scanner: () => Promise<Scanner> = contentScanner,
   ) {}
 
   /** the one search running per socket; the query typed next replaces it */
@@ -293,71 +296,72 @@ export class FileService {
   }
 
   /**
-   * Fixed-string, case-insensitive git grep over tracked and untracked (not ignored) files: the
-   * first page of hits, a few from each file so a lockfile cannot fill it. Git is stopped the
-   * moment the page is full, so a search costs the page and not the tree; a person types a query
-   * a few characters at a time, and every one of those used to scan the whole repo.
+   * Fixed-string, case-insensitive search of tracked and untracked (not ignored) files: the first
+   * page of hits in path order, a few from each file so a lockfile cannot fill it. The scan is
+   * stopped the moment the page is full, so a common word costs the page and not the tree.
+   *
+   * The page goes to `onPart` in parts as the scan finds it, because a rare word is found only by
+   * reading the whole tree, and on a large one the first hits are in hand long before that ends.
+   * Each part carries on where the last one stopped, so a row never moves once it is shown.
    *
    * `asker` is the socket the query came from. Its next query stops this one, as does
-   * `stopSearch`, and a search stopped that way answers null: its page was never the answer.
+   * `stopSearch`, and a search stopped that way sends nothing more: its page was never the answer.
    */
-  async search(worktreeId: string, query: string, asker: object): Promise<SearchPage | null> {
+  async search(worktreeId: string, query: string, asker: object, onPart: (part: SearchPart) => void): Promise<void> {
     const { path: cwd } = this.require(worktreeId);
     const q = query.trim();
-    if (q.length < 2) return { hits: [], truncated: false };
+    if (q.length < 2) return onPart({ hits: [], first: true, done: true, truncated: false });
     this.searches.get(asker)?.abort();
     const ctl = new AbortController();
     this.searches.set(asker, ctl);
-    const hits: SearchHit[] = [];
+    const [scanner, submodules] = await Promise.all([this.scanner(), submodulePaths(cwd)]);
+    let pending: SearchHit[] = [];
+    let taken = 0;
+    let first = true;
     let truncated = false;
-    // git prints a file's rows together, so a file's count is the run since the path changed
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const send = (done: boolean) => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (ctl.signal.aborted) return;
+      onPart({ hits: pending, first, done, truncated });
+      pending = [];
+      first = false;
+    };
+    // a file's rows come together, so a file's count is the run since the path changed
     let inFile = "";
     let inFileRows = 0;
     try {
-      await runRows(
-        GIT,
-        // -z: paths verbatim, where the default quotes a non-ASCII name as octal escapes that
-        // name no file. One row past the per-file cap, so a file at the cap is known to have more.
-        [
-          "grep",
-          "-n",
-          "-z",
-          "-I",
-          "-i",
-          "-F",
-          "--untracked",
-          "--no-color",
-          `--max-count=${SEARCH_PER_FILE + 1}`,
-          "-e",
-          q,
-          "--",
-        ],
-        cwd,
-        {
-          signal: ctl.signal,
-          onRow: (row) => {
-            const hit = parseGrepRow(row);
-            if (!hit) return;
-            if (hit.path !== inFile) {
-              inFile = hit.path;
-              inFileRows = 0;
-            }
-            if (++inFileRows > SEARCH_PER_FILE) {
-              truncated = true;
-              return;
-            }
-            if (hits.length >= SEARCH_MAX) {
-              truncated = true;
-              return false;
-            }
-            hits.push({ ...hit, text: hit.text.trim().slice(0, HIT_TEXT_MAX) });
-          },
+      await scanner.scan(cwd, {
+        query: q,
+        // one row past the share, so a file at its share is known to have more
+        perFile: SEARCH_PER_FILE + 1,
+        enough: SEARCH_ENOUGH,
+        submodules,
+        signal: ctl.signal,
+        onHit: (hit) => {
+          if (hit.path !== inFile) {
+            inFile = hit.path;
+            inFileRows = 0;
+          }
+          if (++inFileRows > SEARCH_PER_FILE) {
+            truncated = true;
+            return;
+          }
+          if (taken >= SEARCH_MAX) {
+            truncated = true;
+            return false;
+          }
+          taken++;
+          pending.push({ ...hit, text: hit.text.trim().slice(0, HIT_TEXT_MAX) });
+          timer ??= setTimeout(() => send(false), SEARCH_PART_MS);
         },
-      );
+      });
     } finally {
+      clearTimeout(timer);
       if (this.searches.get(asker) === ctl) this.searches.delete(asker);
     }
-    return ctl.signal.aborted ? null : { hits, truncated };
+    send(true);
   }
 
   /** the search still running for this socket, if any, is not wanted: the palette closed, or the

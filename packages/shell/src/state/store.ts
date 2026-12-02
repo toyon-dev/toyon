@@ -419,8 +419,8 @@ export interface WorktreeLocal {
   /** the remarks on the worktree's PR, as the daemon last answered for their page; undefined until
    * the page has been opened once */
   prComments?: PrComment[];
-  /** ⌘⇧F results */
-  search: { query: string; hits: SearchHit[]; truncated: boolean } | null;
+  /** ⌘⇧F: the page a content search has given so far; `done` once its scan is over */
+  search: { query: string; hits: SearchHit[]; truncated: boolean; done: boolean } | null;
   /** the design pane's last scan; null until it has been opened once for this worktree */
   design: DesignIndex | null;
   /** the pages this worktree's files define and which changed since you last had them open, pushed
@@ -3717,7 +3717,13 @@ function onServer(s: State, msg: StoreServerMsg): State {
     case "search-results":
       return withLocal(s, msg.worktreeId, (l) => ({
         ...l,
-        search: { query: msg.query, hits: msg.hits, truncated: msg.truncated },
+        search: {
+          query: msg.query,
+          // a later part adds to the page it belongs to; the rows already shown stay where they are
+          hits: msg.first || l.search?.query !== msg.query ? msg.hits : [...l.search.hits, ...msg.hits],
+          truncated: msg.truncated,
+          done: msg.done,
+        },
       }));
     case "element-sources": {
       // a file opened since the pick was made is an answer the person already chose

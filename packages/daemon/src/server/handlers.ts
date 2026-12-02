@@ -540,10 +540,11 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
   },
 
   async search(msg, ctx, s) {
-    // a search the next query stopped has no page to answer with; the shell keeps the one it
-    // shows until the newer query's page arrives
-    const page = await s.files.search(msg.worktreeId, msg.query, ctx.socket);
-    if (page) ctx.reply({ t: "search-results", worktreeId: msg.worktreeId, query: msg.query, ...page });
+    // a search the next query stopped sends no more parts; the shell keeps the page it shows
+    // until the newer query's first part arrives
+    await s.files.search(msg.worktreeId, msg.query, ctx.socket, (part) =>
+      ctx.reply({ t: "search-results", worktreeId: msg.worktreeId, query: msg.query, ...part }),
+    );
   },
   "search-stop"(_msg, ctx, s) {
     s.files.stopSearch(ctx.socket);

@@ -3163,6 +3163,36 @@ describe("ref search", () => {
   });
 });
 
+describe("content search", () => {
+  test("a search's parts add to its page in the order they came, and a first part starts it over", () => {
+    const hit = (path: string) => ({ path, line: 1, text: "needle" });
+    const part = (query: string, paths: string[], first: boolean, done: boolean) =>
+      server({ t: "search-results", worktreeId: "a", query, hits: paths.map(hit), first, done, truncated: false });
+    const scanning = run([
+      hello(wt("a")),
+      part("needle", ["m.ts"], true, false),
+      part("needle", ["b.ts"], false, false),
+    ]);
+    // the later file is not put before the row already shown
+    expect(scanning.local.a?.search).toEqual({
+      query: "needle",
+      hits: [hit("m.ts"), hit("b.ts")],
+      truncated: false,
+      done: false,
+    });
+    const whole = run([part("needle", [], false, true)], scanning);
+    expect(whole.local.a?.search).toEqual({
+      query: "needle",
+      hits: [hit("m.ts"), hit("b.ts")],
+      truncated: false,
+      done: true,
+    });
+    // the same word asked again is a page of its own, not more of the last one
+    const again = run([part("needle", ["m.ts"], true, true)], whole);
+    expect(again.local.a?.search?.hits).toEqual([hit("m.ts")]);
+  });
+});
+
 describe("discovered worktrees", () => {
   // "r" is what the wt() fixture defaults its repoId to. A found row is the same shape with no
   // record: nothing runs there, so no procs and an idle agent.

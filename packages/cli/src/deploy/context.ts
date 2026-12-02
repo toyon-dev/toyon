@@ -19,13 +19,16 @@ export function machineSources(): { dist: string; cloud: string } | null {
   return existsSync(join(dist, "daemon.js")) ? { dist, cloud: join(dist, "..", "cloud") } : null;
 }
 
-/** what the machine installs: only the runtime dependency the bundle leaves external */
+/** what the machine installs: only the runtime dependencies the bundle leaves external */
 export function machinePackageJson(): string {
   const manifest = {
     name: "toyon-machine",
     private: true,
     version: pkg.version,
-    dependencies: { "bun-pty": pkg.dependencies["bun-pty"] },
+    dependencies: {
+      "bun-pty": pkg.dependencies["bun-pty"],
+      "@vscode/ripgrep": pkg.dependencies["@vscode/ripgrep"],
+    },
   };
   return `${JSON.stringify(manifest, null, 2)}\n`;
 }

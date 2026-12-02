@@ -4,6 +4,7 @@
 import { accentOf, chordOf, composite, hex8, matchChord, streamKey, type Theme } from "@toyon/shared";
 import { FitAddon } from "@xterm/addon-fit";
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
 import { type ITheme, Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
@@ -11,6 +12,7 @@ import { useTerminalBus } from "../../state/context.tsx";
 import { FindBox } from "../../ui/FindBox.tsx";
 import { isFind } from "../../ui/find.ts";
 import { passPinch, useFontsReady, useOnChange } from "../../ui/hooks.ts";
+import { openOut } from "../../ui/links.ts";
 import type { DaemonSocket } from "../../ws.ts";
 
 /** a paste arrives as one onData; the protocol caps a term-input frame at 64K */
@@ -69,6 +71,29 @@ const isTermFind = (e: KeyboardEvent) => isFind(e) && e.metaKey && !e.ctrlKey;
 
 /** xterm marks no more than this many matches, and past it cannot say which one the reader is on */
 const FIND_LIMIT = 1000;
+
+/** The press that follows a link a program printed. A bare click is the selection's and the
+ * focus's, as in every terminal, so the link wants the platform's own modifier held: ⌘ on a Mac,
+ * where a ctrl click is the context menu, and ctrl elsewhere. */
+const IS_APPLE = /Mac|iPhone|iPad/.test(navigator.platform);
+const followsLink = (e: MouseEvent) => (IS_APPLE ? e.metaKey : e.ctrlKey);
+
+/** The tooltip is delegated: it reads `data-tip` off whatever the pointer enters. A link is cells
+ * in a row and not an element, so the host wears the tip for as long as the pointer is on one,
+ * and a mouseover of our own tells the tooltip the answer changed under a pointer that entered
+ * the host long ago. */
+function tipLink(host: HTMLElement, e: MouseEvent, on: boolean) {
+  if (on) {
+    host.dataset.tip = "Open in the browser";
+    host.dataset.tipKey = IS_APPLE ? "⌘click" : "ctrl click";
+    host.dataset.tipPlacement = "follow";
+  } else {
+    delete host.dataset.tip;
+    delete host.dataset.tipKey;
+    delete host.dataset.tipPlacement;
+  }
+  host.dispatchEvent(new MouseEvent("mouseover", { bubbles: true, clientX: e.clientX, clientY: e.clientY }));
+}
 
 function monoFont(): string {
   const v = getComputedStyle(document.documentElement).getPropertyValue("--face-mono").trim();
@@ -159,6 +184,17 @@ export default function XTerm({
     term.loadAddon(fit);
     const search = new SearchAddon({ highlightLimit: FIND_LIMIT });
     term.loadAddon(search);
+    // An address a program printed (a sign-in page, a dev server) opens beside the shell, in the
+    // browser the person is in. The program's own `open` cannot promise that: it runs where the
+    // daemon does, which on a remote daemon is another machine.
+    term.loadAddon(
+      new WebLinksAddon(
+        (e, uri) => {
+          if (followsLink(e)) openOut(uri);
+        },
+        { hover: (e) => tipLink(el, e, true), leave: (e) => tipLink(el, e, false) },
+      ),
+    );
     term.open(el);
     fit.fit();
     termRef.current = term;

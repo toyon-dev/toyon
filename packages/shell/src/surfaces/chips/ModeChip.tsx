@@ -6,8 +6,8 @@ import "./chips.css";
 const describe = (id: PermissionMode) => PERMISSION_MODES.find((m) => m.id === id)?.description ?? "";
 
 /** What the agent may do without asking, shown where the prompt is typed so it is never hidden
- * state. Click opens the modes with a line each; every mode but the default says so in the rail
- * too. `ask` and `plan` take the held colour, since the agent waits for a person in them. */
+ * state. Click opens the modes with a line each; `plan` says so in the rail too. `ask` and `plan`
+ * take the held colour, since the agent waits for a person in them. */
 export function ModeChip({
   value,
   onChange,

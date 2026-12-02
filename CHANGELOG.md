@@ -2,6 +2,34 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.27.0 (2026-12-02)
+
+A message reaches the agent while a commit, a check or a command runs, and new worktrees and large repositories are faster.
+
+### New
+- A row for a message the agent sent to another worktree shows that worktree as a chip, and pressing the chip opens it. Main and an address Toyon does not recognise stay as text.
+- Right-clicking a path or a mention in the composer draft opens the same menu it has after the message is sent.
+
+### Changed
+- Commits, checks, landing and ! commands no longer hold your messages. A send reaches the agent at once, and the composer has no queued state. The chat is held only while git rewrites the worktree's files: when main is brought in, when uncommitted work is carried across a sync, and when the branch restarts after a landing. A send during one of those shows a message instead of a queued row.
+- In ! mode a paste goes in as plain text however long it is, and a pasted worktree name or branch stays as typed. Images and files still attach as chips. A word lists paths only once it contains a slash, so `!git p` no longer offers files, and a first word such as `scripts/af` completes.
+- A new worktree is ready sooner. Dependency folders are copied eight at a time, which is about five times faster in a workspace with many small packages and no different for one large tree. On a Mac, a cache restore or a dependency copy clones the whole folder in one step where the disk allows it.
+- Toyon follows the repo's own setting for untracked files and makes fewer git calls to read a worktree's state. Large repositories with git's untracked cache turned on gain the most; the settings page has a Large repositories section with the setup command. Opening a row or switching projects refreshes change counts that had gone stale.
+- An agent on Claude Code can no longer move itself out of its worktree: Toyon denies the EnterWorktree and ExitWorktree tools.
+- On a checkbox question, `n` or "add a note" opens the note under the row you pressed and ticks that row. Unticking it moves the text to Other.
+- While a merged PR lands, the commit box keeps "PR merged." and shows "Pulling main from origin" under it, and the changes foot reads "pulling main from origin" instead of "land". The "create pr" label no longer flickers back before the landing shows.
+- An image peek stays open when the chat scrolls under a resting pointer. It closes when the mouse moves or a button is pressed.
+- A one-sentence thought shows as the folded Thought row, like longer ones.
+- In a diff pane narrower than 900px the inline button is lit even when split is saved, since that is what is drawn. The split button's tip gives the width it needs.
+- The interface text is set in Helvetica, then Arial, then the system font. Toyon Mono has a smaller dot under the exclamation and question marks and a narrower n. Sent and received rows have new arrow icons, and the changes tab shows `cmd+B` beside its label on hover instead of in a tooltip.
+
+### Fixed
+- Declining a plan with "No, keep planning" made the agent hand over the same list again.
+- Redrafting a plan several times in one turn could have the fourth draft refused.
+- Every Claude turn could exit at once after the Claude agent's dependencies changed underneath it. Toyon now reinstalls the agent when they no longer match.
+- Scrolling left over the editor could trigger the browser's back gesture.
+- On a phone, the path list ended on a clipped row above the keyboard.
+
 ## 0.26.0 (2026-11-15)
 
 Landing defaults to rebase, stop ends the turn the moment you press it, and the composer completes file paths with tab.

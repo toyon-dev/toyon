@@ -2,6 +2,29 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.28.0 (2026-12-03)
+
+A command that leaves the agent's sandbox now asks first, the three agent adapters move to their current releases, and search and quick open are faster in large repositories.
+
+### New
+- A chat has a fourth permission mode. Sandbox is the new default: edits and sandboxed commands run, and a plan or a command that would run outside the agent's sandbox asks first. Auto does the same, but a command from Claude Code or Codex that leaves the sandbox runs without asking, and that command can read and write anything your user can. To switch a chat to auto, pick it next to the prompt, type `/auto`, or choose it on the approval card. Approving a plan also switches the chat to auto, unless you choose manual approval.
+- In a Claude chat, a command's output shows while the command runs.
+- An http or https address in the terminal pane is underlined on hover. cmd+click opens it in the browser, or ctrl+click off a Mac.
+
+### Changed
+- The Claude Code, Codex and OpenCode adapters move to the releases current on npm.
+- A model id typed for Claude is sent as written, so a model your account can run is used exactly. Toyon falls back to the model's family only when the id is refused.
+- Search lists results as they are found, in path order, and is much faster in a large repository. Quick open is faster with many files.
+- Landing no longer waits while another worktree is being created or a branch or PR is being opened.
+- The blame line shows a date for a change older than 4 weeks, such as Sep 10, and the month and year past a year.
+- The rail names a row's mode only when it is plan. The chip next to the prompt still shows every mode.
+- The subagent row has a new icon, a list with a lens. The "committed" and "last turn" headings in the changes dock show their tip beside the dock.
+
+### Fixed
+- Codex could run a command outside its sandbox without Toyon asking, and so could Claude in auto mode. Both now ask in every mode except auto, and a Codex request to widen its sandbox asks in every mode.
+- A row restored from the archive could stay hidden as archived until the next refresh.
+- In a narrow chat the PR comments line wrapped with its count left between two lines.
+
 ## 0.27.0 (2026-12-02)
 
 A message reaches the agent while a commit, a check or a command runs, and new worktrees and large repositories are faster.

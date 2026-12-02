@@ -17,6 +17,7 @@ import {
   summarizeToolOutput,
   type ToolMemos,
   truncate,
+  truncateEnd,
 } from "./map.ts";
 
 const run = (updates: SessionUpdate[], memos: ToolMemos = new Map()) =>
@@ -1156,6 +1157,32 @@ describe("a command's output on the terminal channel", () => {
     });
   });
 
+  test("a long command's row ends with the end of what it printed", () => {
+    const lines = Array.from({ length: 1000 }, (_, i) => `line ${i}\n`).join("");
+    const ended = run([open("c1"), whole("c1", lines), exit("c1", "completed", 0)]).at(-1) as { output: string };
+    const cut = lines.trimEnd().length - 4000;
+    expect(ended.output.startsWith(`\`\`\`console\n… (${cut} earlier chars)\n`)).toBe(true);
+    expect(ended.output.endsWith("line 998\nline 999\n```")).toBe(true);
+  });
+
+  test("a command that outran the cap still ends its row with the last it printed", () => {
+    const memos: ToolMemos = new Map();
+    const ended = run(
+      [
+        open("c1"),
+        chunk("c1", "a".repeat(150_000)),
+        chunk("c1", "b".repeat(150_000)),
+        chunk("c1", "the end\n"),
+        exit("c1", "completed", 0),
+      ],
+      memos,
+    ).at(-1) as { output: string };
+    // 300,007 characters printed once the last newline is trimmed, and the row keeps 4000
+    expect(ended.output).toBe(`\`\`\`console\n… (296007 earlier chars)\n${"b".repeat(3993)}the end\n\`\`\``);
+    expect(memos.get("c1")).not.toHaveProperty("past");
+    expect(memos.get("c1")).not.toHaveProperty("over");
+  });
+
   test("a command that prints without end stops adding to its row at the cap", () => {
     const memos: ToolMemos = new Map();
     run([open("c1"), chunk("c1", "a".repeat(150_000)), chunk("c1", "b".repeat(150_000)), chunk("c1", "c")], memos);
@@ -1187,6 +1214,28 @@ describe("summarizeToolOutput / truncate / stop reasons", () => {
   });
   test("truncate keeps the head and says how much is missing", () => {
     expect(truncate("x".repeat(4010))).toMatch(/… \(10 more chars\)$/);
+  });
+  test("truncateEnd keeps the end, says how much came before it, and cuts inside a fence", () => {
+    expect(truncateEnd("short")).toBe("short");
+    expect(truncateEnd(`${"x".repeat(4010)}end`)).toBe(`… (13 earlier chars)\n${"x".repeat(3997)}end`);
+    expect(truncateEnd(`\`\`\`console\n${"x".repeat(4010)}end\n\`\`\``)).toBe(
+      `\`\`\`console\n… (13 earlier chars)\n${"x".repeat(3997)}end\n\`\`\``,
+    );
+    // what was let go before the text got here is counted with what is cut now
+    expect(truncateEnd("end", 4000, 7)).toBe("… (7 earlier chars)\nend");
+  });
+  test("a command with no terminal keeps the end of its output; a read keeps the start", () => {
+    const call = (kind: "execute" | "read"): SessionUpdate => ({
+      sessionUpdate: "tool_call",
+      toolCallId: "o1",
+      title: "x",
+      kind,
+      status: "completed",
+      rawOutput: { output: `start${"x".repeat(4000)}end` },
+    });
+    const output = (kind: "execute" | "read") => (run([call(kind)]).at(-1) as { output: string }).output;
+    expect(output("execute")).toBe(`… (8 earlier chars)\n${"x".repeat(3997)}end`);
+    expect(output("read")).toBe(`start${"x".repeat(3995)}\n… (8 more chars)`);
   });
   test("cancelled reads as interrupted, others pass through", () => {
     expect(mapStopReason("cancelled")).toBe("interrupted");

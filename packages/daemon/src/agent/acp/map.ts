@@ -60,6 +60,11 @@ export interface ToolMemo {
   printed?: string;
   /** how much of `printed` the row has been sent (`printedSince`) */
   shown?: string;
+  /** the last of what the command printed after `printed` was full, and how much it printed after
+   * that point in all: the row ends with the end of the output (`printedBlock`), which a command
+   * that outran the cap printed here */
+  past?: string;
+  over?: number;
   /** the command's exit code, where the terminal channel named one */
   exit?: number;
 }
@@ -140,12 +145,20 @@ function takePrinted(memo: ToolMemo, meta: Record<string, unknown> | null | unde
   // not kept, since the memo outlives the call by as long as the agent's process runs
   if (memo.ended) return;
   const terminal = terminalOf(meta);
-  if (terminal.whole !== undefined) memo.printed = terminal.whole.slice(0, OUTPUT_CAP);
-  else if (terminal.add !== undefined) {
-    const had = memo.printed ?? "";
-    memo.printed = had + terminal.add.slice(0, OUTPUT_CAP - had.length);
-  }
+  if (terminal.whole !== undefined) {
+    delete memo.past;
+    delete memo.over;
+    keepPrinted(memo, "", terminal.whole);
+  } else if (terminal.add !== undefined) keepPrinted(memo, memo.printed ?? "", terminal.add);
   if (terminal.exit !== undefined) memo.exit = terminal.exit;
+}
+
+function keepPrinted(memo: ToolMemo, had: string, add: string) {
+  const room = OUTPUT_CAP - had.length;
+  memo.printed = had + add.slice(0, room);
+  if (add.length <= room) return;
+  memo.past = ((memo.past ?? "") + add.slice(room)).slice(-KEPT);
+  memo.over = (memo.over ?? 0) + add.length - room;
 }
 
 /** What a running command has printed that its row has not been sent, as the chunk that brings the
@@ -552,12 +565,16 @@ function endOf(
   stopped?: StopSink,
 ): AgentEvent {
   memo.ended = true;
-  const output = [printedBlock(memo.printed, status), summarizeToolOutput(memo.content, memo.rawOutput)]
+  // a command's output keeps its end, whichever way it came; anything else is read from its start
+  const cut = memo.kind === "execute" ? truncateEnd : truncate;
+  const output = [printedBlock(memo, status), summarizeToolOutput(memo.content, memo.rawOutput, cut)]
     .filter(Boolean)
     .join("\n");
   // the text has gone into the output, and the memo stays for the life of the agent's process
   delete memo.printed;
   delete memo.shown;
+  delete memo.past;
+  delete memo.over;
   // a command sent to the background has only started: its row stays open, marked, and the
   // session ends it once the command has (background.ts). The wire says nothing more about it.
   if (status === "completed" && memo.kind === "execute" && background) {
@@ -602,9 +619,12 @@ function endOf(
  * the Claude adapter fences the same text for a client with no terminal, so a row reads the same
  * whichever way its output came: a `console` block, a plain one for a command that failed, and
  * nothing for a command that printed nothing. */
-function printedBlock(printed: string | undefined, status: "completed" | "failed"): string {
-  if (!printed?.trim()) return "";
-  return truncate(`\`\`\`${status === "failed" ? "" : "console"}\n${printed.trimEnd()}\n\`\`\``);
+function printedBlock(memo: ToolMemo, status: "completed" | "failed"): string {
+  const past = memo.past ?? "";
+  const printed = ((memo.printed ?? "") + past).trimEnd();
+  if (!printed.trim()) return "";
+  const block = `\`\`\`${status === "failed" ? "" : "console"}\n${printed}\n\`\`\``;
+  return truncateEnd(block, KEPT, (memo.over ?? 0) - past.length);
 }
 
 /** every word the call returned, uncut */
@@ -642,7 +662,11 @@ function exitCodeOf(rawOutput: unknown): number {
  * A picture is a content block of its own (toolImages) and never words: a read of a screenshot
  * has said everything once the picture is on the row, so its raw output, which is the same
  * picture as a base64 dump, is not the fallback. */
-export function summarizeToolOutput(content: ToolCallContent[], rawOutput: unknown): string {
+export function summarizeToolOutput(
+  content: ToolCallContent[],
+  rawOutput: unknown,
+  cut: (s: string) => string = truncate,
+): string {
   const parts: string[] = [];
   let pictured = false;
   for (const c of content) {
@@ -658,22 +682,39 @@ export function summarizeToolOutput(content: ToolCallContent[], rawOutput: unkno
     // a terminal block is a marker and no text: what the command printed comes beside it, on the
     // terminal channel (terminalOf), or from a client terminal, which toyon does not offer
   }
-  if (parts.length > 0) return truncate(parts.join("\n"));
+  if (parts.length > 0) return cut(parts.join("\n"));
   if (pictured) return "";
-  if (typeof rawOutput === "string") return truncate(rawOutput);
+  if (typeof rawOutput === "string") return cut(rawOutput);
   if (rawOutput && typeof rawOutput === "object") {
     const rec = rawOutput as Record<string, unknown>;
     for (const k of ["formatted_output", "output", "stdout", "text"])
-      if (typeof rec[k] === "string") return truncate(rec[k] as string);
+      if (typeof rec[k] === "string") return cut(rec[k] as string);
     // an exit code and nothing else is how the command went, which the row's mark says (exitCodeOf)
     if (Object.keys(rec).every((k) => k === "exit_code")) return "";
-    return truncate(JSON.stringify(rawOutput, null, 1));
+    return cut(JSON.stringify(rawOutput, null, 1));
   }
   return "";
 }
 
-export function truncate(s: string, max = 4000): string {
+/** how much of a call's output its row keeps. The transcript holds it, and every tab that opens
+ * the chat replays the transcript. */
+const KEPT = 4000;
+
+export function truncate(s: string, max = KEPT): string {
   return s.length > max ? `${s.slice(0, max)}\n… (${s.length - max} more chars)` : s;
+}
+
+/** The cut for what a command printed, which keeps the end: how it went is in its last lines (a
+ * test count, the error it stopped on), and they are what its row showed while it ran. Text that
+ * is one fenced block is cut inside the fence, so the block still opens. `dropped` is how much was
+ * let go ahead of `s` before it got here. */
+export function truncateEnd(s: string, max = KEPT, dropped = 0): string {
+  const open = s.startsWith("```") && s.endsWith("\n```") ? s.indexOf("\n") + 1 : 0;
+  const body = open ? s.slice(open, -4) : s;
+  const cut = Math.max(0, body.length - max) + dropped;
+  if (cut === 0) return s;
+  const kept = `… (${cut} earlier chars)\n${body.slice(-max)}`;
+  return open ? `${s.slice(0, open)}${kept}\n\`\`\`` : kept;
 }
 
 /** What the composer's `/` picker renders, out of what the agent advertised. Names go through

@@ -813,7 +813,7 @@ export function ChangesDock({ width, placement = "dock" }: { width?: number; pla
                 className="section-title section-row section-fold"
                 aria-expanded={turnOpen}
                 data-tip="What changed since your last message"
-                data-tip-placement="follow"
+                data-tip-placement={tipSide}
                 onClick={() => dispatch({ a: "toggle-turn" })}
                 // the press is the heading's own: the list under it reads Enter as opening its row
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}
@@ -850,7 +850,7 @@ export function ChangesDock({ width, placement = "dock" }: { width?: number; pla
                 className="section-title section-row section-fold"
                 aria-expanded={committedOpen}
                 data-tip={`Committed on this branch, not yet on ${base}`}
-                data-tip-placement="follow"
+                data-tip-placement={tipSide}
                 onClick={() => dispatch({ a: "toggle-committed" })}
                 // the press is the heading's own: the list under it reads Enter as opening its row
                 onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && e.stopPropagation()}

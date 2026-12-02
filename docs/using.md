@@ -50,13 +50,16 @@ If the server crashed, a card replaces the page. See [preview.md](preview.md#whe
 
 ## Permission modes
 
-Each chat has a mode, shown next to the prompt. Type `/auto`, `/ask` or `/plan` to switch.
+Each chat has a mode, shown next to the prompt. Type `/sandbox`, `/auto`, `/ask` or `/plan` to switch.
 
 | Mode | What the agent can do |
 |---|---|
-| auto | The default. Edits and sandboxed commands run. A plan still needs your approval. |
+| sandbox | The default. Edits and sandboxed commands run. A plan needs your approval. A command that would run outside the sandbox needs your approval. |
+| auto | The same as sandbox, but a command that would run outside the sandbox runs without asking. |
 | ask | Every edit and every command needs your approval first. |
 | plan | The agent can read but not change anything. It proposes a plan, and approving it starts the work in auto or ask. |
+
+In sandbox mode, the approval card for a command outside the sandbox can also switch the chat to auto.
 
 What the sandbox allows in each is in [trust.md](trust.md).
 

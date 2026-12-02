@@ -25,8 +25,8 @@ Every process a shell command starts runs in an OS sandbox: Seatbelt on macOS, b
 
 | Agent | Sandbox |
 |---|---|
-| Claude Code | Claude Code's, built from settings Toyon writes. A command that Claude Code marks to run outside it asks for your approval first, in every mode. |
-| Codex | Codex's. A command that needs to run outside it asks for your approval first, in every mode. |
+| Claude Code | Claude Code's, built from settings Toyon writes. A command that Claude Code marks to run outside it asks for your approval first, in every mode except auto. |
+| Codex | Codex's. A command that needs to run outside it asks for your approval first, in every mode except auto. A request to widen the sandbox asks in every mode. |
 | OpenCode | Toyon's. OpenCode has no sandbox, so Toyon runs all of OpenCode inside one. |
 
 File tools do not go through the shell. A permission policy applies the same write limits to them. A refused write shows in the transcript.
@@ -47,7 +47,9 @@ Agents cannot read or write `~/.toyon/token` or `agents.json`. The exception is 
 
 ## Permission modes
 
-Each chat has a permission mode: auto, ask or plan. The mode is per chat, so one chat can run in ask while the others run in auto. See [using.md](using.md#permission-modes).
+Each chat has a permission mode: sandbox, auto, ask or plan. The mode is per chat, so one chat can run in ask while the others run in sandbox. See [using.md](using.md#permission-modes).
+
+In auto mode, a command that Claude Code or Codex runs outside its sandbox runs without asking. That command can write anywhere your user can. New chats start in sandbox mode. To switch a chat to auto, pick it next to the prompt, type `/auto`, or choose it on the approval card. Approving a plan also switches the chat to auto, unless you choose manual approval.
 
 ## Pushing
 
@@ -75,7 +77,7 @@ Access:
 Limits:
 
 - `worktrees` only reads. The agent could read the same information from disk.
-- `handoff` only proposes. Nothing starts until you approve. A chat started from it uses the proposing chat's permission mode.
+- `handoff` only proposes. Nothing starts until you approve. A chat started from it uses the proposing chat's permission mode. If that mode is plan, the new chat starts in auto mode.
 - `own` starts a command in the copy. It is refused in plan mode.
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
 

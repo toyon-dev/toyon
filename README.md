@@ -127,7 +127,7 @@ Known gaps:
 - MCP servers run outside the sandbox.
 - Opening a repository runs its setup commands, its dev server and its agent configuration. Open only repositories you trust.
 
-Each chat has a permission mode: auto, ask or plan. On a company machine, IT can turn features off with a policy file.
+Each chat has a permission mode: sandbox, auto, ask or plan. On a company machine, IT can turn features off with a policy file.
 
 The details are in [docs/trust.md](https://github.com/toyon-dev/toyon/blob/main/docs/trust.md) and [docs/policy.md](https://github.com/toyon-dev/toyon/blob/main/docs/policy.md).
 

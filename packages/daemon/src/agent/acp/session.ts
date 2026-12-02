@@ -261,6 +261,9 @@ const OUTPUT_HOLD_MS = 100;
  * has it up in under a second and says so; this is for one that never says, and by then the old
  * conversation is long gone, so the message lands in the new one or is handed back. */
 const SWAP_WAIT_MS = 15_000;
+/** the choice Toyon adds to the card for a command leaving the sandbox: an id of its own, never one
+ * an agent sends, and never sent to one */
+const SWITCH_TO_AUTO = "toyon-switch-to-auto";
 
 /** a turn the drain loop is on (see `turn` on the session) */
 interface Turn {
@@ -1647,7 +1650,7 @@ export class AcpSession implements AgentAdapter {
 
   /** put the agent in the session mode that toyon's mode maps to, when it differs and the agent
    * has one. An agent with no fitting mode (no read-only mode for `plan`) just runs, and the policy
-   * still holds every write for a person, so plan degrades to ask rather than to auto. */
+   * still holds every write for a person, so plan degrades to ask rather than to a mode that writes. */
   private async applyMode(live: Live): Promise<void> {
     if (!live.modeIds) return;
     const wanted = agentModeFor(live.conn.spec, this.mode(), live.modeIds);
@@ -1788,7 +1791,7 @@ export class AcpSession implements AgentAdapter {
     // does this), the record follows: the chip and the rail say plan while it holds, and the next
     // turn keeps it there rather than pushing the write mode back. Out of plan mode (an approved
     // ExitPlanMode) the record was set by the approval; any other write mode is left alone, since
-    // the agent's id cannot say whether it means auto or ask.
+    // the agent's id cannot say whether it means sandbox, auto or ask.
     if (params.update.sessionUpdate === "current_mode_update") {
       live.modeId = params.update.currentModeId;
       const planId = agentModeFor(live.conn.spec, "plan", live.modeIds ?? undefined);
@@ -1950,8 +1953,17 @@ export class AcpSession implements AgentAdapter {
     if (!live || params.sessionId !== live.sessionId) {
       return decideUnattended(params, bounds, this.d.cwd, confinement);
     }
-    const verdict = decide(params, bounds, this.d.cwd, this.mode(), confinement);
-    if (verdict.kind === "prompt") return this.askPermission(params, verdict.escapes);
+    const mode = this.mode();
+    const verdict = decide(params, bounds, this.d.cwd, mode, confinement);
+    if (verdict.kind === "prompt") {
+      // the card for a command leaving the sandbox is also where `sandbox` becomes `auto`, the
+      // mode that would not have asked; never for a request `auto` would put to a person as well
+      const toAuto =
+        !!verdict.escapes &&
+        mode === "sandbox" &&
+        decide(params, bounds, this.d.cwd, "auto", confinement).kind === "allow";
+      return this.askPermission(params, verdict.escapes, toAuto);
+    }
     if (verdict.kind === "reject") {
       this.emit({
         type: "agent-blocked",
@@ -1966,10 +1978,12 @@ export class AcpSession implements AgentAdapter {
 
   /** a decision toyon will not make for the person: draw the agent's own options as a card and
    * hold its request open until one is clicked. `escapes` is the policy's word that a yes lets the
-   * command out of the agent's sandbox, which is why the card is there in `auto`. */
+   * command out of the agent's sandbox, which is why the card is there in `sandbox`. `toAuto` adds
+   * Toyon's own yes to it: this command, and the chat in `auto` from here on. */
   private async askPermission(
     params: acp.RequestPermissionRequest,
     escapes = false,
+    toAuto = false,
   ): Promise<acp.RequestPermissionResponse> {
     const plan = params.toolCall.kind === "switch_mode";
     const parts = permissionParts(params, escapes);
@@ -1985,6 +1999,15 @@ export class AcpSession implements AgentAdapter {
     // offers only what keeps the mode meaning something
     const offered = plan ? orderPlanOptions(params.options) : params.options.filter((o) => o.kind !== "allow_always");
     const choices: AskChoice[] = offered.map((o) => ({ id: o.optionId, name: o.name, kind: o.kind }));
+    // the agent hears its own one-time yes; the mode is Toyon's and changes on the record alone
+    const once = toAuto ? offered.find((o) => o.kind === "allow_once") : undefined;
+    if (once) {
+      choices.splice(choices.findIndex((c) => c.id === once.optionId) + 1, 0, {
+        id: SWITCH_TO_AUTO,
+        name: "Yes, and switch this chat to auto mode",
+        kind: "allow_once",
+      });
+    }
     // the pieces list the agent handed over for this plan rides beside the card, and its yes is
     // the list's yes; the list stays held until a choice is made, so a card a stop cancels leaves
     // it for the turn's end to show as Toyon's own
@@ -2017,7 +2040,11 @@ export class AcpSession implements AgentAdapter {
         }
         // approving a plan is also choosing how the work after it runs: Claude's options say
         // whether edits are auto-accepted or approved one by one, and the worktree's mode follows
-        const res: acp.RequestPermissionResponse = { outcome: { outcome: "selected", optionId: choice.id } };
+        const switched = once && choice.id === SWITCH_TO_AUTO;
+        if (switched) this.d.setMode?.("auto");
+        const res: acp.RequestPermissionResponse = {
+          outcome: { outcome: "selected", optionId: switched ? once.optionId : choice.id },
+        };
         const approved = choice.kind === "allow_once" || choice.kind === "allow_always";
         // a yes into a fresh conversation keeps the hold until that conversation is up; any other
         // answer leaves the agent where it is, and what waited under the card goes with it
@@ -2390,7 +2417,7 @@ export function permissionParts(params: acp.RequestPermissionRequest, escapes = 
   const sentence = stringField(raw, "description");
   // a command that would leave the agent's sandbox is asked about in Toyon's words: the agent's
   // own sentence for it ("Run command", "Create a test file") does not say why a card is up in
-  // `auto`, and stays on the card under the question
+  // `sandbox`, and stays on the card under the question
   const title = escapes
     ? "run this command outside the sandbox?"
     : (sentence ??

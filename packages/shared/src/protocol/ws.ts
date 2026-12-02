@@ -392,7 +392,7 @@ export type FileServerMsg = Extract<ServerMsg, { t: "file-read" | "file-written"
 // ---- client → daemon: schemas are the source of truth ----
 
 const id = z.string().min(1).max(200);
-const permissionModeSchema = z.enum(["auto", "ask", "plan"]);
+const permissionModeSchema = z.enum(["sandbox", "auto", "ask", "plan"]);
 /** a worktree-relative path; the daemon still canonicalises and bounds it (resolveInside) */
 const relPath = z.string().min(1).max(4096);
 /** a commit the shell is echoing back from a git-log it was sent. Hex-only, so it can never carry

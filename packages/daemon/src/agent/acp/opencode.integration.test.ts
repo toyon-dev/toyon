@@ -49,7 +49,7 @@ function world(extra: Partial<Deps> = {}) {
     onEvent: (e) => events.push(e),
     onStatus: () => {},
     idleMs: 60_000,
-    mode: () => "auto",
+    mode: () => "sandbox",
     ...(model ? { option: (c: string) => (c === "model" ? model : undefined) } : {}),
     ...extra,
   });
@@ -164,7 +164,7 @@ describe.skipIf(!enabled)("opencode via ACP (integration)", () => {
       expect(said().trim().length, `no plan was written: ${trace()}`).toBeGreaterThan(0);
       // nothing reviews an OpenCode plan over ACP: the person moves the worktree to the build mode
       // and says go, and the session puts the agent in its own `build` before the prompt
-      record.mode = "auto";
+      record.mode = "sandbox";
       session.send("Build that plan now.");
       await settle();
       expect(session.status).toBe("idle");

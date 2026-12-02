@@ -350,18 +350,33 @@ export type SparePhase = "reserved" | "warming" | "ready";
 
 /** How much the agent may do in a worktree without a person in the loop. Agent-neutral: the
  * daemon maps each onto the agent's own session mode and its permission policy.
- * - `auto`: the default. Every write inside the worktree and every sandboxed command runs; a
- *   write outside is refused; a plan is the one thing that waits for approval.
+ * - `sandbox`: the default. Every write inside the worktree and every sandboxed command runs; a
+ *   write outside is refused; a plan waits for approval, and so does a command that would run
+ *   outside the agent's sandbox.
+ * - `auto`: as `sandbox`, and a command that leaves the agent's sandbox runs with nobody asked.
+ *   Never the default: a person picks it, on the chip, by its typed command or with a plan's yes.
  * - `ask`: every write and every shell command is a card in the chat before it runs.
  * - `plan`: the agent reads and proposes only; the plan is a card, and approving it decides the
  *   mode the work is done in. */
-export type PermissionMode = "auto" | "ask" | "plan";
+export type PermissionMode = "sandbox" | "auto" | "ask" | "plan";
 export const PERMISSION_MODES: ReadonlyArray<{ id: PermissionMode; name: string; description: string }> = [
-  { id: "auto", name: "auto", description: "edits and sandboxed commands run; a plan still asks" },
+  {
+    id: "sandbox",
+    name: "sandbox",
+    description: "edits and sandboxed commands run; a plan asks, and so does a command leaving the sandbox",
+  },
+  { id: "auto", name: "auto", description: "as sandbox, and a command can leave the sandbox without asking" },
   { id: "ask", name: "ask", description: "every edit and command is a card before it runs" },
   { id: "plan", name: "plan", description: "read and propose only; approving the plan starts the work" },
 ];
-export const DEFAULT_PERMISSION_MODE: PermissionMode = "auto";
+export const DEFAULT_PERMISSION_MODE: PermissionMode = "sandbox";
+
+/** The mode a worktree made from a piece of another chat's work starts in: the origin's own,
+ * as it stands at the go. A plan it is given is approved by the go, so never `plan`: it starts
+ * where a plan's yes puts a chat, in `auto`. */
+export function modeForHandoff(origin: PermissionMode | undefined): PermissionMode {
+  return origin === "plan" ? "auto" : (origin ?? DEFAULT_PERMISSION_MODE);
+}
 
 /** One landing: the commits `base..tip`, where `tip` is the branch as it landed and `base` is where
  * it sat on the default branch. */

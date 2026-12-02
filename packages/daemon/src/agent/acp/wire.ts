@@ -337,12 +337,12 @@ const CLAUDE: AdapterWire = {
         "and its permission request is an ordinary command's: kind `execute`, the command as the title, " +
         "the model's sentence as content, no path, and the options `allow-once` and `reject` with no " +
         "always-allow. The flag in `rawInput` is the only thing that tells it from a command the sandbox " +
-        "holds. Seen writing a file under the home directory in toyon's `auto` with nobody asked. The " +
+        "holds. Seen writing a file under the home directory with nobody asked, before the policy read it. The " +
         "result's `_meta.claudeCode.toolResponse` repeats the flag after the run. With an allow rule " +
         "for the command in the project's `.claude/settings.json` the request still came.",
       here:
         "sandbox.ts leaves `allowUnsandboxedCommands` on, since a test run that needs a pty has no other " +
-        "way out. policy.ts reads the flag off the request and makes it a card in every mode, and " +
+        "way out. policy.ts reads the flag off the request and makes it a card in every mode but `auto`, and " +
         "session.ts permissionParts asks it as a command outside the sandbox. No flag.",
       upstream:
         "Not asked. A mark on the request itself, apart from the tool's input, would keep the policy from " +
@@ -459,10 +459,10 @@ const CODEX: AdapterWire = {
         "lock under the main checkout's git directory, though that directory is sent as an additional root.",
       here:
         "registry.ts runs Codex in `workspace-write`, never `agent`. policy.ts makes a command's request " +
-        "from an agent with its own sandbox a card in every mode, since the yes runs it unconfined and " +
+        "from an agent with its own sandbox a card in every mode but `auto`, since the yes runs it unconfined and " +
         "the command does not say what it touches; session.ts permissionParts asks it as that. A request " +
         "for more permissions (`request_permissions`, or `additionalPermissions` beside a command) is " +
-        "held the same way, read from the adapter's code alone: nothing here has made Codex send one. " +
+        "held in every mode, `auto` included, read from the adapter's code alone: nothing here has made Codex send one. " +
         "No flag.",
       upstream:
         "Nothing to ask about the mode; the choice is toyon's. Worth asking: a mark on the request for " +

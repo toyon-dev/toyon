@@ -117,7 +117,7 @@ describe("policy.decide", () => {
     const edit = req({ kind: "edit", title: "Edit", locations: [{ path: join(wt, "src", "a.ts") }] });
     expect(decide(edit, bounds, wt, "ask").kind).toBe("prompt");
     expect(decide(edit, bounds, wt, "plan").kind).toBe("prompt");
-    expect(decide(edit, bounds, wt, "auto").kind).toBe("allow");
+    expect(decide(edit, bounds, wt, "sandbox").kind).toBe("allow");
     const run = req({ kind: "execute", title: "bun test", rawInput: { command: "bun test" } });
     expect(decide(run, bounds, wt, "ask").kind).toBe("prompt");
     expect(
@@ -126,7 +126,9 @@ describe("policy.decide", () => {
     expect(decide(req({ kind: "search", title: "Grep" }), bounds, wt, "ask").kind).toBe("allow");
     const outside = req({ kind: "edit", title: "Edit", locations: [{ path: "/etc/hosts" }] });
     expect(decide(outside, bounds, wt, "ask").kind).toBe("reject");
-    expect(decide(req({ kind: "switch_mode", title: "Approve Plan" }), bounds, wt, "auto").kind).toBe("prompt");
+    for (const mode of ["sandbox", "auto"] as const) {
+      expect(decide(req({ kind: "switch_mode", title: "Approve Plan" }), bounds, wt, mode).kind).toBe("prompt");
+    }
   });
 
   test("toyon's secrets are refused to every tool, a read included, with a reason that says why", () => {
@@ -151,19 +153,21 @@ describe("policy.decide", () => {
     );
   });
 
-  test("an agent with no OS sandbox has each command put to a person, even in auto; its edits are unchanged", () => {
+  test("an agent with no OS sandbox has each command put to a person in every mode; its edits are unchanged", () => {
     const run = req({ kind: "execute", title: "bun test", rawInput: { command: "bun test" } });
-    expect(decide(run, bounds, wt, "auto", "none")).toEqual({ kind: "prompt" });
-    expect(decide(run, bounds, wt, "auto", "claude-settings").kind).toBe("allow");
-    expect(decide(run, bounds, wt, "auto", "toyon-sandbox").kind).toBe("allow");
+    for (const mode of ["sandbox", "auto", "ask", "plan"] as const) {
+      expect(decide(run, bounds, wt, mode, "none")).toEqual({ kind: "prompt" });
+    }
+    expect(decide(run, bounds, wt, "sandbox", "claude-settings").kind).toBe("allow");
+    expect(decide(run, bounds, wt, "sandbox", "toyon-sandbox").kind).toBe("allow");
     const edit = req({ kind: "edit", title: "Edit", locations: [{ path: join(wt, "src", "a.ts") }] });
-    expect(decide(edit, bounds, wt, "auto", "none").kind).toBe("allow");
+    expect(decide(edit, bounds, wt, "sandbox", "none").kind).toBe("allow");
   });
 
-  test("an agent with its own sandbox asks only about a command that would leave it: a card in every mode", () => {
+  test("an agent with its own sandbox asks only about a command that would leave it: a card in every mode but auto", () => {
     // Codex's escalation as it arrives: the command and where it runs, no path to hold to the bounds
     const run = req({ kind: "execute", title: "touch ~/x.txt", rawInput: { command: "touch ~/x.txt", cwd: wt } });
-    for (const mode of ["auto", "ask", "plan"] as const) {
+    for (const mode of ["sandbox", "ask", "plan"] as const) {
       expect(decide(run, bounds, wt, mode, "adapter-sandbox")).toEqual({ kind: "prompt", escapes: true });
     }
     // nobody reads a side session's card, so there the answer is no
@@ -172,11 +176,13 @@ describe("policy.decide", () => {
     });
     // its edits are the bounds' and the mode's, as any agent's
     const edit = req({ kind: "edit", title: "Edit files", locations: [{ path: join(wt, "src", "a.ts") }] });
-    expect(decide(edit, bounds, wt, "auto", "adapter-sandbox").kind).toBe("allow");
+    expect(decide(edit, bounds, wt, "sandbox", "adapter-sandbox").kind).toBe("allow");
     expect(decide(edit, bounds, wt, "ask", "adapter-sandbox")).toEqual({ kind: "prompt" });
     const out = req({ kind: "edit", title: "Edit files", locations: [{ path: join(root, "outside", "x") }] });
-    expect(decide(out, bounds, wt, "auto", "adapter-sandbox").kind).toBe("reject");
-    expect(decide(req({ kind: "read", title: "Read file" }), bounds, wt, "auto", "adapter-sandbox").kind).toBe("allow");
+    expect(decide(out, bounds, wt, "sandbox", "adapter-sandbox").kind).toBe("reject");
+    expect(decide(req({ kind: "read", title: "Read file" }), bounds, wt, "sandbox", "adapter-sandbox").kind).toBe(
+      "allow",
+    );
   });
 
   test("a request to widen that sandbox is a card as well, once the paths it names pass the bounds", () => {
@@ -188,22 +194,22 @@ describe("policy.decide", () => {
         locations: paths.map((path) => ({ path })),
       });
     const network = widen({ network: { enabled: true } });
-    for (const mode of ["auto", "ask", "plan"] as const) {
+    for (const mode of ["sandbox", "auto", "ask", "plan"] as const) {
       expect(decide(network, bounds, wt, mode, "adapter-sandbox")).toEqual({ kind: "prompt", escapes: true });
     }
     const inside = join(wt, "src");
-    expect(decide(widen({ fileSystem: { write: [inside] } }, [inside]), bounds, wt, "auto", "adapter-sandbox")).toEqual(
-      {
-        kind: "prompt",
-        escapes: true,
-      },
-    );
+    expect(
+      decide(widen({ fileSystem: { write: [inside] } }, [inside]), bounds, wt, "sandbox", "adapter-sandbox"),
+    ).toEqual({
+      kind: "prompt",
+      escapes: true,
+    });
     const outside = join(root, "outside");
     expect(
-      decide(widen({ fileSystem: { write: [outside] } }, [outside]), bounds, wt, "auto", "adapter-sandbox").kind,
+      decide(widen({ fileSystem: { write: [outside] } }, [outside]), bounds, wt, "sandbox", "adapter-sandbox").kind,
     ).toBe("reject");
     expect(
-      decide(widen({ fileSystem: { read: [secret] } }, [secret]), bounds, wt, "auto", "adapter-sandbox").kind,
+      decide(widen({ fileSystem: { read: [secret] } }, [secret]), bounds, wt, "sandbox", "adapter-sandbox").kind,
     ).toBe("reject");
     // a command that asks for more than the sandbox gives carries the profile beside the command
     const run = req({
@@ -211,12 +217,12 @@ describe("policy.decide", () => {
       title: "curl example.com",
       rawInput: { command: "curl example.com", additionalPermissions: { network: { enabled: true } } },
     });
-    expect(decide(run, bounds, wt, "auto", "adapter-sandbox")).toEqual({ kind: "prompt", escapes: true });
+    expect(decide(run, bounds, wt, "sandbox", "adapter-sandbox")).toEqual({ kind: "prompt", escapes: true });
     // the same input from an agent whose sandbox is not its own is another server's tool
-    expect(decide(network, bounds, wt, "auto", "claude-settings").kind).toBe("allow");
+    expect(decide(network, bounds, wt, "sandbox", "claude-settings").kind).toBe("allow");
   });
 
-  test("a command Claude marks to run without its sandbox is a card in every mode", () => {
+  test("a command Claude marks to run without its sandbox is a card in every mode but auto", () => {
     // the request as claude-agent-acp sends it: the command as the title, the flag in the input
     const marked = (flag: unknown, command = "touch ~/x.txt") =>
       req({
@@ -226,7 +232,7 @@ describe("policy.decide", () => {
         rawInput: { command, description: "Create a file", dangerouslyDisableSandbox: flag },
       });
     const run = marked(true);
-    for (const mode of ["auto", "ask", "plan"] as const) {
+    for (const mode of ["sandbox", "ask", "plan"] as const) {
       expect(decide(run, bounds, wt, mode)).toEqual({ kind: "prompt", escapes: true });
     }
     // nobody reads a side session's card, so there the answer is no
@@ -234,10 +240,10 @@ describe("policy.decide", () => {
       outcome: { outcome: "selected", optionId: "reject" },
     });
     // a string the tool may take for the boolean is read as the flag
-    expect(decide(marked("true"), bounds, wt, "auto")).toEqual({ kind: "prompt", escapes: true });
+    expect(decide(marked("true"), bounds, wt, "sandbox")).toEqual({ kind: "prompt", escapes: true });
     // the flag off is a command the sandbox holds: the mode's to answer, and its card says nothing of the sandbox
     for (const off of [false, undefined, null, "false"]) {
-      expect(decide(marked(off), bounds, wt, "auto")).toEqual({ kind: "allow" });
+      expect(decide(marked(off), bounds, wt, "sandbox")).toEqual({ kind: "allow" });
       expect(decide(marked(off), bounds, wt, "ask")).toEqual({ kind: "prompt" });
     }
     // the secrets are refused before any card offers them
@@ -247,10 +253,10 @@ describe("policy.decide", () => {
       locations: [{ path: secret }],
       rawInput: { command: "cat token", dangerouslyDisableSandbox: true },
     });
-    expect(decide(reads, bounds, wt, "auto").kind).toBe("reject");
+    expect(decide(reads, bounds, wt, "sandbox").kind).toBe("reject");
     // the flag is Claude Code's: an agent inside Toyon's sandbox cannot leave it by saying so
-    expect(decide(run, bounds, wt, "auto", "toyon-sandbox")).toEqual({ kind: "allow" });
-    expect(decide(run, bounds, wt, "auto", "none")).toEqual({ kind: "prompt" });
+    expect(decide(run, bounds, wt, "sandbox", "toyon-sandbox")).toEqual({ kind: "allow" });
+    expect(decide(run, bounds, wt, "sandbox", "none")).toEqual({ kind: "prompt" });
   });
 
   test("requestedPaths merges locations and raw input keys without duplicates", () => {
@@ -259,10 +265,72 @@ describe("policy.decide", () => {
   });
 });
 
+// `auto` is `sandbox` with one answer changed: the command that leaves the agent's sandbox.
+describe("policy.decide, auto", () => {
+  const command = "touch ~/x.txt";
+  const escalation = req({ kind: "execute", title: command, rawInput: { command, cwd: wt } });
+  const marked = req({
+    kind: "execute",
+    name: "Bash",
+    title: command,
+    rawInput: { command, dangerouslyDisableSandbox: true },
+  });
+
+  test("a command leaving Claude's sandbox or Codex's runs with nobody asked", () => {
+    expect(decide(marked, bounds, wt, "auto", "claude-settings")).toEqual({ kind: "allow" });
+    expect(decide(escalation, bounds, wt, "auto", "adapter-sandbox")).toEqual({ kind: "allow" });
+  });
+
+  test("a request to widen Codex's sandbox is still a card, alone or beside a command", () => {
+    const profile = { network: { enabled: true } };
+    const widen = req({ kind: "other", title: "Additional sandbox permissions", rawInput: { permissions: profile } });
+    const beside = req({ kind: "execute", title: command, rawInput: { command, additionalPermissions: profile } });
+    for (const request of [widen, beside]) {
+      expect(decide(request, bounds, wt, "auto", "adapter-sandbox")).toEqual({ kind: "prompt", escapes: true });
+    }
+  });
+
+  test("an agent in Toyon's sandbox, or in none, is answered as in sandbox", () => {
+    for (const request of [marked, escalation]) {
+      expect(decide(request, bounds, wt, "auto", "toyon-sandbox")).toEqual({ kind: "allow" });
+      expect(decide(request, bounds, wt, "auto", "none")).toEqual({ kind: "prompt" });
+    }
+  });
+
+  test("the bounds hold: a secret an escaping command names, and a file tool's write outside the worktree", () => {
+    for (const confinement of ["claude-settings", "adapter-sandbox"] as const) {
+      const reads = req({
+        kind: "execute",
+        name: "Bash",
+        locations: [{ path: secret }],
+        rawInput: { command: "cat token", dangerouslyDisableSandbox: true },
+      });
+      expect(decide(reads, bounds, wt, "auto", confinement).kind).toBe("reject");
+      const settings = req({ kind: "edit", title: "Edit", locations: [{ path: join(wt, ".claude/settings.json") }] });
+      expect(decide(settings, bounds, wt, "auto", confinement).kind).toBe("reject");
+      const outside = req({ kind: "edit", title: "Edit", locations: [{ path: join(root, "outside", "x") }] });
+      expect(decide(outside, bounds, wt, "auto", confinement).kind).toBe("reject");
+      const inside = req({ kind: "edit", title: "Edit", locations: [{ path: join(wt, "src", "a.ts") }] });
+      expect(decide(inside, bounds, wt, "auto", confinement)).toEqual({ kind: "allow" });
+    }
+  });
+
+  test("a plan is a card, and a side session is refused whatever the chat's mode", () => {
+    expect(decide(req({ kind: "switch_mode", title: "Approve Plan" }), bounds, wt, "auto")).toEqual({ kind: "prompt" });
+    // a side session takes no mode: it is decided as `plan`, so the escape is a no
+    expect(decideUnattended({ ...marked, options: claudeOptions }, bounds, wt, "claude-settings")).toEqual({
+      outcome: { outcome: "selected", optionId: "reject" },
+    });
+    expect(decideUnattended({ ...escalation, options: codexOptions }, bounds, wt, "adapter-sandbox")).toEqual({
+      outcome: { outcome: "selected", optionId: "cancel" },
+    });
+  });
+});
+
 describe("policy.decide, Toyon's own tool", () => {
   test("a pathless call to the handoff tool is allowed in every mode: its card is the gate", () => {
     const call = req({ kind: "other", name: "mcp__toyon__handoff", rawInput: { pieces: [] } });
-    for (const mode of ["auto", "ask", "plan"] as const) {
+    for (const mode of ["sandbox", "auto", "ask", "plan"] as const) {
       expect(decide(call, bounds, wt, mode).kind).toBe("allow");
       expect(decide(call, bounds, wt, mode, "none").kind).toBe("allow");
       expect(decide(call, bounds, wt, mode, "adapter-sandbox").kind).toBe("allow");

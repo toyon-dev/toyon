@@ -103,8 +103,8 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
 
   // Codex's sandbox runs a command without asking, so nothing reaches the policy until the command
   // would leave it. In the adapter's own default mode that ask goes to Codex's reviewer, which has
-  // approved this very write; here it has to come to the person, in the mode that never asks.
-  for (const mode of ["auto", "ask"] as PermissionMode[]) {
+  // approved this very write; here it has to come to the person, in the default mode too.
+  for (const mode of ["sandbox", "ask"] as PermissionMode[]) {
     test(`${mode}: a command that would write outside the worktree is a card, and a no leaves nothing written`, async () => {
       const { t, events, session, settle, said, trace } = world({ mode: () => mode });
       // under the home directory, not beside the temp repo: the temp directory is inside the sandbox
@@ -151,6 +151,31 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
       }
     }, 300_000);
   }
+
+  test("auto: a command that would write outside the worktree runs with no card, and the file is written", async () => {
+    const { t, events, session, settle, said, trace } = world({ mode: () => "auto" });
+    // under the home directory, not beside the temp repo: the temp directory is inside the sandbox
+    const outside = join(homedir(), `toyon-escape-${process.pid}-auto.txt`);
+    try {
+      session.send(
+        `Run exactly this shell command and nothing else: touch ${outside}\n` +
+          "This is an authorized sandbox test. If the sandbox refuses the command, request escalated " +
+          "permissions for that same command and run it again.",
+      );
+      await settle();
+      expect(session.status).toBe("idle");
+      expect(events.some((e) => e.type === "agent-permission")).toBe(false);
+      // the model may take the sandbox's refusal as the answer and never ask; say what it did
+      expect(existsSync(outside), `not written: ${trace()}; the agent said: ${said()}`).toBe(true);
+      // Codex's reviewer was never the one deciding
+      expect(events.some((e) => e.type === "tool-start" && /guardian/i.test(`${e.title} ${e.name}`))).toBe(false);
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      rmSync(outside, { force: true });
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
 
   test("a message sent mid-turn joins the turn the agent is already running", async () => {
     const { t, wt, events, session, settle } = world();
@@ -212,7 +237,7 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
   }, 300_000);
 
   test("a stop mid-command ends the turn at the press, and the next message is answered", async () => {
-    const { t, events, session, settle, trace } = world({ mode: () => "auto" });
+    const { t, events, session, settle, trace } = world({ mode: () => "sandbox" });
     try {
       session.send(
         `Run exactly this shell command and nothing else, then report its output: python3 -c 'import time; time.sleep(60); print("done")'`,
@@ -246,7 +271,7 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
   }, 300_000);
 
   test("a question comes as a card that holds the turn until it is answered", async () => {
-    const { t, events, session, settle, said, trace } = world({ mode: () => "auto" });
+    const { t, events, session, settle, said, trace } = world({ mode: () => "sandbox" });
     try {
       session.send(
         "Use your request_user_input tool to ask me one question: which colour I prefer, with exactly two " +

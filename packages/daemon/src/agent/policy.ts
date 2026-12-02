@@ -1,14 +1,17 @@
 // Answers an agent's session/request_permission. The bounds come first in every mode: a write
 // outside the worktree is rejected, and the reason is written into the transcript for the person,
 // since ACP's response carries an outcome and no reason for the agent. Inside them the worktree's mode
-// decides: `auto` allows writes and sandboxed commands, `ask` (and `plan`, should a write arrive
-// in it) turns each into a card for a person. A plan approval, `switch_mode` (Claude's
+// decides: `sandbox` and `auto` allow writes and sandboxed commands, `ask` (and `plan`, should a
+// write arrive in it) turns each into a card for a person. A plan approval, `switch_mode` (Claude's
 // ExitPlanMode, Codex's plan review), is a card in every mode: approving a plan nobody read is not
 // a decision toyon can make. An agent with no OS sandbox of any kind has nothing under its commands,
-// so each one is a card even in `auto`; and toyon's own secrets are refused to every tool, reads
+// so each one is a card in every mode; and toyon's own secrets are refused to every tool, reads
 // included. An agent that sandboxes its own commands runs them without asking, so the command it
-// does ask about is one its sandbox would not take, and a yes runs it with nothing under it: a
-// card in every mode as well. So is the command Claude Code marks to run without its sandbox.
+// does ask about is one its sandbox would not take, and a yes runs it with nothing under it. So
+// does the command Claude Code marks to run without its sandbox. Either is a card in `sandbox`,
+// `ask` and `plan`. `auto` is the one mode that answers it yes, which is all that sets it apart
+// from `sandbox`, and why only a person puts a chat in it. A request to widen the sandbox itself
+// outlasts the command that asked, so it is a card in `auto` too.
 // Toyon's own MCP tools pass in every mode: their arguments are routes and project names, not
 // files, and the daemon checks them when the call lands.
 
@@ -18,7 +21,7 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from "@agentclientprotocol/sdk/unstable";
-import type { PermissionMode } from "@toyon/shared";
+import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@toyon/shared";
 import { toyonTool } from "./acp/map.ts";
 import { canonical, within } from "./bounds.ts";
 import type { Confinement } from "./registry.ts";
@@ -73,23 +76,28 @@ export function decide(
   req: RequestPermissionRequest,
   bounds: Bounds,
   cwd: string,
-  mode: PermissionMode = "auto",
+  mode: PermissionMode = DEFAULT_PERMISSION_MODE,
   /** what holds the agent's commands, which is what a command's request means */
   confinement: Confinement = "claude-settings",
 ): Verdict {
   const tool = req.toolCall.name ?? req.toolCall.title ?? "tool";
   const paths = requestedPaths(req);
   const kind = req.toolCall.kind;
-  // Claude's sandbox and Toyon's hold a command whatever the answer, so `auto` can say yes. An
+  // Claude's sandbox and Toyon's hold a command whatever the answer, so the policy can say yes. An
   // agent that sandboxes its own commands asks only for what that sandbox would not take (Codex:
   // a write outside the workspace, the network, its own git metadata), and the yes runs it
   // unconfined; Toyon cannot tell from the command what it touches, so a person reads it. The
   // same holds for the one command Claude's sandbox does not hold: the one marked to run without it.
+  const widens = confinement === "adapter-sandbox" && widensSandbox(req);
   const escapes =
-    (confinement === "adapter-sandbox" && (kind === "execute" || widensSandbox(req))) ||
+    widens ||
+    (confinement === "adapter-sandbox" && kind === "execute") ||
     (confinement === "claude-settings" && leavesSandbox(req));
-  const commandAsks = escapes || (kind === "execute" && confinement === "none");
-  const card: Verdict = escapes ? { kind: "prompt", escapes: true } : { kind: "prompt" };
+  // `auto` is the person's word that one command may leave the sandbox with nobody asked. A wider
+  // sandbox is every later command's too, so that request is still theirs to read.
+  const held = escapes && (mode !== "auto" || widens);
+  const commandAsks = held || (kind === "execute" && confinement === "none");
+  const card: Verdict = held ? { kind: "prompt", escapes: true } : { kind: "prompt" };
   // Claude's ExitPlanMode arrives here: a plan to read and a set of "yes, and…" options. Allowing
   // it would approve the plan and start the edits without anyone having seen it, so it is the one
   // request a person answers in every mode.
@@ -101,7 +109,7 @@ export function decide(
   if (toyonTool(req.toolCall) !== null) return { kind: "allow" };
   // in ask, what is inside the bounds is still a person's call; the bounds are checked first so an
   // outside write is a refusal with a reason, never a card offering to allow it
-  const asks = mode !== "auto";
+  const asks = mode === "ask" || mode === "plan";
   if (paths.length === 0) {
     if (kind === "execute" || escapes) return asks || commandAsks ? card : { kind: "allow" };
     if (kind && NON_WRITE_KINDS.has(kind)) return { kind: "allow" };

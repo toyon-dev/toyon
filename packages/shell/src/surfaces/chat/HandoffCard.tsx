@@ -12,7 +12,7 @@
 // with a fate go to every agent a piece is sent to, this one's for a piece kept here; words with
 // not now go to this worktree's agent, which is otherwise told nothing.
 
-import type { AskAnswer } from "@toyon/shared";
+import { type AskAnswer, modeForHandoff } from "@toyon/shared";
 import { useMemo, useRef, useState } from "react";
 import { openFile } from "../../state/actions/file.ts";
 import { useDispatch, useSock, useStore } from "../../state/context.tsx";
@@ -56,10 +56,16 @@ export function HandoffCard({
   const sock = useSock();
   const dispatch = useDispatch();
   const stored = useLocalField(worktreeId, "card");
-  // the new worktree starts in this one's mode as it stands when go is pressed (a plan it is given
-  // is approved by the go, so never plan mode), so the card reads the record, not the proposal
-  const live = useStore((s) => worktreeById(s, worktreeId)?.worktree.mode) ?? item.mode;
-  const mode = live === "plan" ? "auto" : live;
+  // the new worktree's mode follows this one's as it stands when go is pressed, so the card reads
+  // the record, not the proposal
+  const mode = modeForHandoff(useStore((s) => worktreeById(s, worktreeId)?.worktree.mode) ?? item.mode);
+  // what the mode means for work nobody is watching, said where the go is pressed
+  const runs =
+    mode === "auto"
+      ? ", which runs without asking and lets a command leave the sandbox"
+      : mode === "sandbox"
+        ? ", which runs without asking"
+        : "";
   const draft = stored?.id === item.id ? stored.draft : BLANK;
   const note = draft[0]?.note;
   const noting = note !== undefined;
@@ -195,7 +201,7 @@ export function HandoffCard({
           sub={
             <>
               {only.project
-                ? `Starts a worktree in ${only.project.name}, in ${mode} mode${mode === "auto" ? ", which runs without asking" : ""}, with this as its plan. `
+                ? `Starts a worktree in ${only.project.name}, in ${mode} mode${runs}, with this as its plan. `
                 : ""}
               Nothing has started yet.
             </>
@@ -234,10 +240,7 @@ export function HandoffCard({
       <CardHead
         sub={
           <>
-            {open}.{" "}
-            {makes
-              ? `New worktrees start in ${mode} mode${mode === "auto" ? ", which runs without asking" : ""}. `
-              : ""}
+            {open}. {makes ? `New worktrees start in ${mode} mode${runs}. ` : ""}
             Nothing has started yet.
           </>
         }

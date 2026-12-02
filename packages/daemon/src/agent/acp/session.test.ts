@@ -3566,7 +3566,7 @@ describe("AcpSession ask cards", () => {
     await w.session.close();
   });
 
-  test("a command Codex asks to run outside its sandbox is a card in auto, and a no is the answer it gets", async () => {
+  test("a command Codex asks to run outside its sandbox is a card in sandbox, and a no is the answer it gets", async () => {
     // the escalation as codex-acp sends it in workspace-write: the command as the title, no path,
     // and one reject, which ends the turn
     const command = "touch ~/outside.txt";
@@ -3592,20 +3592,21 @@ describe("AcpSession ask cards", () => {
       });
       return { stopReason: "end_turn" };
     });
-    const w = world(fake, codexSpec, 60_000, undefined, { mode: () => "auto" });
+    const w = world(fake, codexSpec, 60_000, undefined, { mode: () => "sandbox" });
     w.session.send("touch it");
     await waitFor(() => !!openAsk(w.events));
     const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
     expect(card).toMatchObject({ title: "run this command outside the sandbox?", command, toolId: "exec-1" });
-    // the yes that would write a rule into Codex is not offered
-    expect(card.choices.map((c) => c.id)).toEqual(["allow_once", "cancel"]);
+    // the yes that would write a rule into Codex is not offered; Toyon's own yes, which changes
+    // the chat's mode and nothing of Codex's, sits after the one-time yes
+    expect(card.choices.map((c) => c.id)).toEqual(["allow_once", "toyon-switch-to-auto", "cancel"]);
     w.session.answer(card.id, { kind: "choice", choiceId: "cancel" });
     await w.idle();
     expect(saidBack(w.events)).toEqual({ outcome: { outcome: "selected", optionId: "cancel" } });
     await w.session.close();
   });
 
-  test("a command Claude marks to run outside its sandbox is a card in auto; the same command unmarked runs", async () => {
+  test("a command Claude marks to run outside its sandbox is a card in sandbox; the same command unmarked runs", async () => {
     // the two requests as claude-agent-acp sends them: the command as the title, the sentence as
     // content and in the input, and the flag in the input alone
     const command = "touch ~/outside.txt";
@@ -3634,7 +3635,7 @@ describe("AcpSession ask cards", () => {
       });
       return { stopReason: "end_turn" };
     });
-    const w = world(fake, claudeSpec, 60_000, undefined, { mode: () => "auto" });
+    const w = world(fake, claudeSpec, 60_000, undefined, { mode: () => "sandbox" });
     w.session.send("touch it");
     await waitFor(() => !!openAsk(w.events));
     // the sandboxed one was answered without a card: the only card is the marked one's
@@ -3652,6 +3653,126 @@ describe("AcpSession ask cards", () => {
       { outcome: { outcome: "selected", optionId: "allow-once" } },
       { outcome: { outcome: "selected", optionId: "reject" } },
     ]);
+    await w.session.close();
+  });
+
+  // one request of each kind that leaves a sandbox, and a fake that reports each answer it got
+  const escapeCommand = "touch ~/outside.txt";
+  const codexEscape = {
+    toolCall: {
+      toolCallId: "exec-1",
+      title: escapeCommand,
+      kind: "execute" as const,
+      status: "pending" as const,
+      rawInput: { command: escapeCommand, cwd: wt } as Record<string, unknown>,
+    },
+    options: [
+      { optionId: "allow_once", name: "Yes, proceed", kind: "allow_once" as const },
+      { optionId: "cancel", name: "No, and tell Codex what to do differently", kind: "reject_once" as const },
+    ],
+  };
+  const claudeEscape = {
+    toolCall: {
+      toolCallId: "bash-1",
+      name: "Bash",
+      title: escapeCommand,
+      kind: "execute" as const,
+      status: "pending" as const,
+      rawInput: { command: escapeCommand, dangerouslyDisableSandbox: true } as Record<string, unknown>,
+    },
+    options: [
+      { optionId: "allow-once", name: "Yes", kind: "allow_once" as const },
+      { optionId: "reject", name: "No", kind: "reject_once" as const },
+    ],
+  };
+  const asksFor = (...requests: Array<typeof codexEscape | typeof claudeEscape>) =>
+    fakeAgent(async (p, client) => {
+      const outcomes: unknown[] = [];
+      for (const r of requests) {
+        outcomes.push(
+          await client.request(acp.methods.client.session.requestPermission, { sessionId: p.sessionId, ...r }),
+        );
+      }
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: p.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(outcomes) } },
+      });
+      return { stopReason: "end_turn" };
+    });
+
+  test("auto: a command leaving the sandbox is answered yes with no card, for Codex and for Claude", async () => {
+    for (const [spec, request, yes] of [
+      [codexSpec, codexEscape, "allow_once"],
+      [claudeSpec, claudeEscape, "allow-once"],
+    ] as const) {
+      const w = world(asksFor(request), spec, 60_000, undefined, { mode: () => "auto" });
+      w.session.send("touch it");
+      await w.idle();
+      expect(w.types()).not.toContain("agent-permission");
+      expect(saidBack(w.events)).toEqual([{ outcome: { outcome: "selected", optionId: yes } }]);
+      await w.session.close();
+    }
+  });
+
+  test("auto: a request to widen Codex's sandbox is still a card, with no switch on it", async () => {
+    const widen = {
+      ...codexEscape,
+      toolCall: {
+        ...codexEscape.toolCall,
+        rawInput: { ...codexEscape.toolCall.rawInput, additionalPermissions: { network: { enabled: true } } },
+      },
+    };
+    for (const mode of ["auto", "sandbox"] as const) {
+      const w = world(asksFor(widen), codexSpec, 60_000, undefined, { mode: () => mode });
+      w.session.send("fetch it");
+      await waitFor(() => !!openAsk(w.events));
+      const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+      expect(card.choices.map((c) => c.id)).toEqual(["allow_once", "cancel"]);
+      w.session.answer(card.id, { kind: "choice", choiceId: "cancel" });
+      await w.idle();
+      await w.session.close();
+    }
+  });
+
+  test("sandbox: the card's switch answers the agent's own yes, puts the chat in auto, and the next one is not asked", async () => {
+    let mode: PermissionMode = "sandbox";
+    const setModes: string[] = [];
+    const again = { ...claudeEscape, toolCall: { ...claudeEscape.toolCall, toolCallId: "bash-2" } };
+    const w = world(asksFor(claudeEscape, again), claudeSpec, 60_000, undefined, {
+      mode: () => mode,
+      setMode: (m) => {
+        setModes.push(m);
+        mode = m;
+      },
+    });
+    w.session.send("touch it twice");
+    await waitFor(() => !!openAsk(w.events));
+    const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+    expect(card.choices).toEqual([
+      { id: "allow-once", name: "Yes", kind: "allow_once" },
+      { id: "toyon-switch-to-auto", name: "Yes, and switch this chat to auto mode", kind: "allow_once" },
+      { id: "reject", name: "No", kind: "reject_once" },
+    ]);
+    w.session.answer(card.id, { kind: "choice", choiceId: "toyon-switch-to-auto" });
+    await w.idle();
+    expect(setModes).toEqual(["auto"]);
+    // Toyon's id never reaches the agent, and the second command met no card
+    expect(w.events.filter((e) => e.type === "agent-permission")).toHaveLength(1);
+    expect(saidBack(w.events)).toEqual([
+      { outcome: { outcome: "selected", optionId: "allow-once" } },
+      { outcome: { outcome: "selected", optionId: "allow-once" } },
+    ]);
+    await w.session.close();
+  });
+
+  test("ask: a command leaving the sandbox is a card with no switch on it", async () => {
+    const w = world(asksFor(claudeEscape), claudeSpec, 60_000, undefined, { mode: () => "ask" });
+    w.session.send("touch it");
+    await waitFor(() => !!openAsk(w.events));
+    const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+    expect(card.choices.map((c) => c.id)).toEqual(["allow-once", "reject"]);
+    w.session.answer(card.id, { kind: "choice", choiceId: "reject" });
+    await w.idle();
     await w.session.close();
   });
 
@@ -3770,7 +3891,7 @@ describe("AcpSession permission modes", () => {
   });
 
   test("plan: the agent's read-only mode is set before the prompt; approving the plan sets the worktree's mode", async () => {
-    let mode: "auto" | "ask" | "plan" = "plan";
+    let mode: PermissionMode = "plan";
     const setModes: string[] = [];
     const fake = fakeAgent(
       async (p, client) => {
@@ -3811,7 +3932,7 @@ describe("AcpSession permission modes", () => {
   });
 
   test("a mode changed mid-turn reaches the running agent, so a steered message is answered in it", async () => {
-    let mode: "auto" | "ask" | "plan" = "auto";
+    let mode: PermissionMode = "auto";
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => {
       release = r;
@@ -3844,7 +3965,7 @@ describe("AcpSession permission modes", () => {
   });
 
   test("a mode change with no agent up spawns nothing; the next turn applies it", async () => {
-    let mode: "auto" | "ask" | "plan" = "auto";
+    let mode: PermissionMode = "auto";
     const fake = fakeAgent(say("ok"), { withModes: true, currentMode: "agent" });
     const w = world(fake, codexSpec, 60_000, undefined, { mode: () => mode });
     mode = "plan";
@@ -3858,7 +3979,7 @@ describe("AcpSession permission modes", () => {
   });
 
   test("a plan mode the agent entered on its own becomes the worktree's, so the chip says so and the next turn keeps it", async () => {
-    let mode: "auto" | "ask" | "plan" = "auto";
+    let mode: PermissionMode = "auto";
     const setModes: string[] = [];
     const fake = fakeAgent(
       async (p, client) => {
@@ -3922,7 +4043,7 @@ describe("AcpSession permission modes", () => {
   });
 
   test("an agent that offers its modes as a config option is switched through set_config_option", async () => {
-    let mode: "auto" | "ask" | "plan" = "plan";
+    let mode: PermissionMode = "plan";
     const fake = fakeAgent(say("ok"), { modeOption: "build" });
     const spec: AgentSpec = { ...codexSpec, id: "opencode", modes: { plan: "plan", build: "build" } };
     const w = world(fake, spec, 60_000, undefined, { mode: () => mode });

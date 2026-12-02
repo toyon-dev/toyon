@@ -1,7 +1,7 @@
 // OpenCode's side of toyon's rules. On its own OpenCode allows every edit and command, so toyon never
 // saw them. Its setup injects a config through OPENCODE_CONFIG_CONTENT, which a repo's own
 // opencode.json cannot loosen, that puts everything which writes to toyon's permission policy: the
-// same place Claude's and Codex's asks go, where the worktree's auto, ask or plan decides.
+// same place Claude's and Codex's asks go, where the worktree's mode decides.
 
 import { DENIED_COMMANDS } from "./commands.ts";
 

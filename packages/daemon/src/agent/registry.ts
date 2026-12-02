@@ -28,12 +28,13 @@ export type Confinement =
   /** toyon writes a sandbox block into <wt>/.claude/settings.local.json (Claude Code reads it) */
   | "claude-settings"
   /** the adapter runs its agent under the agent's own OS sandbox, which runs a command without
-   * asking; the command it does ask about would leave that sandbox, and is a card in every mode */
+   * asking; the command it does ask about would leave that sandbox, and is a card in every mode
+   * but `auto` */
   | "adapter-sandbox"
   /** toyon starts the adapter inside its own OS sandbox (confine.ts), for an agent that brings none */
   | "toyon-sandbox"
   /** nothing below the permission policy; the shell shows the agent as unsandboxed, and every
-   * command it runs is a card, even in auto */
+   * command it runs is a card in every mode */
   | "none";
 
 const CONFINEMENTS: readonly Confinement[] = ["claude-settings", "adapter-sandbox", "toyon-sandbox", "none"];

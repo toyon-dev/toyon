@@ -592,7 +592,7 @@ export class StateStore {
     return relist(id, choices);
   }
   /** What a new worktree of the repo starts with, as picked in the composer: its mode. The empty
-   * value is the default again; otherwise one of the three. */
+   * value is the default again; otherwise one of the modes. */
   setRepoPick(repoId: string, field: keyof RepoPicks, value: string) {
     const repo = this.requireRepo(repoId);
     const picks = repo.picks ?? {};

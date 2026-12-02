@@ -17,6 +17,7 @@ describe("agentModeFor", () => {
     const spec = { ...base, modes: { plan: "plan", build: "default" } };
     expect(agentModeFor(spec, "plan", ["default", "plan", "auto"])).toBe("plan");
     expect(agentModeFor(spec, "auto", ["default", "plan", "auto"])).toBe("default");
+    expect(agentModeFor(spec, "sandbox", ["default", "plan", "auto"])).toBe("default");
     expect(agentModeFor(spec, "ask", ["default", "plan", "auto"])).toBe("default");
     // the agent stopped advertising it: no guess, the caller says so
     expect(agentModeFor(spec, "plan", ["default"])).toBeNull();

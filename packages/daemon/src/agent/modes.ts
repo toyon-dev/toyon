@@ -1,6 +1,6 @@
 // Toyon's permission modes against each agent's own session modes. Behaviour stays native: a
 // read-only mode is the agent's, never re-enforced here. What toyon adds is the policy in
-// policy.ts, which is how `auto` and `ask` differ on agents whose write mode is the same id.
+// policy.ts, which is how `sandbox`, `auto` and `ask` differ on agents whose write mode is the same id.
 
 import type { PermissionMode } from "@toyon/shared";
 import type { AgentSpec } from "./registry.ts";
@@ -15,12 +15,13 @@ export function agentModeFor(spec: AgentSpec, mode: PermissionMode, available?: 
   if (mode === "plan") {
     return fits(spec.modes?.plan) ?? READ_ONLY_MODE_IDS.map(fits).find(Boolean) ?? null;
   }
-  // auto and ask share the agent's write mode; the policy tells them apart
+  // sandbox, auto and ask share the agent's write mode; the policy tells them apart
   return fits(spec.modes?.build) ?? fits(spec.mode);
 }
 
 /** what a plan approval decides for the turns after it: Claude's ExitPlanMode offers "manually
- * approve edits" beside two auto-accept options, Codex's plan review offers a plain yes */
+ * approve edits" beside two auto-accept options, Codex's plan review offers a plain yes. The yes
+ * is a person's, and it starts the work in `auto`, not in the default. */
 export function modeAfterPlan(optionName: string): PermissionMode {
   return /manual/i.test(optionName) ? "ask" : "auto";
 }

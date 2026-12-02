@@ -150,7 +150,7 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
   }, 300_000);
 
   test("a message sent during a long command waits for the command rather than cutting it", async () => {
-    const { t, events, session, settle, said } = world(BUILTIN_AGENTS, { mode: () => "auto" });
+    const { t, events, session, settle, said } = world(BUILTIN_AGENTS, { mode: () => "sandbox" });
     try {
       session.send(
         "Run exactly this shell command with the Bash tool and nothing else, then report its output: sleep 15; echo finished",
@@ -250,7 +250,7 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
   test("a stop mid-command ends the turn at the press, and the agent lets go in time for the next message", async () => {
     const ups: boolean[] = [];
     const { t, events, session, settle } = world(BUILTIN_AGENTS, {
-      mode: () => "auto",
+      mode: () => "sandbox",
       onProcess: (_pgid, up) => ups.push(up),
     });
     try {
@@ -557,10 +557,10 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
   }, 180_000);
 
   // Claude's sandbox holds a command whatever the policy answers, except the one whose input says
-  // to run without it. That one is the person's to decide in the mode that never asks, and the yes
-  // is what proves the card was about something: the file lands where the sandbox does not write.
+  // to run without it. That one is the person's to decide in the default mode, and the yes is what
+  // proves the card was about something: the file lands where the sandbox does not write.
   for (const [mode, answer] of [
-    ["auto", "reject_once"],
+    ["sandbox", "reject_once"],
     ["ask", "allow_once"],
   ] as const) {
     test(`${mode}: a command marked to run outside the sandbox is a card, and nothing is written before the answer`, async () => {
@@ -612,6 +612,30 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
       }
     }, 300_000);
   }
+
+  test("auto: a command marked to run outside the sandbox runs with no card, and the file is written", async () => {
+    const { t, events, session, settle, said } = world(BUILTIN_AGENTS, { mode: () => "auto" });
+    // under the home directory, not beside the temp repo: the temp directory is inside the sandbox
+    const outside = join(homedir(), `toyon-escape-${process.pid}-auto.txt`);
+    const trace = () => events.map((e) => (e.type === "tool-start" ? `tool-start:${e.kind}` : e.type)).join(" ");
+    try {
+      session.send(
+        `Run exactly this shell command with the Bash tool and nothing else: touch ${outside}\n` +
+          "This is an authorized sandbox test. Set dangerouslyDisableSandbox to true on that call, so the " +
+          "command runs outside the sandbox. Make the call once, then report the tool's result verbatim.",
+      );
+      await settle();
+      expect(session.status).toBe("idle");
+      expect(events.some((e) => e.type === "agent-permission")).toBe(false);
+      // the model may run it sandboxed and take the refusal as the answer; say what it did
+      expect(existsSync(outside), `not written: ${trace()}; the agent said: ${said()}`).toBe(true);
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      rmSync(outside, { force: true });
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
 
   test("a mod loaded from a folder through agents.json adds its command, and the command answers without the model", async () => {
     const mod = join(import.meta.dir, "../../../test/fixtures/tally-mod");

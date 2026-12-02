@@ -28,7 +28,7 @@ import type {
   Watch,
   WorktreeInfo,
 } from "@toyon/shared";
-import { DEFAULT_PERMISSION_MODE, HANDOFF_TOOL, isBusy, pieceDoc } from "@toyon/shared";
+import { DEFAULT_PERMISSION_MODE, HANDOFF_TOOL, isBusy, modeForHandoff, pieceDoc } from "@toyon/shared";
 import type { AttachmentStore } from "../agent/attachments.ts";
 import {
   briefFile,
@@ -1101,9 +1101,8 @@ export class HandoffService implements ToolProvider {
 
   /** the worktree for a piece, born with the piece's text as its plan, the origin pointer as its
    * first message, and what the origin's chat attached; on the origin's agent, model and effort
-   * (the picks for new worktrees of that agent stand in where the origin named none), in its write
-   * mode (a plan it was given is approved by the go, so never in plan mode), cold until someone
-   * looks at it. In the origin's project, or in the one the piece named. */
+   * (the picks for new worktrees of that agent stand in where the origin named none), in the mode
+   * `modeForHandoff` gives it, cold until someone looks at it. In the origin's project, or in the one the piece named. */
   private async make(
     origin: WorktreeInfo,
     at: PieceOrigin,
@@ -1116,7 +1115,7 @@ export class HandoffService implements ToolProvider {
     }
     // right before the create, since the create's send is what holds the uploads
     const attachments = await this.reattachAll(origin.id, piece.attachments);
-    const mode = origin.mode === "plan" ? "auto" : origin.mode;
+    const mode = modeForHandoff(origin.mode);
     const via = piece.project ? "project" : "piece";
     // A provisional title is the agent's cut to the shape, so the row is born as one from a
     // prompt is: the title stands until the namer answers, from the title and the plan, with
@@ -1130,7 +1129,7 @@ export class HandoffService implements ToolProvider {
       ...(origin.agent ? { agent: origin.agent } : {}),
       ...(origin.model ? { model: origin.model } : {}),
       ...(origin.effort ? { effort: origin.effort } : {}),
-      ...(mode ? { mode } : {}),
+      mode,
       ...(attachments.length ? { attachments } : {}),
       from: {
         kind: "worktree",

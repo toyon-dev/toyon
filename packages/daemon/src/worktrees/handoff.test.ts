@@ -462,6 +462,26 @@ describe("fates", () => {
 });
 
 describe("go", () => {
+  test("a worktree made from a chat starts in the chat's mode, not the project's pick; from plan it starts in auto", async () => {
+    const repoId = await registered();
+    // the pick is what a new chat of the person's starts in; a handoff's worktree follows its origin
+    w.state.setRepoPick(repoId, "mode", "ask");
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail", mode: "auto" });
+    await call(a.id, piece({ title: "From auto" }));
+    await w.handoff.answer(a.id, lastProposal(a.id).id, true);
+    expect(madeTitled("From auto")).toMatchObject({ mode: "auto" });
+    const s = await w.worktrees.create(repoId, "task", { title: "Bar", mode: "sandbox" });
+    await call(s.id, piece({ title: "From sandbox" }));
+    await w.handoff.answer(s.id, lastProposal(s.id).id, true);
+    expect(madeTitled("From sandbox")).toMatchObject({ mode: "sandbox" });
+    // in plan mode the list rides the plan card, and the card's yes is its go
+    const b = await w.worktrees.create(repoId, "task", { title: "Composer", mode: "plan" });
+    expect(await call(b.id, piece({ title: "From plan" }))).toEqual({ text: HELD });
+    w.hub.emit("handoffDecided", b.id, lastProposal(b.id).id, true);
+    await until(() => !!madeTitled("From plan"));
+    expect(madeTitled("From plan")).toMatchObject({ mode: "auto" });
+  });
+
   test("here and skip do nothing; worktree makes a sibling seeded with the plan, the note, the origin, its plan and the image", async () => {
     const repoId = await registered();
     const a = await w.worktrees.create(repoId, "task", { title: "Rail", mode: "ask", model: "big", effort: "high" });

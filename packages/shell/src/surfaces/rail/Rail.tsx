@@ -3,6 +3,7 @@ import {
   baseIsRemote,
   baseOf,
   canGraft,
+  DEFAULT_PERMISSION_MODE,
   isLead,
   isOwned,
   type OwnedWorktree,
@@ -627,12 +628,20 @@ export function Rail({ width, placement = "strip" }: { width?: number; placement
             {rowLabel(w, owned ? repoOf(owned) : null)}
           </span>
         )}
-        {owned?.worktree.mode && owned.worktree.mode !== "auto" && (
-          // auto is the default and says nothing; ask and plan change what happens when you look away
-          <span className="rail-badge badge-mode" data-tip={`${owned.worktree.mode} mode: the agent waits for you`}>
-            {owned.worktree.mode}
-          </span>
-        )}
+        {owned?.worktree.mode &&
+          owned.worktree.mode !== DEFAULT_PERMISSION_MODE &&
+          // the default says nothing; the others change what happens when you look away. ask and
+          // plan wait for a person and take the held colour. auto waits for nothing, so it is the
+          // word alone, a tier below the name.
+          (owned.worktree.mode === "auto" ? (
+            <span className="rail-badge row-dim" data-tip="auto mode: commands can leave the sandbox without asking">
+              auto
+            </span>
+          ) : (
+            <span className="rail-badge badge-mode" data-tip={`${owned.worktree.mode} mode: the agent waits for you`}>
+              {owned.worktree.mode}
+            </span>
+          ))}
         {/* another project's name, in the dim tier before the counts: the one place the row says it
             is not this project's. No glyph; the name is the mark. */}
         {otherRepo && <span className="rail-guest row-dim">{otherRepo.name}</span>}

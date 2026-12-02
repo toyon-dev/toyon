@@ -147,7 +147,7 @@ Codex installs on first start and reads its own config file.
 
 - Its sandbox does not accept a list of denied files, so its shell commands can read Toyon's token.
 - Only its instructions stop it from pushing.
-- Codex asks for your approval before it runs a command outside its sandbox, in every mode. `git commit` is one such command.
+- Codex asks for your approval before it runs a command outside its sandbox, in every mode except auto. `git commit` is one such command.
 - Use ask mode for a copy that matters.
 
 ## OpenCode

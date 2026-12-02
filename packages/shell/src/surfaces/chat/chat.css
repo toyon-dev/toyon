@@ -1276,16 +1276,22 @@
     & .composer-plan-path {
       min-width: 0;
     }
-    /* the count of remarks is the press and keeps its words: what follows it on the line is what
-       wraps where the box is narrow */
-    & .composer-plan-count {
-      flex: none;
-    }
-    /* what follows the count is a box of its own on the line, and a box drops the space its
-       words lead with: kept, so the count is set off by a space of the face, and still wrapping */
-    & .composer-plan-rest {
+    /* the remarks line is a sentence, and wraps as one where the box is narrow: the count and
+       what follows it are words in one box, so a second line starts under the count. As a flex
+       child of its own the tail wraps in a column beside the count, and the count ends up
+       centred between its lines. A reviewer's name with no hyphen in it breaks where the line
+       ends. */
+    & .composer-plan-line {
       min-width: 0;
-      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    /* the glyph stays on the sentence's first line: its box is one line tall and stands at the
+       top, so the drawing is centred on that line however many follow */
+    &.composer-plan-remarks {
+      align-items: flex-start;
+      & > .icon-inline {
+        height: 1lh;
+      }
     }
     /* the row it was born from keeps its words whole however short the line: the plan's title is
        what gives, since the mark is the way back and the title is restated in the pane. "from" is

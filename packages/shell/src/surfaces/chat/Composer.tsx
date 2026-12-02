@@ -1546,26 +1546,27 @@ export function Composer({
         </div>
       )}
       {prOpen && remarksLine && active && (
-        <div className="composer-plan">
+        <div className="composer-plan composer-plan-remarks">
           <Icon name="pr" className="icon-inline" />
-          <Button
-            variant="word"
-            tone="strong"
-            className="composer-plan-count"
-            data-tip="Read them beside the chat"
-            onClick={() => openPrComments({ dispatch }, active.worktree.id, prOpen.number)}
-          >
-            {remarksLine.count}
-          </Button>
-          <span className="row-dim composer-plan-rest">
-            {" on PR #"}
-            {prOpen.number}
-            {remarksLine.rest}
-            {prOpen.review === "changes_requested"
-              ? ", changes requested"
-              : prOpen.review === "approved"
-                ? ", approved"
-                : ""}
+          <span className="composer-plan-line">
+            <Button
+              variant="word"
+              tone="strong"
+              data-tip="Read them beside the chat"
+              onClick={() => openPrComments({ dispatch }, active.worktree.id, prOpen.number)}
+            >
+              {remarksLine.count}
+            </Button>
+            <span className="row-dim">
+              {" on PR #"}
+              {prOpen.number}
+              {remarksLine.rest}
+              {prOpen.review === "changes_requested"
+                ? ", changes requested"
+                : prOpen.review === "approved"
+                  ? ", approved"
+                  : ""}
+            </span>
           </span>
         </div>
       )}

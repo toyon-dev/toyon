@@ -69,6 +69,73 @@ describe("rankFiles", () => {
       "packages/shell/src/app.ts",
     ]);
   });
+  test("tree order reads a path in place and agrees with reading it segment by segment", () => {
+    const bySegments = (a: string, b: string): number => {
+      const as = a.split("/"),
+        bs = b.split("/");
+      for (let i = 0; ; i++) {
+        const x = as[i],
+          y = bs[i];
+        if (x === undefined || y === undefined) return as.length - bs.length;
+        const xFile = i === as.length - 1,
+          yFile = i === bs.length - 1;
+        if (xFile !== yFile) return xFile ? -1 : 1;
+        if (x !== y) return x < y ? -1 : 1;
+      }
+    };
+    // names that are prefixes of one another, a file and a folder of one name, and a separator
+    // that sorts between the characters a name may hold
+    const tricky = [
+      "src",
+      "srcs",
+      "src/a.ts",
+      "srcs/a.ts",
+      "src/a",
+      "src/a/b.ts",
+      "src/a.b/c.ts",
+      "src/a-b/c.ts",
+      "src/a/b/c.ts",
+      "src/ab/c.ts",
+      "Src/a.ts",
+      ".src/a.ts",
+      "a",
+      "a/a",
+      "a/a/a",
+      "",
+    ];
+    for (const a of tricky) for (const b of tricky) expect([a, b, treeOrder(a, b)]).toEqual([a, b, bySegments(a, b)]);
+  });
+  test("the cap keeps the rows a whole sort would put first, whatever order the list came in", () => {
+    const sorted = [
+      ".gitignore",
+      "README.md",
+      "package.json",
+      "docs/agents.md",
+      "docs/images/toyon.gif",
+      "packages/bridge/package.json",
+      "packages/shell/package.json",
+      "packages/shell/src/app.ts",
+    ];
+    const shuffled = [5, 2, 7, 0, 4, 1, 6, 3].map((i) => sorted[i]!);
+    for (const list of [sorted, [...sorted].reverse(), shuffled]) {
+      expect(rankFiles(list, [], "", 3).rows.map((r) => r.path)).toEqual(sorted.slice(0, 3));
+      expect(rankFiles(list, [], "", 50).rows.map((r) => r.path)).toEqual(sorted);
+    }
+    // changed files past the cap: the divider sits at the cap and the first by status order stay
+    const many = sorted.map((path) => ({ path, xy: " M" })).reverse();
+    const capped = rankFiles(sorted, many, "", 3);
+    expect(capped.rows.map((r) => r.path)).toEqual(many.slice(0, 3).map((s) => s.path));
+    expect(capped.changed).toBe(3);
+  });
+  test("query: files of one score come in path order, and the cap cuts after ordering", () => {
+    const list = ["c/x.ts", "a/x.ts", "d/x.ts", "b/x.ts"];
+    expect(rankFiles(list, [], "x", 2).rows.map((r) => r.path)).toEqual(["a/x.ts", "b/x.ts"]);
+    expect(rankFiles(list, [{ path: "d/x.ts", xy: " M" }], "x", 2).rows.map((r) => r.path)).toEqual([
+      "d/x.ts",
+      "a/x.ts",
+    ]);
+    expect(rankFiles(list, [], "x", 0).rows).toEqual([]);
+  });
   test("query: no divider, basename hits beat directory hits, changed files nudge ahead on ties", () => {
     const { rows, changed } = rankFiles(paths, status, "app");
     expect(changed).toBe(0);

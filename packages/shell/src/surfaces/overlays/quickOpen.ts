@@ -18,15 +18,55 @@ export interface QuickOpenList {
  * in the list, which is what is on disk, so it comes from the status list alone.
  */
 export function withStatus(paths: string[], status: GitFileStatus[]): QuickOpenRow[] {
+  const rows: QuickOpenRow[] = [];
+  eachRow(paths, status, (path, s) => rows.push(s ? { path, status: s } : { path }));
+  return rows;
+}
+
+/** withStatus's rows handed over one at a time, in its order: a ranking keeps fifty of what can be
+ * a hundred thousand files, and does not hold a row for each. */
+function eachRow(
+  paths: string[],
+  status: GitFileStatus[],
+  visit: (path: string, status: GitFileStatus | undefined) => void,
+): void {
+  if (status.length === 0) {
+    for (const path of paths) visit(path, undefined);
+    return;
+  }
   const exact = new Map(status.map((s) => [s.path, s]));
   const dirs = status.filter((s) => s.xy === "??" && s.path.endsWith("/")).map((s) => s.path);
-  const rows: QuickOpenRow[] = paths.map((path) => {
-    const s = exact.get(path) ?? (dirs.some((d) => path.startsWith(d)) ? { path, xy: "??" } : undefined);
-    return s ? { path, status: s } : { path };
-  });
-  const listed = new Set(paths);
-  for (const s of status) if (!listed.has(s.path) && !s.path.endsWith("/")) rows.push({ path: s.path, status: s });
-  return rows;
+  const listed = new Set<string>();
+  for (const path of paths) {
+    const own = exact.get(path);
+    if (own) listed.add(path);
+    visit(path, own ?? (dirs.some((d) => path.startsWith(d)) ? { path, xy: "??" } : undefined));
+  }
+  for (const s of status) if (!listed.has(s.path) && !s.path.endsWith("/")) visit(s.path, s);
+}
+
+/**
+ * The first `limit` rows of a stable sort by `cmp`, kept in order as rows are offered. The list is
+ * read once, and almost every row loses to the last one kept in a single comparison; sorting a
+ * hundred thousand paths to show fifty of them is several frames on every keystroke.
+ */
+function top<T>(limit: number, cmp: (a: T, b: T) => number): { rows: T[]; add: (row: T) => void } {
+  const rows: T[] = [];
+  const add = (row: T) => {
+    if (limit <= 0) return;
+    // a row equal to the last one kept came after it, and a stable sort would leave it there
+    if (rows.length === limit && cmp(row, rows[limit - 1]!) >= 0) return;
+    let lo = 0,
+      hi = rows.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (cmp(row, rows[mid]!) < 0) hi = mid;
+      else lo = mid + 1;
+    }
+    rows.splice(lo, 0, row);
+    if (rows.length > limit) rows.pop();
+  };
+  return { rows, add };
 }
 
 /**
@@ -38,17 +78,24 @@ export function withStatus(paths: string[], status: GitFileStatus[]): QuickOpenR
  * but every file under it.
  */
 export function treeOrder(a: string, b: string): number {
-  const as = a.split("/"),
-    bs = b.split("/");
-  for (let i = 0; ; i++) {
-    const x = as[i],
-      y = bs[i];
-    if (x === undefined || y === undefined) return as.length - bs.length;
-    const xFile = i === as.length - 1,
-      yFile = i === bs.length - 1;
-    if (xFile !== yFile) return xFile ? -1 : 1;
-    if (x !== y) return x < y ? -1 : 1;
+  // Read in place, with no split: this runs for every path in the worktree each time the list is
+  // ranked. `seg` is where the first segment that differs starts, in both.
+  const n = Math.min(a.length, b.length);
+  let i = 0,
+    seg = 0;
+  for (; i < n; i++) {
+    const c = a.charCodeAt(i);
+    if (c !== b.charCodeAt(i)) break;
+    if (c === 47 /* "/" */) seg = i + 1;
   }
+  if (i === a.length && i === b.length) return 0;
+  const aEnd = a.indexOf("/", seg),
+    bEnd = b.indexOf("/", seg);
+  if ((aEnd === -1) !== (bEnd === -1)) return aEnd === -1 ? -1 : 1;
+  // two files or two folders: the name that ends first is a prefix of the other and sorts first
+  if (i === (aEnd === -1 ? a.length : aEnd)) return -1;
+  if (i === (bEnd === -1 ? b.length : bEnd)) return 1;
+  return a.charCodeAt(i) < b.charCodeAt(i) ? -1 : 1;
 }
 
 /**
@@ -57,19 +104,22 @@ export function treeOrder(a: string, b: string): number {
  * for changed files so ties break toward what the agent just touched.
  */
 export function rankFiles(paths: string[], status: GitFileStatus[], query: string, limit = 50): QuickOpenList {
-  const rows = withStatus(paths, status);
   const needle = query.trim().toLowerCase();
   if (!needle) {
     const order = new Map(status.map((s, i) => [s.path, i]));
     const rank = (r: QuickOpenRow) => order.get(r.status?.path ?? "") ?? order.get(r.path) ?? Number.MAX_SAFE_INTEGER;
-    const changed = rows.filter((r) => r.status).sort((a, b) => rank(a) - rank(b) || treeOrder(a.path, b.path));
-    const rest = rows.filter((r) => !r.status).sort((a, b) => treeOrder(a.path, b.path));
-    return { rows: [...changed, ...rest].slice(0, limit), changed: Math.min(changed.length, limit) };
+    const changed = top<QuickOpenRow>(limit, (a, b) => rank(a) - rank(b) || treeOrder(a.path, b.path));
+    const rest = top<string>(limit, treeOrder);
+    eachRow(paths, status, (path, s) => (s ? changed.add({ path, status: s }) : rest.add(path)));
+    const rows = [...changed.rows, ...rest.rows.map((path) => ({ path }))].slice(0, limit);
+    return { rows, changed: changed.rows.length };
   }
-  const scored = scoreFiles(rows, needle);
-  scored.sort((a, b) => b.score - a.score || a.row.path.localeCompare(b.row.path));
-  return { rows: scored.slice(0, limit).map((x) => x.row), changed: 0 };
+  const best = top<Scored<QuickOpenRow>>(limit, (a, b) => b.score - a.score || a.row.path.localeCompare(b.row.path));
+  scoreFiles(paths, status, needle, (row, score) => best.add({ row, score }));
+  return { rows: best.rows.map((x) => x.row), changed: 0 };
 }
+
+type Scored<R> = { row: R; score: number };
 
 /** fuzzy over the whole path, with a bump when the last segment alone matches; 0 for no match */
 function scorePath(path: string, needle: string): number {
@@ -79,13 +129,17 @@ function scorePath(path: string, needle: string): number {
   return fuzzyScore(lower.slice(lower.lastIndexOf("/") + 1), needle) > 0 ? score + 10 : score;
 }
 
-function scoreFiles(rows: QuickOpenRow[], needle: string): Array<{ row: QuickOpenRow; score: number }> {
-  const scored: Array<{ row: QuickOpenRow; score: number }> = [];
-  for (const row of rows) {
-    const score = scorePath(row.path, needle);
-    if (score > 0) scored.push({ row, score: row.status ? score + 4 : score });
-  }
-  return scored;
+/** every file the needle matches, offered with its score in withStatus's order */
+function scoreFiles(
+  paths: string[],
+  status: GitFileStatus[],
+  needle: string,
+  offer: (row: QuickOpenRow, score: number) => void,
+): void {
+  eachRow(paths, status, (path, s) => {
+    const score = scorePath(path, needle);
+    if (score > 0) offer(s ? { path, status: s } : { path }, s ? score + 4 : score);
+  });
 }
 
 /** one row of the composer's @ menu: a file, or a folder the files imply */
@@ -106,18 +160,19 @@ export function rankMentions(
   const needle = query.trim().toLowerCase();
   if (!needle)
     return rankFiles(paths, status, query, limit).rows.map((r) => ({ kind: "file", path: r.path, status: r.status }));
-  const scored: Array<{ row: MentionRow; score: number }> = scoreFiles(withStatus(paths, status), needle).map(
-    ({ row, score }) => ({ row: { kind: "file", path: row.path, status: row.status }, score }),
+  const folderLast = (r: MentionRow) => (r.kind === "folder" ? 1 : 0);
+  const best = top<Scored<MentionRow>>(
+    limit,
+    (a, b) => b.score - a.score || folderLast(a.row) - folderLast(b.row) || a.row.path.localeCompare(b.row.path),
+  );
+  scoreFiles(paths, status, needle, (row, score) =>
+    best.add({ row: { kind: "file", path: row.path, status: row.status }, score }),
   );
   for (const path of folders) {
     const score = scorePath(path, needle);
-    if (score > 0) scored.push({ row: { kind: "folder", path }, score });
+    if (score > 0) best.add({ row: { kind: "folder", path }, score });
   }
-  const folderLast = (r: MentionRow) => (r.kind === "folder" ? 1 : 0);
-  scored.sort(
-    (a, b) => b.score - a.score || folderLast(a.row) - folderLast(b.row) || a.row.path.localeCompare(b.row.path),
-  );
-  return scored.slice(0, limit).map((x) => x.row);
+  return best.rows.map((x) => x.row);
 }
 
 /** positions the greedy subsequence walk in fuzzyScore lands on, for highlighting; null when no match */

@@ -2334,13 +2334,19 @@ export function permissionParts(params: acp.RequestPermissionRequest, escapes = 
   // never the command itself, and never the tool's bare name, which an adapter sends as the title
   // when the agent wrote no sentence
   const prose = (s: string | undefined) => (s && !same(s, command) && s !== toolCall.name ? s : undefined);
+  const sentence = stringField(raw, "description");
   // a command that would leave the agent's sandbox is asked about in Toyon's words: the agent's
-  // own title for it ("Run command", "List files") does not say why a card is up in `auto`
-  const title =
-    stringField(raw, "description") ??
-    (escapes
-      ? "run this command outside the sandbox?"
-      : (parts.find((p) => p.text && prose(p.md))?.md ?? prose(toolCall.title ?? undefined) ?? "run this command?"));
+  // own sentence for it ("Run command", "Create a test file") does not say why a card is up in
+  // `auto`, and stays on the card under the question
+  const title = escapes
+    ? "run this command outside the sandbox?"
+    : (sentence ??
+      parts.find((p) => p.text && prose(p.md))?.md ??
+      prose(toolCall.title ?? undefined) ??
+      "run this command?");
+  if (escapes && sentence && !parts.some((p) => p.text && same(p.md, sentence))) {
+    parts.unshift({ text: true, md: sentence });
+  }
   // the sentence and the command have their own places on the card; a text that repeats either
   // is not detail
   const detail = parts

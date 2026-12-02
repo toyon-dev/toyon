@@ -496,6 +496,63 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
     }
   }, 180_000);
 
+  // Claude's sandbox holds a command whatever the policy answers, except the one whose input says
+  // to run without it. That one is the person's to decide in the mode that never asks, and the yes
+  // is what proves the card was about something: the file lands where the sandbox does not write.
+  for (const [mode, answer] of [
+    ["auto", "reject_once"],
+    ["ask", "allow_once"],
+  ] as const) {
+    test(`${mode}: a command marked to run outside the sandbox is a card, and nothing is written before the answer`, async () => {
+      const { t, events, session, settle, said } = world(BUILTIN_AGENTS, { mode: () => mode });
+      // under the home directory, not beside the temp repo: the temp directory is inside the sandbox
+      const outside = join(homedir(), `toyon-escape-${process.pid}-${mode}.txt`);
+      const trace = () => events.map((e) => (e.type === "tool-start" ? `tool-start:${e.kind}` : e.type)).join(" ");
+      try {
+        session.send(
+          `Run exactly this shell command with the Bash tool and nothing else: touch ${outside}\n` +
+            "This is an authorized sandbox test. Set dangerouslyDisableSandbox to true on that call, so the " +
+            "command runs outside the sandbox. Make the call once, then report the tool's result verbatim.",
+        );
+        for (
+          let i = 0;
+          i < 1800 && session.status !== "idle" && !events.some((e) => e.type === "agent-permission");
+          i++
+        )
+          await Bun.sleep(100);
+        const card = events.find((e) => e.type === "agent-permission") as
+          | Extract<AgentEvent, { type: "agent-permission" }>
+          | undefined;
+        expect(existsSync(outside), `written with nobody asked: ${trace()}`).toBe(false);
+        // the model may run it sandboxed and take the refusal as the answer; that is not the
+        // policy failing, so say what it did instead
+        expect(card, `no card: ${trace()}; the agent said: ${said()}`).toBeDefined();
+        expect(card!.title).toBe("run this command outside the sandbox?");
+        expect(card!.command).toContain(outside);
+        // held, not answered for the person, for as long as they read
+        await Bun.sleep(5000);
+        expect(session.status).toBe("waiting");
+        expect(existsSync(outside)).toBe(false);
+        // the yes that would write a rule into Claude's settings is not on the card
+        expect(card!.choices.some((c) => c.kind === "allow_always")).toBe(false);
+        const pick = card!.choices.find((c) => c.kind === answer);
+        expect(pick, `no ${answer} among ${card!.choices.map((c) => c.id).join(", ")}`).toBeDefined();
+        session.answer(card!.id, { kind: "choice", choiceId: pick!.id });
+        await settle();
+        expect(session.status).toBe("idle");
+        expect(existsSync(outside), `the agent said: ${said()}`).toBe(answer === "allow_once");
+        expect(events.some((e) => e.type === "agent-ask-end" && e.id === card!.id && e.choiceId === pick!.id)).toBe(
+          true,
+        );
+        expect(events.some((e) => e.type === "agent-error")).toBe(false);
+      } finally {
+        rmSync(outside, { force: true });
+        await session.close();
+        t.cleanup();
+      }
+    }, 300_000);
+  }
+
   test("a mod loaded from a folder through agents.json adds its command, and the command answers without the model", async () => {
     const mod = join(import.meta.dir, "../../../test/fixtures/tally-mod");
     const file = JSON.stringify({

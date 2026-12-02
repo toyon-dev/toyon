@@ -129,6 +129,9 @@ export function claudeLocalSettings(b: Bounds): {
       // allows it at once, in `ask` it is a card. On, Claude would run it without telling anyone,
       // and the worktree's mode would mean nothing for commands.
       autoAllowBashIfSandboxed: false,
+      // `allowUnsandboxedCommands` stays on, its default: a command the sandbox cannot run at all
+      // (a pty, a file watcher) can be marked to run without it. The mark arrives on the ask, and
+      // the policy makes that ask a card in every mode.
       filesystem: { allowWrite: b.allowWrite, denyWrite: b.denyWrite, denyRead: b.denyRead },
       network: { allowLocalBinding: true },
     },

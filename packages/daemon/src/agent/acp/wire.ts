@@ -306,6 +306,24 @@ const CLAUDE: AdapterWire = {
         "0.114.0 `_session/read` (advertised as `_meta.sessionRead`) reads a stored session without resuming it.",
       open: true,
     },
+    unsandboxedCommand: {
+      gap:
+        "A Bash call whose input sets `dangerouslyDisableSandbox: true` runs with no sandbox once allowed, " +
+        "and its permission request is an ordinary command's: kind `execute`, the command as the title, " +
+        "the model's sentence as content, no path, and the options `allow-once` and `reject` with no " +
+        "always-allow. The flag in `rawInput` is the only thing that tells it from a command the sandbox " +
+        "holds. Seen writing a file under the home directory in toyon's `auto` with nobody asked. The " +
+        "result's `_meta.claudeCode.toolResponse` repeats the flag after the run. With an allow rule " +
+        "for the command in the project's `.claude/settings.json` the request still came.",
+      here:
+        "sandbox.ts leaves `allowUnsandboxedCommands` on, since a test run that needs a pty has no other " +
+        "way out. policy.ts reads the flag off the request and makes it a card in every mode, and " +
+        "session.ts permissionParts asks it as a command outside the sandbox. No flag.",
+      upstream:
+        "Not asked. A mark on the request itself, apart from the tool's input, would keep the policy from " +
+        "reading a private field of one tool.",
+      open: true,
+    },
     airFence: {
       gap:
         "Served only to a client that declares `_meta.jetbrains.air` at initialize, never to any other: " +

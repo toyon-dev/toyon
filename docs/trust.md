@@ -25,7 +25,7 @@ Every process a shell command starts runs in an OS sandbox: Seatbelt on macOS, b
 
 | Agent | Sandbox |
 |---|---|
-| Claude Code | Claude Code's, built from settings Toyon writes. |
+| Claude Code | Claude Code's, built from settings Toyon writes. A command that Claude Code marks to run outside it asks for your approval first, in every mode. |
 | Codex | Codex's. A command that needs to run outside it asks for your approval first, in every mode. |
 | OpenCode | Toyon's. OpenCode has no sandbox, so Toyon runs all of OpenCode inside one. |
 

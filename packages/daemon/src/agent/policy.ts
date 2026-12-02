@@ -8,8 +8,9 @@
 // so each one is a card even in `auto`; and toyon's own secrets are refused to every tool, reads
 // included. An agent that sandboxes its own commands runs them without asking, so the command it
 // does ask about is one its sandbox would not take, and a yes runs it with nothing under it: a
-// card in every mode as well. Toyon's own MCP tools pass in every mode: their arguments are
-// routes and project names, not files, and the daemon checks them when the call lands.
+// card in every mode as well. So is the command Claude Code marks to run without its sandbox.
+// Toyon's own MCP tools pass in every mode: their arguments are routes and project names, not
+// files, and the daemon checks them when the call lands.
 
 import { isAbsolute, resolve } from "node:path";
 import type {
@@ -58,6 +59,16 @@ function widensSandbox(req: RequestPermissionRequest): boolean {
   return [rec.permissions, rec.additionalPermissions].some((p) => !!p && typeof p === "object");
 }
 
+/** Claude Code's Bash input can say to run the command with no sandbox, and Claude Code does so on
+ * a yes unless its settings forbid the flag. Read loosely: a string may be taken for the boolean,
+ * and a card too many costs one press. */
+function leavesSandbox(req: RequestPermissionRequest): boolean {
+  const input = req.toolCall.rawInput;
+  if (!input || typeof input !== "object") return false;
+  const flag = (input as Record<string, unknown>).dangerouslyDisableSandbox;
+  return flag !== undefined && flag !== null && flag !== false && flag !== "false";
+}
+
 export function decide(
   req: RequestPermissionRequest,
   bounds: Bounds,
@@ -72,8 +83,11 @@ export function decide(
   // Claude's sandbox and Toyon's hold a command whatever the answer, so `auto` can say yes. An
   // agent that sandboxes its own commands asks only for what that sandbox would not take (Codex:
   // a write outside the workspace, the network, its own git metadata), and the yes runs it
-  // unconfined; Toyon cannot tell from the command what it touches, so a person reads it.
-  const escapes = confinement === "adapter-sandbox" && (kind === "execute" || widensSandbox(req));
+  // unconfined; Toyon cannot tell from the command what it touches, so a person reads it. The
+  // same holds for the one command Claude's sandbox does not hold: the one marked to run without it.
+  const escapes =
+    (confinement === "adapter-sandbox" && (kind === "execute" || widensSandbox(req))) ||
+    (confinement === "claude-settings" && leavesSandbox(req));
   const commandAsks = escapes || (kind === "execute" && confinement === "none");
   const card: Verdict = escapes ? { kind: "prompt", escapes: true } : { kind: "prompt" };
   // Claude's ExitPlanMode arrives here: a plan to read and a set of "yes, and…" options. Allowing

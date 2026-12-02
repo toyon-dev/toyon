@@ -3533,6 +3533,56 @@ describe("AcpSession ask cards", () => {
     await w.session.close();
   });
 
+  test("a command Claude marks to run outside its sandbox is a card in auto; the same command unmarked runs", async () => {
+    // the two requests as claude-agent-acp sends them: the command as the title, the sentence as
+    // content and in the input, and the flag in the input alone
+    const command = "touch ~/outside.txt";
+    const ask = (id: string, flag?: true) => ({
+      toolCall: {
+        toolCallId: id,
+        name: "Bash",
+        title: command,
+        kind: "execute" as const,
+        status: "pending" as const,
+        rawInput: { command, description: "Create a file", ...(flag ? { dangerouslyDisableSandbox: flag } : {}) },
+        content: [{ type: "content" as const, content: { type: "text" as const, text: "Create a file" } }],
+      },
+      options: [
+        { optionId: "allow-once", name: "Yes", kind: "allow_once" as const },
+        { optionId: "reject", name: "No", kind: "reject_once" as const },
+      ],
+    });
+    const fake = fakeAgent(async (p, client) => {
+      const request = (id: string, flag?: true) =>
+        client.request(acp.methods.client.session.requestPermission, { sessionId: p.sessionId, ...ask(id, flag) });
+      const outcomes = [await request("bash-1"), await request("bash-2", true)];
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: p.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(outcomes) } },
+      });
+      return { stopReason: "end_turn" };
+    });
+    const w = world(fake, claudeSpec, 60_000, undefined, { mode: () => "auto" });
+    w.session.send("touch it");
+    await waitFor(() => !!openAsk(w.events));
+    // the sandboxed one was answered without a card: the only card is the marked one's
+    expect(w.events.filter((e) => e.type === "agent-permission")).toHaveLength(1);
+    const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+    expect(card).toMatchObject({
+      title: "run this command outside the sandbox?",
+      command,
+      detail: "Create a file",
+      toolId: "bash-2",
+    });
+    w.session.answer(card.id, { kind: "choice", choiceId: "reject" });
+    await w.idle();
+    expect(saidBack(w.events)).toEqual([
+      { outcome: { outcome: "selected", optionId: "allow-once" } },
+      { outcome: { outcome: "selected", optionId: "reject" } },
+    ]);
+    await w.session.close();
+  });
+
   test("a card the daemon died under is closed when the transcript is read back", async () => {
     const fake = fakeAgent(asks());
     const w = world(fake);
@@ -4342,6 +4392,19 @@ describe("permissionParts", () => {
     const escalation = request({ toolCallId: "t1", title: "Run command", kind: "execute", rawInput: { command } });
     expect(permissionParts(escalation, true)).toEqual({ title: "run this command outside the sandbox?", command });
     expect(permissionParts(escalation)).toEqual({ title: "Run command", command });
+    // and over the agent's sentence for the command, which Claude sends with the flag
+    const marked = { command, description: "List the package", dangerouslyDisableSandbox: true };
+    const said = request({
+      toolCallId: "t1",
+      name: "Bash",
+      title: command,
+      kind: "execute",
+      rawInput: marked,
+      content: [{ type: "content", content: { type: "text", text: "List the package" } }],
+    });
+    const asked = { title: "run this command outside the sandbox?", command, detail: "List the package" };
+    expect(permissionParts(said, true)).toEqual(asked);
+    expect(permissionParts(request({ toolCallId: "t1", kind: "execute", rawInput: marked }), true)).toEqual(asked);
     // what the agent says it is for stays on the card, under the question
     const network = request({
       toolCallId: "t1",

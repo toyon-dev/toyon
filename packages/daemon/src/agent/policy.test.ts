@@ -216,6 +216,43 @@ describe("policy.decide", () => {
     expect(decide(network, bounds, wt, "auto", "claude-settings").kind).toBe("allow");
   });
 
+  test("a command Claude marks to run without its sandbox is a card in every mode", () => {
+    // the request as claude-agent-acp sends it: the command as the title, the flag in the input
+    const marked = (flag: unknown, command = "touch ~/x.txt") =>
+      req({
+        kind: "execute",
+        name: "Bash",
+        title: command,
+        rawInput: { command, description: "Create a file", dangerouslyDisableSandbox: flag },
+      });
+    const run = marked(true);
+    for (const mode of ["auto", "ask", "plan"] as const) {
+      expect(decide(run, bounds, wt, mode)).toEqual({ kind: "prompt", escapes: true });
+    }
+    // nobody reads a side session's card, so there the answer is no
+    expect(decideUnattended({ ...run, options: claudeOptions }, bounds, wt)).toEqual({
+      outcome: { outcome: "selected", optionId: "reject" },
+    });
+    // a string the tool may take for the boolean is read as the flag
+    expect(decide(marked("true"), bounds, wt, "auto")).toEqual({ kind: "prompt", escapes: true });
+    // the flag off is a command the sandbox holds: the mode's to answer, and its card says nothing of the sandbox
+    for (const off of [false, undefined, null, "false"]) {
+      expect(decide(marked(off), bounds, wt, "auto")).toEqual({ kind: "allow" });
+      expect(decide(marked(off), bounds, wt, "ask")).toEqual({ kind: "prompt" });
+    }
+    // the secrets are refused before any card offers them
+    const reads = req({
+      kind: "execute",
+      name: "Bash",
+      locations: [{ path: secret }],
+      rawInput: { command: "cat token", dangerouslyDisableSandbox: true },
+    });
+    expect(decide(reads, bounds, wt, "auto").kind).toBe("reject");
+    // the flag is Claude Code's: an agent inside Toyon's sandbox cannot leave it by saying so
+    expect(decide(run, bounds, wt, "auto", "toyon-sandbox")).toEqual({ kind: "allow" });
+    expect(decide(run, bounds, wt, "auto", "none")).toEqual({ kind: "prompt" });
+  });
+
   test("requestedPaths merges locations and raw input keys without duplicates", () => {
     const r = req({ locations: [{ path: "/a" }], rawInput: { file_path: "/a", path: "/b", paths: ["/c", 1] } });
     expect(requestedPaths(r)).toEqual(["/a", "/b", "/c"]);

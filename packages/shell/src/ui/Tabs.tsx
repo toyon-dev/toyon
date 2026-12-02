@@ -19,8 +19,8 @@ export type TabItem<Id extends string> = {
    * cannot hold one, and the tab's button stays the whole tab. */
   trail?: ReactNode;
   /** the key that opens this tab, after its label in the quiet tier while the tab is hovered. It
-   * hangs off the label's end and takes no room, so the label stands where it would without one
-   * and nothing moves when the key shows. */
+   * hangs off the label's end on the label's baseline and takes no room, so the label stands
+   * where it would without one and nothing moves when the key shows. */
   chord?: string;
   tip?: ReturnType<typeof tip>;
   /** what a right-click on the tab offers */
@@ -150,7 +150,9 @@ export function Tabs<Id extends string>({
               >
                 {it.lead}
                 {it.chord ? (
-                  <span className="tab-keyed">
+                  // one box for the pair, so the key sits in the label's line and not beside it as
+                  // an item of the button's own
+                  <span>
                     {it.label}
                     <Kbd k={it.chord} className="tab-key" />
                   </span>

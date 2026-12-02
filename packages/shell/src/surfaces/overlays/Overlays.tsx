@@ -8,7 +8,6 @@ import { CommandPalette } from "./CommandPalette.tsx";
 import { DevicesCard } from "./DevicesCard.tsx";
 import { ElementSources } from "./ElementSources.tsx";
 import { FolderPicker } from "./FolderPicker.tsx";
-import { FontPicker } from "./FontPicker.tsx";
 import { HandoffPicker } from "./HandoffPicker.tsx";
 import { KeepAwakePicker } from "./KeepAwakePicker.tsx";
 import { KeysHelp } from "./KeysHelp.tsx";
@@ -42,7 +41,6 @@ export function Overlays() {
       {overlay?.kind === "theme" && <ThemePicker slot={overlay.slot} />}
       {overlay?.kind === "appearance" && <AppearancePicker />}
       {overlay?.kind === "keep-awake" && <KeepAwakePicker />}
-      {overlay?.kind === "font" && <FontPicker />}
       {overlay?.kind === "agent" && <AgentPicker />}
       {overlay?.kind === "agent-page" && <AgentPage agentId={overlay.agent} />}
       {overlay?.kind === "handoff" && <HandoffPicker worktreeId={overlay.worktreeId} />}

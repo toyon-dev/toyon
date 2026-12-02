@@ -7,7 +7,6 @@ import { LetMeIn } from "./app/LetMeIn.tsx";
 import { framedNow, frameNow, installFrame, touchNow } from "./app/phone.ts";
 import { installPhoneHistory } from "./app/phoneHistory.ts";
 import { takeShared } from "./app/share.ts";
-import { restoreUiFace } from "./app/uiFace.ts";
 import { MachinesProvider } from "./state/context.tsx";
 import { migrateStorage, STORAGE } from "./state/keys.ts";
 import { createMachine } from "./state/machine.ts";
@@ -31,8 +30,6 @@ migrateStorage(location.origin);
 // paint the last-used theme before React mounts: the daemon's hello replaces it moments later
 const cached = cachedTheme();
 applyTheme(cached);
-// and the prose face this browser picked, if it is not the default
-restoreUiFace();
 
 function read(storage: Storage, key: string): string | null {
   try {

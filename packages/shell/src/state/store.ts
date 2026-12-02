@@ -524,8 +524,6 @@ export type Overlay =
   | { kind: "theme"; slot: "theme" | "light" | "dark" }
   | { kind: "appearance" }
   | { kind: "keep-awake" }
-  /** the prose face picker (app/uiFace.ts) */
-  | { kind: "font" }
   /** default-agent picker */
   | { kind: "agent" }
   /** one agent's page in settings: who it is, the files it reads, the MCP servers it loads */
@@ -1794,7 +1792,6 @@ export const isSubPicker = (o: Overlay) =>
   o.kind === "theme" ||
   o.kind === "appearance" ||
   o.kind === "keep-awake" ||
-  o.kind === "font" ||
   o.kind === "agent" ||
   o.kind === "agent-page" ||
   o.kind === "choose-folder" ||

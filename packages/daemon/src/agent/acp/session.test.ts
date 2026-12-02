@@ -137,6 +137,9 @@ function fakeAgent(
     models?: Array<{ value: string; name: string; description?: string }>;
     /** refuse a switch to this model, as a provider does for one the account may not call */
     refuse?: string;
+    /** push the new list as a `config_option_update` ahead of the reply to set_config_option, as
+     * codex-acp and OpenCode do */
+    pushesOnSet?: boolean;
   } = {},
 ): FakeAgent {
   const f: FakeAgent = {
@@ -298,7 +301,7 @@ function fakeAgent(
       f.calls.push(`mode ${c.params.modeId}`);
       return {};
     })
-    .onRequest(acp.methods.agent.session.setConfigOption, (c) => {
+    .onRequest(acp.methods.agent.session.setConfigOption, async (c) => {
       f.configs.push(`${c.params.configId}=${String(c.params.value)}`);
       f.calls.push(`config ${c.params.configId}=${String(c.params.value)}`);
       // a plain throw, as the adapter's own handler fails: the words reach the client as details
@@ -306,6 +309,12 @@ function fakeAgent(
       if (c.params.configId === "model") f.model = String(c.params.value);
       else if (c.params.configId === "mode") agentMode = String(c.params.value);
       else f.effort = String(c.params.value);
+      if (opts.pushesOnSet) {
+        await c.client.notify(acp.methods.client.session.update, {
+          sessionId: c.params.sessionId,
+          update: { sessionUpdate: "config_option_update", configOptions: configOptions() },
+        });
+      }
       // the reply is the whole list, rebuilt: a model without effort takes that option away
       return { configOptions: configOptions() };
     })
@@ -3805,6 +3814,24 @@ describe("AcpSession options", () => {
       { type: "model-switched", name: "Big Model", asked: "nope", ts: expect.any(Number) },
     ]);
     expect(changed).toEqual(["model="]);
+    await w.session.close();
+  });
+
+  test("the list an agent pushes ahead of its reply to our own switch is not the agent switching", async () => {
+    const changed: string[] = [];
+    const fake = fakeAgent(say("ok"), { pushesOnSet: true });
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      option: (c) => (c === "model" ? "big-model" : undefined),
+      onOptionChanged: (c, v) => changed.push(`${c}=${v}`),
+    });
+    w.session.send("one");
+    await w.idle();
+    expect(fake.configs).toEqual(["model=big-model"]);
+    // the push names the model the person picked: no row says the model moved, and the record,
+    // which already holds it, is told nothing
+    expect(w.types()).not.toContain("model-switched");
+    expect(changed).toEqual([]);
+    expect(infos(w.events).at(-1)).toEqual({ model: "big-model" });
     await w.session.close();
   });
 

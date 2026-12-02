@@ -61,6 +61,15 @@ export function mcpTool(name: string): { server: string; tool: string } | null {
   return { server, tool: tool.replace(/[_-]+/g, " ").trim() };
 }
 
+/** An MCP tool's wire name as claude-agent-acp titles the call, `<server>: <tool>`, split where
+ * `mcpTool` splits and the tool left as spelled. It is the name again and not a sentence about the
+ * call, so a title equal to it says nothing the name does not. Null for a name that is not an MCP
+ * tool's. */
+export function mcpNameTitle(name: string): string | null {
+  const m = MCP_NAME.exec(name);
+  return m ? `${m[1] ?? m[3]}: ${m[2] ?? m[4]}` : null;
+}
+
 /** no input yet: nothing, or the empty list of locations a call with no raw input starts as */
 export function emptyInput(input: unknown): boolean {
   if (!input || typeof input !== "object") return true;

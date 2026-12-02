@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as acp from "@agentclientprotocol/sdk/unstable";
-import type { AgentEvent } from "@toyon/shared";
+import type { AgentEvent, PermissionMode } from "@toyon/shared";
+import { TEST_AGENTS_DIR } from "../../../test/helpers/agents-dir.ts";
 import { sh, tmpRepo } from "../../../test/helpers/tmp-repo.ts";
-import { makePaths } from "../../core/paths.ts";
 import { GIT } from "../../git/exec.ts";
 import { AttachmentStore } from "../attachments.ts";
 import { AgentRegistry, BUILTIN_AGENTS } from "../registry.ts";
@@ -14,8 +14,9 @@ import { AcpSession } from "./session.ts";
 import { supportsSteering } from "./steering.ts";
 import { spawnAcp } from "./transport.ts";
 
-// The real codex-acp, for the one thing the Claude integration cannot tell us: that steering is an
-// extension both builtins speak, not a Claude arrangement. Opt-in, it spawns the machine's adapter:
+// The real codex-acp under the real runtime, in a real linked worktree: that steering is an
+// extension both builtins speak, and the chat a pin bump has to prove, which is a stop, a question
+// card and a plan handed to the build mode. Opt-in, it spends tokens:
 // TOYON_TEST_CODEX=1 bun test codex.integration
 //
 // The handshake test needs no credentials. The turn below does: a Codex login, not just the file at
@@ -26,11 +27,14 @@ import { spawnAcp } from "./transport.ts";
 const enabled = process.env.TOYON_TEST_CODEX === "1";
 const model = process.env.TOYON_TEST_CODEX_MODEL;
 
+type Deps = ConstructorParameters<typeof AcpSession>[0];
+
 function registry() {
-  return new AgentRegistry(BUILTIN_AGENTS, makePaths().agentsDir);
+  return new AgentRegistry(BUILTIN_AGENTS, TEST_AGENTS_DIR);
 }
 
-function world() {
+/** `extra` goes over the session's dependencies: a mode, a process hook */
+function world(extra: Partial<Deps> = {}) {
   const t = tmpRepo();
   const wt = join(t.repo, "..", "wt");
   sh(t.repo, GIT, "worktree", "add", "-q", "-b", "feat", wt, "main");
@@ -53,11 +57,19 @@ function world() {
     onStatus: () => {},
     idleMs: 60_000,
     ...(model ? { option: (c: string) => (c === "model" ? model : undefined) } : {}),
+    ...extra,
   });
   const settle = async () => {
     for (let i = 0; i < 1200 && (session.status === "working" || session.queueLength > 0); i++) await Bun.sleep(100);
   };
-  return { t, wt, events, session, settle };
+  const said = () =>
+    events
+      .filter((e) => e.type === "text-delta")
+      .map((e) => (e as { text: string }).text)
+      .join("");
+  /** what happened, one word per event, for a failure that has to say where the chat went */
+  const trace = () => events.map((e) => (e.type === "tool-start" ? `tool-start:${e.kind}` : e.type)).join(" ");
+  return { t, wt, events, session, settle, said, trace };
 }
 
 describe.skipIf(!enabled)("codex via ACP (integration)", () => {
@@ -111,4 +123,108 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
       t.cleanup();
     }
   }, 300_000);
+
+  test("a stop mid-command ends the turn at the press, and the next message is answered", async () => {
+    const { t, events, session, settle, trace } = world({ mode: () => "auto" });
+    try {
+      session.send(
+        `Run exactly this shell command and nothing else, then report its output: python3 -c 'import time; time.sleep(60); print("done")'`,
+      );
+      for (let i = 0; i < 900 && !events.some((e) => e.type === "tool-start" && e.kind === "execute"); i++)
+        await Bun.sleep(100);
+      expect(
+        events.some((e) => e.type === "tool-start" && e.kind === "execute"),
+        `no command started: ${trace()}`,
+      ).toBe(true);
+      // the stop lands on a command in flight, not on one still being written
+      await Bun.sleep(3000);
+      expect(session.status).toBe("working");
+      session.stop();
+      // over at the press, on the stop's own reason, whatever the agent takes to let go
+      expect(session.status).toBe("idle");
+      expect(events.at(-1)).toMatchObject({ type: "turn-end", stopReason: "interrupted" });
+      session.send("Reply with the single word: ok");
+      await settle();
+      expect(session.status).toBe("idle");
+      expect(events.filter((e) => e.type === "turn-start")).toHaveLength(2);
+      expect(events.filter((e) => e.type === "turn-end")).toEqual([
+        expect.objectContaining({ type: "turn-end", stopReason: "interrupted" }),
+        expect.objectContaining({ type: "turn-end", stopReason: "end_turn" }),
+      ]);
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
+  test("a question comes as a card that holds the turn until it is answered", async () => {
+    const { t, events, session, settle, said, trace } = world({ mode: () => "auto" });
+    try {
+      session.send(
+        "Use your request_user_input tool to ask me one question: which colour I prefer, with exactly two " +
+          "options, Red and Blue. After I answer, reply with only the colour I picked, in lowercase. Do nothing else.",
+      );
+      for (let i = 0; i < 1200 && !events.some((e) => e.type === "agent-question"); i++) await Bun.sleep(100);
+      const card = events.find((e) => e.type === "agent-question") as Extract<AgentEvent, { type: "agent-question" }>;
+      // without the feature the builtin's CODEX_CONFIG turns on, Codex has no such tool outside its
+      // plan mode and asks in prose
+      expect(card, `no question card: ${trace()}; the agent said: ${said()}`).toBeDefined();
+      const blue = card.questions[0]?.options.find((o) => /blue/i.test(o.label));
+      expect(blue, `no Blue among ${card.questions[0]?.options.map((o) => o.label).join(", ")}`).toBeDefined();
+      // the card blocks: nothing answers it for the person while they read
+      await Bun.sleep(8000);
+      expect(events.some((e) => e.type === "agent-ask-end")).toBe(false);
+      expect(session.status).toBe("waiting");
+      session.answer(card.id, { kind: "answers", answers: [{ selected: [blue!.value] }] });
+      await settle();
+      expect(session.status).toBe("idle");
+      expect(events.some((e) => e.type === "agent-ask-end" && e.id === card.id && e.outcome === "answered")).toBe(true);
+      expect(said().toLowerCase(), `the agent said: ${said()}`).toContain("blue");
+      expect(events.filter((e) => e.type === "turn-end")).toHaveLength(1);
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
+  test("a plan written in the read-only mode is built once the worktree is in the build mode", async () => {
+    const record: { mode: PermissionMode } = { mode: "plan" };
+    const { t, wt, events, session, settle, said, trace } = world({
+      mode: () => record.mode,
+      setMode: (m) => {
+        record.mode = m;
+      },
+    });
+    try {
+      session.send(
+        "Plan how to add a file named hello.txt containing the single word hello. Keep the plan to two short lines. Do not write anything yet.",
+      );
+      // a plan Codex puts up for review is a card; one it only writes out ends the turn
+      for (let i = 0; i < 1800 && session.status !== "idle" && !events.some((e) => e.type === "agent-permission"); i++)
+        await Bun.sleep(100);
+      const card = events.find((e) => e.type === "agent-permission") as
+        | Extract<AgentEvent, { type: "agent-permission" }>
+        | undefined;
+      expect(existsSync(join(wt, "hello.txt")), `the read-only mode wrote the file: ${trace()}`).toBe(false);
+      if (card) {
+        // the review's yes is the handoff: the mode follows it and the work runs in the same turn
+        session.answer(card.id, { kind: "choice", choiceId: card.choices[0]!.id });
+      } else {
+        // no review: the person moves the worktree to the build mode and says go
+        expect(said().trim().length, `no plan was written: ${trace()}`).toBeGreaterThan(0);
+        record.mode = "auto";
+        session.send("Build that plan now.");
+      }
+      await settle();
+      expect(session.status).toBe("idle");
+      expect(record.mode).toBe("auto");
+      expect(readFileSync(join(wt, "hello.txt"), "utf8").trim(), `the agent said: ${said()}`).toBe("hello");
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 600_000);
 });

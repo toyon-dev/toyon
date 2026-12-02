@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { type AgentCommand, type AgentEvent, type PermissionMode, TOYON_MCP_SERVER } from "@toyon/shared";
+import { TEST_AGENTS_DIR } from "../../../test/helpers/agents-dir.ts";
 import { sh, tmpRepo } from "../../../test/helpers/tmp-repo.ts";
-import { makePaths } from "../../core/paths.ts";
 import { GIT } from "../../git/exec.ts";
 import { AttachmentStore } from "../attachments.ts";
 import { ToolSet, ToyonMcp } from "../mcp.ts";
@@ -30,10 +30,7 @@ const creds =
   keychain();
 const enabled = process.env.TOYON_TEST_CLAUDE === "1" && creds;
 
-// The adapter's own install beside the machine's, kept across runs. Not the daemon's directory: the
-// daemon running on this machine may pin another version, and two pins sharing one directory each
-// read the other's install as missing and reinstall over it, every minute, for as long as this runs.
-const agentsDir = join(makePaths().agentsDir, "..", "agents-test");
+const agentsDir = TEST_AGENTS_DIR;
 
 type Deps = ConstructorParameters<typeof AcpSession>[0];
 
@@ -240,6 +237,35 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
     }
   }, 300_000);
 
+  test("a question comes as a card that holds the turn until it is answered", async () => {
+    const { t, events, session, settle, said } = world();
+    try {
+      session.send(
+        "Use the AskUserQuestion tool to ask me one question: which colour I prefer, with exactly two " +
+          "options, Red and Blue. After I answer, reply with only the colour I picked, in lowercase. Do nothing else.",
+      );
+      for (let i = 0; i < 1200 && !events.some((e) => e.type === "agent-question"); i++) await Bun.sleep(100);
+      const card = events.find((e) => e.type === "agent-question") as Extract<AgentEvent, { type: "agent-question" }>;
+      expect(card, `no question card; the agent said: ${said()}`).toBeDefined();
+      const blue = card.questions[0]?.options.find((o) => /blue/i.test(o.label));
+      expect(blue, `no Blue among ${card.questions[0]?.options.map((o) => o.label).join(", ")}`).toBeDefined();
+      // the card blocks: nothing answers it for the person while they read
+      await Bun.sleep(8000);
+      expect(events.some((e) => e.type === "agent-ask-end")).toBe(false);
+      expect(session.status).toBe("waiting");
+      session.answer(card.id, { kind: "answers", answers: [{ selected: [blue!.value] }] });
+      await settle();
+      expect(session.status).toBe("idle");
+      expect(events.some((e) => e.type === "agent-ask-end" && e.id === card.id && e.outcome === "answered")).toBe(true);
+      expect(said().toLowerCase(), `the agent said: ${said()}`).toContain("blue");
+      expect(events.filter((e) => e.type === "turn-end")).toHaveLength(1);
+      expect(events.some((e) => e.type === "agent-error")).toBe(false);
+    } finally {
+      await session.close();
+      t.cleanup();
+    }
+  }, 300_000);
+
   test("a plan card goes through approval: the auto yes leads, sets the mode, and the work follows", async () => {
     const record: { mode: PermissionMode } = { mode: "plan" };
     const { t, wt, events, session, settle, said } = world(BUILTIN_AGENTS, {
@@ -250,7 +276,7 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
     });
     try {
       session.send(
-        "Plan how to add a file named README.md containing the single word hello. Keep the plan to two short lines, then exit plan mode so I can approve it.",
+        "Plan how to add a file named greeting.txt containing the single word hello. Keep the plan to two short lines, then exit plan mode so I can approve it.",
       );
       for (let i = 0; i < 1800 && !events.some((e) => e.type === "agent-permission"); i++) await Bun.sleep(100);
       const card = events.find((e) => e.type === "agent-permission") as Extract<
@@ -268,7 +294,7 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
       expect(record.mode).toBe("auto");
       expect(events.some((e) => e.type === "agent-ask-end" && e.id === card.id && e.outcome === "answered")).toBe(true);
       expect(session.status).toBe("idle");
-      expect(readFileSync(join(wt, "README.md"), "utf8").trim()).toBe("hello");
+      expect(readFileSync(join(wt, "greeting.txt"), "utf8").trim()).toBe("hello");
       expect(events.filter((e) => e.type === "turn-end")).toHaveLength(1);
     } finally {
       await session.close();
@@ -284,6 +310,10 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
         record.mode = m;
       },
     });
+    // the adapter offers the clear-context yes only where Claude Code's own setting asks for it,
+    // as the terminal does; a project's settings file is one of the places a person turns it on
+    mkdirSync(join(wt, ".claude"), { recursive: true });
+    writeFileSync(join(wt, ".claude", "settings.json"), JSON.stringify({ showClearContextOnPlanAccept: true }));
     try {
       session.send(
         "Plan how to add a file named README.md containing the single word hello. Keep the plan to two short lines, then exit plan mode so I can approve it.",

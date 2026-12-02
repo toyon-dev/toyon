@@ -1092,6 +1092,53 @@ describe("handoff", () => {
   });
 });
 
+describe("an MCP call's title", () => {
+  const call = (name: string, title: string): SessionUpdate => ({
+    sessionUpdate: "tool_call",
+    toolCallId: "m1",
+    name,
+    title,
+    kind: "other",
+    status: "pending",
+  });
+
+  test("the adapter's respelling of the wire name folds back to the name, so the row reads server and tool", () => {
+    const name = "mcp__Amplitude__search_amp_entities";
+    expect(run([call(name, "Amplitude: search_amp_entities")])[0]).toMatchObject({ name, title: name });
+    // a sentence about the call is the call's own, and stays
+    expect(run([call(name, "Search for the signup funnel")])[0]).toMatchObject({
+      name,
+      title: "Search for the signup funnel",
+    });
+    // a tool that is no MCP server's keeps a title of that shape
+    expect(run([call("Read", "notes: read")])[0]).toMatchObject({ name: "Read", title: "notes: read" });
+  });
+
+  test("an update repeating the respelling refines nothing", () => {
+    const name = "mcp__Amplitude__search_amp_entities";
+    const memos: ToolMemos = new Map();
+    run([call(name, "Amplitude: search_amp_entities")], memos);
+    run(
+      [{ sessionUpdate: "tool_call_update", toolCallId: "m1", name, title: "Amplitude: search_amp_entities" }],
+      memos,
+    );
+    expect(memos.get("m1")?.title).toBe(name);
+  });
+
+  test("Toyon's own tool keeps its bare name under the respelling, on the call and on its updates", () => {
+    const name = "mcp__toyon__design_check";
+    const memos: ToolMemos = new Map();
+    expect(run([call(name, "toyon: design_check")], memos)[0]).toMatchObject({
+      name: "design_check",
+      title: "design_check",
+    });
+    run([{ sessionUpdate: "tool_call_update", toolCallId: "m1", name, title: "toyon: design_check" }], memos);
+    expect(memos.get("m1")?.title).toBe("design_check");
+    run([{ sessionUpdate: "tool_call_update", toolCallId: "m1", name, title: name }], memos);
+    expect(memos.get("m1")?.title).toBe("design_check");
+  });
+});
+
 describe("mapCommands", () => {
   test("lifts the hint out of the input, defaults a missing description", () => {
     expect(mapCommands([{ name: "review", description: "look at a PR", input: { hint: "<pr>" } }])).toEqual([

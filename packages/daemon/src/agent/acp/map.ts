@@ -15,6 +15,7 @@ import {
   type AgentCommand,
   type AgentEvent,
   emptyInput,
+  mcpNameTitle,
   mcpTool,
   TOOL_SEARCH,
   TOYON_MCP_SERVER,
@@ -157,9 +158,31 @@ export function toyonTool(update: { name?: string | null; _meta?: Record<string,
   return null;
 }
 
-/** a Toyon tool's row words: as the adapter titled it, else its bare name */
+/** a Toyon tool's row words: as the adapter titled it, else its bare name. The wire name in any of
+ * its spellings, the adapter's `toyon: <tool>` title included, is no title. */
 function toyonTitle(tool: string, title: string | null | undefined): string {
-  return title && toyonTool({ name: title }) === null ? title : tool;
+  const named = !title || toyonTool({ name: title }) !== null || title === `${TOYON_MCP_SERVER}: ${tool}`;
+  return named ? tool : title;
+}
+
+/** A call's title, less the adapter's respelling of an MCP wire name (`server: tool` for
+ * `mcp__server__tool`). The shell reads a title that differs from the name as the call's own
+ * sentence and sets it where a path or a command would go; the respelling there repeats the server
+ * the row already leads with. Folded back to the name, the row reads server and tool as words. */
+function plainTitle(name: string, title: string): string {
+  return title === mcpNameTitle(name) ? name : title;
+}
+
+/** the title an update refines its call with, folded as the call's first one was: the adapter
+ * repeats its own spelling of the name on every update */
+function updateTitle(
+  memo: { name: string },
+  update: { name?: string | null; title?: string | null; _meta?: Record<string, unknown> | null },
+): string | null | undefined {
+  if (!update.title) return update.title;
+  const own = toyonTool(update);
+  if (own) return toyonTitle(own, update.title);
+  return plainTitle(update.name ?? memo.name, update.title);
 }
 
 /** the words a call's row starts with: the agent's own, except a network ask's, which reads as the
@@ -186,7 +209,7 @@ function heading(update: {
   // folded to the bare name the shell keys on, whatever prefix the adapter put on it
   const own = toyonTool(update);
   if (own) return { name: own, title: toyonTitle(own, update.title), kind: "other" };
-  return { name, title: update.title, ...(update.kind ? { kind: update.kind } : {}) };
+  return { name, title: plainTitle(name, update.title), ...(update.kind ? { kind: update.kind } : {}) };
 }
 
 /** A network ask's row ends with the answer to it. No tool runs behind that call, so no update ever
@@ -376,7 +399,7 @@ export function mapUpdate(
       const refined: ToolRefine = { ...memo.held };
       // a ToolSearch's title is read off its query, which the update carries in the input and never
       // in its title: that only ever repeats the loader's name
-      const title = memo.name === TOOL_SEARCH ? toolSearchTitle(update.rawInput) : update.title;
+      const title = memo.name === TOOL_SEARCH ? toolSearchTitle(update.rawInput) : updateTitle(memo, update);
       if (title && title !== memo.title) refined.title = memo.title = title;
       // a folded name stays folded: the adapter's update repeats its own spelling of the same tool
       if (update.name && update.name !== memo.name && toyonTool(update) !== memo.name)

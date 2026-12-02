@@ -98,13 +98,13 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     name: "Claude Code",
     short: "Claude",
     builtin: true,
-    // Toyon's fork of claude-agent-acp: upstream 0.106.0 plus the upstream PRs it is waiting on (#1350,
+    // Toyon's fork of claude-agent-acp: upstream 0.114.0 plus the upstream PRs it is waiting on (#1350,
     // a client-chosen steer priority). The fork's TOYON.md holds the queue and the per-release
     // routine; the pin goes back to `forkOf` once every queued PR has landed there.
     run: {
       kind: "npm-bin",
       pkg: "@toyon-dev/claude-agent-acp",
-      version: "0.106.0-toyon.1",
+      version: "0.114.0-toyon.1",
       forkOf: "@agentclientprotocol/claude-agent-acp",
       bin: "claude-agent-acp",
     },
@@ -138,13 +138,13 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     id: "codex",
     name: "Codex",
     builtin: true,
-    run: { kind: "npm-bin", pkg: "@agentclientprotocol/codex-acp", version: "2.5.0", bin: "codex-acp" },
+    run: { kind: "npm-bin", pkg: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
     // "agent" is Codex's workspace-write mode: its own OS sandbox around every shell command.
     // No browser in the cloud: the login method that opens one would hang there.
     // CODEX_CONFIG is merged into every thread's config by the adapter. Codex lists its
     // request_user_input tool outside plan mode only behind this feature, and without the tool a
     // question that needs a yes ends the turn as prose; with it the ask comes over ACP as a form
-    // and blocks until answered (autoResolutionMs null, adapter 2.5.0).
+    // and blocks until answered (autoResolutionMs null, adapter 2.13.0).
     env: {
       INITIAL_AGENT_MODE: "agent",
       CODEX_CONFIG: JSON.stringify({ features: { default_mode_request_user_input: true } }),
@@ -161,7 +161,7 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     id: "opencode",
     name: "OpenCode",
     builtin: true,
-    run: { kind: "npm-native", pkg: "opencode", version: "1.19.5", bin: "bin/opencode", args: ["acp"] },
+    run: { kind: "npm-native", pkg: "opencode", version: "1.19.6", bin: "bin/opencode", args: ["acp"] },
     onDemand: true,
     // OpenCode brings no OS sandbox, so it runs inside toyon's, writing only the worktree and its own state
     confinement: "toyon-sandbox",

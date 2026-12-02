@@ -313,6 +313,10 @@ interface Live {
   /** the select options toyon drives (model, effort), those the agent has, each with its
    * choices and the current value as last told to us */
   options: LiveOptions;
+  /** the value toyon has asked for in a category and not been answered on yet. Codex and OpenCode
+   * push the new list as a `config_option_update` ahead of their reply to the ask; that push
+   * reporting this value is the answer come early, not a change of the agent's own. */
+  asking: Map<OptionCategory, string>;
 }
 
 /** the attachments written and the bubble emitted: what a message needs before it can go out on
@@ -1586,6 +1590,7 @@ export class AcpSession implements AgentAdapter {
       modeId: modes?.currentModeId ?? modeOption?.current ?? null,
       modeConfigId: modeOption?.id ?? null,
       options,
+      asking: new Map(),
     };
     this.live = live;
     // the worktree's mode, model and effort, applied now so a resumed session does not answer its
@@ -1656,11 +1661,14 @@ export class AcpSession implements AgentAdapter {
     }
     if (target !== wanted) this.d.onOptionChanged?.(category, target);
     if (target === opt.current) return;
-    const r = await live.conn.ctx.request(acp.methods.agent.session.setConfigOption, {
-      sessionId: live.sessionId,
-      configId: opt.id,
-      value: target,
-    });
+    live.asking.set(category, target);
+    const r = await live.conn.ctx
+      .request(acp.methods.agent.session.setConfigOption, {
+        sessionId: live.sessionId,
+        configId: opt.id,
+        value: target,
+      })
+      .finally(() => live.asking.delete(category));
     this.absorb(live, r.configOptions);
     this.emit({ type: "session-info", sessionId: live.sessionId, ...currentValues(live.options) });
   }
@@ -1741,6 +1749,9 @@ export class AcpSession implements AgentAdapter {
       for (const [category, opt] of live.options) {
         const was = before.get(category)?.current;
         if (was === opt.current) continue;
+        // the value toyon is asking for, pushed ahead of the reply to the ask: the record holds
+        // it already, and it is the person's pick, not news
+        if (live.asking.get(category) === opt.current) continue;
         this.d.onOptionChanged?.(category, opt.current);
         // a model the person did not pick is news: the chip follows it, but nobody looks there
         if (category === "model" && was !== undefined) {

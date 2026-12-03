@@ -26,12 +26,25 @@ export function rememberedChoice(stored: string, choices: ModelChoice[]): string
  * A model Claude Code does not know by name (a Bedrock or Vertex id kept by `availableModels`) is
  * listed with the raw id as its name, "us.anthropic.claude-opus-4-6-v1:0", which the row cuts off
  * before the part that says which model it is. That reads "Opus 4.6", and the id moves to the line
- * under it, where it wraps, because the region prefix is what tells two such rows apart. */
+ * under it, where it wraps, because the region prefix is what tells two such rows apart.
+ *
+ * A gateway that lists its own models writes the product name out, "Claude Opus 5.5", and a row
+ * that leads with its agent would then say "Claude Claude Opus 5.5". That reads "Opus 5.5" too,
+ * with the description kept whole, since it never repeats the name. */
 export function modelWords(c: ModelChoice): { label: string; version?: string; description?: string } {
   const claude = claudeIdWords(c.name);
   if (claude) {
     const description = [claude.qualifier, c.description || c.name].filter(Boolean).join(" · ");
     return { label: claude.label, version: claude.version, description };
+  }
+  const product = c.name.match(CLAUDE_NAME);
+  const productVersion = product?.[3] ?? product?.[1];
+  if (product?.[2] && productVersion) {
+    return {
+      label: product[2],
+      version: productVersion,
+      ...(c.description ? { description: c.description } : {}),
+    };
   }
   // only a capitalised word counts as a codename, so a slug like "gemini-2.5-pro" stays whole
   const dashed = c.name.match(/^([A-Za-z]+)-(\d+(?:\.\d+)*)(?:-([A-Z][a-z]+))?$/);
@@ -59,6 +72,10 @@ export function modelWords(c: ModelChoice): { label: string; version?: string; d
  is never read as a minor version. */
 const CLAUDE_ID =
   /(?:^|[./])claude-(?:(\d{1,2}(?:-\d{1,2}(?!\d))?)-)?([a-z]+)(?:-(\d{1,2}(?:-\d{1,2}(?!\d))?))?(?:-\d{8})?(?:-v\d+(?::\d+)?)?(?:@\d{8})?(?:\[(\d+m)\])?$/;
+
+/* A Claude model by its product name, the version on either side of the family: "Claude Opus 5.5",
+ "Claude 3.5 Sonnet". */
+const CLAUDE_NAME = /^Claude (?:(\d+(?:\.\d+)*) )?([A-Z][a-z]+)(?: (\d+(?:\.\d+)*))?$/;
 
 function claudeIdWords(name: string): { label: string; version: string; qualifier?: string } | undefined {
   const m = name.match(CLAUDE_ID);

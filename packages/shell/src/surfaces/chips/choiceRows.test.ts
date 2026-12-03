@@ -75,6 +75,16 @@ describe("modelWords", () => {
       label: "arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/a1b2c3",
     });
   });
+  test("a Claude model listed by its product name drops the name the agent's row already says", () => {
+    const opus = { id: "opus-55", name: "Claude Opus 5.5", description: "Bedrock · 1M context · $4/$20 per Mtok" };
+    expect(modelWords(opus)).toEqual({ label: "Opus", version: "5.5", description: opus.description });
+    expect(modelWords({ id: "o5", name: "Claude Opus 5" })).toEqual({ label: "Opus", version: "5" });
+    expect(modelWords({ id: "s35", name: "Claude 3.5 Sonnet" })).toEqual({ label: "Sonnet", version: "3.5" });
+    // a name with no version, or with more words than a family, is not a model's product name
+    expect(modelWords({ id: "c", name: "Claude Code" })).toEqual({ label: "Claude Code" });
+    expect(modelWords({ id: "d", name: "DBX Coding Auto" })).toEqual({ label: "DBX Coding Auto" });
+    expect(modelWords({ id: "g", name: "Gpt 6.1 Sol" })).toEqual({ label: "Gpt 6.1 Sol" });
+  });
   test("left alone when neither shape fits", () => {
     const effort = { id: "low", name: "Low", description: "Fast responses with lighter reasoning" };
     expect(modelWords(effort)).toEqual({ label: "Low", description: effort.description });
@@ -232,6 +242,25 @@ describe("agentModelRows", () => {
       ["Codex", "gpt-b", undefined, "codex gpt-b"],
     ]);
     expect(shown).toBe("codex gpt-b");
+  });
+  test("a gateway's product names say the agent once, and the chip tells the versions apart", () => {
+    const gateway = [
+      { id: "auto", name: "DBX Coding Auto", description: "Routes each task by complexity" },
+      { id: "opus-55", name: "Claude Opus 5.5", description: "Bedrock · 1M context" },
+      { id: "opus-5", name: "Claude Opus 5", description: "Bedrock · 1M context" },
+      { id: "sol", name: "Gpt 6.1 Sol", description: "OpenAI · 1M context" },
+    ];
+    const agents = [
+      agent({ id: "claude", name: "Claude Code", short: "Claude", models: gateway }),
+      agent({ id: "codex", name: "Codex", available: false, reason: "not installed" }),
+    ];
+    const { rows } = agentModelRows(agents, "claude", "opus-55");
+    expect(rows.slice(1, 5).map((r) => [r.prefix, r.label, r.suffix, r.chip])).toEqual([
+      ["Claude", "DBX Coding Auto", undefined, undefined],
+      ["Claude", "Opus", "5.5", "Opus 5.5"],
+      ["Claude", "Opus", "5", "Opus 5"],
+      ["Claude", "Gpt 6.1 Sol", undefined, undefined],
+    ]);
   });
   test("an agent with nothing to pick from is still one row: dimmed when not installed", () => {
     const agents = [

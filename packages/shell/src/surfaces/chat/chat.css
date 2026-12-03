@@ -990,6 +990,26 @@
       overflow-x: auto;
       color: var(--text1);
     }
+    /* the cursor of a command still running (ChatItemView.tsx, Tail), where the next character it
+       prints will land: an open panel that is still filling and one that is finished are otherwise
+       the same panel, and the line that shines for the command is above what is being read. A
+       terminal's block at a terminal's rate, in the output's own tier. It is a cell of the face it
+       stands in, cut to whole pixels: a cell is 6.6px wide at the desk's size, and an edge on a
+       part of a pixel is a grey column beside the block. */
+    & .tool-tail {
+      display: inline-block;
+      width: round(down, 1ch, 1px);
+      height: round(1.1em, 1px);
+      vertical-align: round(-0.2em, 1px);
+      background: currentColor;
+      animation: tail-blink 1.06s steps(1) infinite;
+    }
+    /* no motion: the block holds still, and still says where the output ends and that more may come */
+    @media (prefers-reduced-motion: reduce) {
+      & .tool-tail {
+        animation: none;
+      }
+    }
     /* an address a command printed is pressable, but it is still what the command printed: it
        keeps the output's tier and says it is a link with a quiet underline, the way a file link
        does, so a push log full of remote URLs is not a column of blue. The pointer lifts it. The
@@ -1104,11 +1124,18 @@
     }
   }
 
+  @keyframes tail-blink {
+    50% {
+      opacity: 0;
+    }
+  }
+
   /* ---- the live mark ----
    A running row keeps its glyph, since the kind is the one thing the row does not say in words
    (toolCall.ts prints no name where the hint is a path). The state rides on the row's text as
-   `.live-text` (base.css) and is the only mark. The answer is not marked: its words appearing is
-   the signal, and a band over the whole block would sweep back over sentences already read. */
+   `.live-text` (base.css), the only mark on the line; a running command's panel adds its cursor
+   (.tool-tail above). The answer is not marked: its words appearing is the signal, and a band over
+   the whole block would sweep back over sentences already read. */
 
   /* the daemon writing into the transcript itself (DaemonRow): the call it refused, the divider
    where a merged worktree's chat begins, the word on a land. One box for all of them, and it spans

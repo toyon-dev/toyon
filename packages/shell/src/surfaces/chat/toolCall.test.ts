@@ -8,6 +8,7 @@ import {
   guardianHint,
   isGuardian,
   loadedTool,
+  outputTail,
   parseToolOutput,
   peerDir,
   peerLead,
@@ -18,6 +19,18 @@ import {
   toolLabel,
   unwrapShell,
 } from "./toolCall.ts";
+
+describe("outputTail", () => {
+  test("a finished line puts the cursor on the next one", () => {
+    expect(outputTail("100\n200\n")).toBe("line");
+  });
+  test("a line still being printed keeps the cursor after it", () => {
+    expect(outputTail("100\n200 ..")).toBe("end");
+  });
+  test("a command that has printed nothing has the cursor on the panel's first line", () => {
+    expect(outputTail("")).toBe("line");
+  });
+});
 
 describe("parseToolOutput", () => {
   test("splits prose from a fenced block and drops the fences", () => {

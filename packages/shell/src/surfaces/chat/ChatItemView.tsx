@@ -69,6 +69,8 @@ import {
   guardianHint,
   isGuardian,
   type OutputBlock,
+  type OutputTail,
+  outputTail,
   peerLead,
   peerMessage,
   peerTail,
@@ -229,13 +231,44 @@ function paintBlocks(blocks: OutputBlock[], path: string, live = false) {
   });
 }
 
+/** the cursor of a command still running (chat.css, .tool-tail): drawn, so it adds nothing to a
+ * copy of the output */
+function Tail() {
+  return <span className="tool-tail" aria-hidden="true" />;
+}
+
 /** the panel under a row: the agent's prose as prose, its fenced blocks as blocks, and a diff
- * coloured by line rather than printed as backticks. */
-function ToolOut({ blocks, path, worktreeId }: { blocks: PaintedBlock[]; path: string; worktreeId?: string | null }) {
+ * coloured by line rather than printed as backticks. `tail` is where the cursor of a command still
+ * running stands (outputTail): after the last block's text, or on the line under it, which is the
+ * panel's only line while nothing has been printed. */
+function ToolOut({
+  blocks,
+  path,
+  worktreeId,
+  tail,
+}: {
+  blocks: PaintedBlock[];
+  path: string;
+  worktreeId?: string | null;
+  tail?: OutputTail;
+}) {
   const sock = useSock();
   const dispatch = useDispatch();
+  // the cursor closes the last block, on a line of its own or on the block's last
+  const end = (i: number) =>
+    tail && i === blocks.length - 1 ? (
+      <>
+        {tail === "line" ? "\n" : null}
+        <Tail />
+      </>
+    ) : null;
   return (
     <div className="tool-out">
+      {blocks.length === 0 && tail && (
+        <p className="tool-note">
+          <Tail />
+        </p>
+      )}
       {blocks.map((b, i) =>
         b.diff ? (
           // biome-ignore lint/suspicious/noArrayIndexKey: blocks are positional and never reordered
@@ -250,8 +283,16 @@ function ToolOut({ blocks, path, worktreeId }: { blocks: PaintedBlock[]; path: s
                 // biome-ignore lint/suspicious/noArrayIndexKey: same
                 <span key={j} className={`dl ${line.kind}`}>
                   {b.painted[j]?.length ? <Painted pieces={b.painted[j]} /> : line.text || " "}
+                  {tail === "end" && i === blocks.length - 1 && j === b.lines.length - 1 && <Tail />}
                 </span>
               ),
+            )}
+            {/* a diff prints a span to a line, so the cursor's own line is one more of them; a diff
+                cut short has its end out of the panel, and the cursor with it */}
+            {tail === "line" && i === blocks.length - 1 && b.lines.length <= DIFF_LINES && (
+              <span className="dl">
+                <Tail />
+              </span>
             )}
             {b.lines.length > DIFF_LINES && (
               <button
@@ -277,6 +318,7 @@ function ToolOut({ blocks, path, worktreeId }: { blocks: PaintedBlock[]; path: s
                   </Fragment>
                 ))
               : b.text}
+            {end(i)}
           </pre>
         ) : (
           // biome-ignore lint/suspicious/noArrayIndexKey: same
@@ -290,6 +332,7 @@ function ToolOut({ blocks, path, worktreeId }: { blocks: PaintedBlock[]; path: s
                   </Fragment>
                 ))
               : b.text}
+            {end(i)}
           </p>
         ),
       )}
@@ -331,24 +374,32 @@ function ToolPicture({ image, worktreeId }: { image: ToolImage; worktreeId: stri
  * draws nothing: output that is only whitespace, or only the description the summary line already
  * carries, parses to no blocks, and the panel they would have sat in was an empty bar under the
  * command. Memoized per call so a delta into the one in flight does not re-paint the ones above
- * it. */
+ * it. `running` is a command that is executing: its panel ends on a cursor, where the next thing
+ * it prints will land, which is what tells an open panel still filling from one that is finished.
+ * The cursor stands in a panel and never makes one: a command with nothing to show under its line
+ * yet stays a line. */
 const ToolPart = memo(function ToolPart({
   item,
   roots,
   worktreeId,
+  running,
 }: {
   item: ToolItem;
   roots?: string[];
   worktreeId?: string | null;
+  running?: boolean;
 }) {
   const blocks = useMemo(() => paintBlocks(toolBlocks(item, item.output ?? ""), callPath(item), !item.done), [item]);
   const command = toolLabel(item, roots).command;
   const images = worktreeId ? (item.images ?? []) : [];
   if (!command && blocks.length === 0 && images.length === 0) return null;
+  const tail = running ? outputTail(item.output ?? "") : undefined;
   return (
     <div className="tool-part">
       {command && <pre className="tool-block cmd">{command}</pre>}
-      {blocks.length > 0 && <ToolOut blocks={blocks} path={openable(item, roots)} worktreeId={worktreeId} />}
+      {(blocks.length > 0 || tail) && (
+        <ToolOut blocks={blocks} path={openable(item, roots)} worktreeId={worktreeId} tail={tail} />
+      )}
       {images.length > 0 && worktreeId && (
         <div className="tool-out">
           {images.map((img) => (
@@ -762,6 +813,9 @@ export const ToolRow = memo(
     // shine is the claim that something is happening on this line now.
     const running = (alive && !queued) || !!working;
     const waits = streaming && !!queued;
+    // the row's command is executing: written, started, and not yet returned. Its panel ends on a
+    // cursor (ToolPart). A wakeup's row is held open the same way and runs nothing.
+    const executing = streaming && !waits && last.toolKind === "execute" && !last.until && !composing(last);
     // How long the call has been executing. The shine says busy the same way whether the call is
     // running or wedged; the count climbing beside it is what tells them apart, and only the
     // row at the head of the batch counts, from when it got there (runningOf in the store picks
@@ -999,7 +1053,9 @@ export const ToolRow = memo(
         {net ? (
           <NetPart text={net} item={head} roots={roots} worktreeId={worktreeId} />
         ) : (
-          tools.map((t) => <ToolPart key={t.id} item={t} roots={roots} worktreeId={worktreeId} />)
+          tools.map((t) => (
+            <ToolPart key={t.id} item={t} roots={roots} worktreeId={worktreeId} running={executing && t === last} />
+          ))
         )}
       </Fold>
     );

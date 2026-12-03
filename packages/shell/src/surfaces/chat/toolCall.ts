@@ -610,6 +610,15 @@ export function relPath(detail: string, roots: string[]): string {
   return detail;
 }
 
+/** Where the cursor of a command still running stands in its panel: where the next character it
+ * prints will land, as a terminal's does. Output that ends on a newline, or none yet, puts it on
+ * a line of its own; a line still being printed keeps it after the last character. Read off the
+ * output as the command printed it, since a block drops the newlines it ends on. */
+export type OutputTail = "line" | "end";
+export function outputTail(output: string): OutputTail {
+  return !output || output.endsWith("\n") ? "line" : "end";
+}
+
 /** three backticks or more: an adapter fencing a file that holds a fence of its own writes a
  * longer one around it, and the block closes on a fence at least that long */
 const FENCE = /^(`{3,})([\w+#.-]*)\s*$/;

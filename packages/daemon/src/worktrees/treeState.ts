@@ -753,6 +753,14 @@ export class TreeState {
         ),
       ),
     );
+    // the plan file is kept out of git, so no entry speaks for it: its own stat does, and the pane
+    // it is open in and the composer's title follow each edit the agent makes to it
+    const plan = r.wt?.plan
+      ? await stat(join(r.path, r.wt.plan)).then(
+          (s) => `${s.mtimeMs}:${s.size}`,
+          () => "-",
+        )
+      : "";
     const t0 = performance.now();
     const counts = { ...(ab as { ahead?: number; behind?: number }), ...(unpushed === null ? {} : { unpushed }) };
     const signature = String(
@@ -764,6 +772,7 @@ export class TreeState {
           counts.unpushed,
           ...files.map((f) => `${f.xy}${f.path}`),
           ...stats,
+          plan,
         ].join("\0"),
       ),
     );

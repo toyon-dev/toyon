@@ -2,6 +2,7 @@
 // setup has run, its process group and preview proxy.
 
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type {
   ArchivedWorktree,
   Borrowed,
@@ -368,6 +369,18 @@ function defaultAgent(
         d.hub.emit("worktreesChanged");
       }
       return path;
+    },
+    // the agent's own plan file is the plan from its first draft: the card comes after the reading
+    // and the questions, and the file is there to open the whole time. A write that removed the
+    // file names nothing.
+    onPlanFile: (file) => {
+      const path = ownPlanPath(wt.path, file);
+      const w = path && existsSync(join(wt.path, path)) ? d.state.worktree(wt.id) : undefined;
+      if (!w || !path || (w.plan === path && w.planned)) return;
+      w.plan = path;
+      w.planned = true;
+      d.state.save();
+      d.hub.emit("worktreesChanged");
     },
     planEdited: async (path, proposed) => planEdited(wt.path, path, proposed),
     option: (category) => d.state.requireWorktree(wt.id)[OPTION_FIELDS[category]],

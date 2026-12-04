@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { sh, tmpRepo } from "../../test/helpers/tmp-repo.ts";
 import { Hub } from "../core/hub.ts";
@@ -555,11 +555,10 @@ describe("which read may save git's index", () => {
 describe("the core read, against a real repo", () => {
   const { repo, cleanup } = tmpRepo();
   afterAll(cleanup);
-  const reader = (path: string) => {
+  const reader = (path: string, wt: { kind: "worktree"; plan?: string } = { kind: "worktree" }) => {
     const tree = new TreeState({
       hub: new Hub(),
-      readable: (id) =>
-        ({ id, repoId: "r", path, name: id, defaultBranch: "main", base: "main", wt: { kind: "worktree" } }) as never,
+      readable: (id) => ({ id, repoId: "r", path, name: id, defaultBranch: "main", base: "main", wt }) as never,
       going: () => false,
       interested: () => false,
       shown: () => false,
@@ -572,12 +571,13 @@ describe("the core read, against a real repo", () => {
     });
     return async () => {
       const before = { ...gitSpawns };
-      const core = (await tree.refresh("a"))?.core;
+      const read = await tree.refresh("a");
+      const core = read?.core;
       const spawned = Object.entries(gitSpawns).flatMap(([cmd, n]) => {
         const d = n - (before[cmd] ?? 0);
         return d ? [[cmd, d] as const] : [];
       });
-      return { core, spawned: Object.fromEntries(spawned) };
+      return { core, version: read?.version, spawned: Object.fromEntries(spawned) };
     };
   };
 
@@ -616,6 +616,29 @@ describe("the core read, against a real repo", () => {
     writeFileSync(join(empty, "a.txt"), "one\n");
     const { core } = await reader(empty)();
     expect(core).toEqual({ files: [{ path: "a.txt", xy: "??" }], ahead: 0, behind: 0, branch: "main" });
+  });
+
+  test("an edit to the plan file is a new state, though git has no entry for it", async () => {
+    const dir = join(dirname(repo), "planning");
+    sh(dirname(repo), GIT, "init", "-q", "-b", "main", dir);
+    writeFileSync(join(dir, "a.txt"), "one\n");
+    const plan = ".toyon/plans/draft-quiet-owl.md";
+    mkdirSync(join(dir, ".toyon", "plans"), { recursive: true });
+    mkdirSync(join(dir, ".git", "info"), { recursive: true });
+    appendFileSync(join(dir, ".git", "info", "exclude"), ".toyon/plans/\n");
+    writeFileSync(join(dir, plan), "# draft\n");
+    const wt: { kind: "worktree"; plan?: string } = { kind: "worktree" };
+    const read = reader(dir, wt);
+    expect((await read()).version).toBe(1);
+    // a file under the plans folder that the record does not name moves nothing
+    writeFileSync(join(dir, plan), "# draft\n\nstep one\n");
+    expect((await read()).version).toBe(1);
+    // named as the plan, it is part of the state: the pane it is open in reads it again
+    wt.plan = plan;
+    expect((await read()).version).toBe(2);
+    writeFileSync(join(dir, plan), "# draft\n\nstep one\n\nstep two\n");
+    expect((await read()).version).toBe(3);
+    expect((await read()).version).toBe(3);
   });
 });
 

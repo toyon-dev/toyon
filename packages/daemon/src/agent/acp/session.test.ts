@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
   appendFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -3470,6 +3471,89 @@ describe("AcpSession ask cards", () => {
     expect(readdirSync(join(wt, PLANS_DIR))).toEqual(before);
     w.session.answer(card.id, { kind: "choice", choiceId: "cancel" });
     await w.idle();
+    await w.session.close();
+  });
+
+  test("a plan file the agent writes while planning is the worktree's plan from that write, not from the card", async () => {
+    // Claude drafts its plan file early, then reads, asks and waits on subagents for minutes
+    // before the card: the keeper is told at the write, as the registry's record is
+    const own = join(wt, PLANS_DIR, "early-draft-quiet-owl.md");
+    const record: { plan?: string } = {};
+    let mode: PermissionMode = "plan";
+    let turns = 0;
+    let goOn = () => {};
+    const reading = new Promise<void>((r) => {
+      goOn = r;
+    });
+    const fake = fakeAgent(async (p, client) => {
+      const update = (u: acp.SessionUpdate) =>
+        client.notify(acp.methods.client.session.update, { sessionId: p.sessionId, update: u });
+      const n = ++turns;
+      const toolCallId = `w${n}`;
+      const file = n === 1 ? own : join(wt, PLANS_DIR, `later-${n}-quiet-owl.md`);
+      await update({
+        sessionUpdate: "tool_call",
+        toolCallId,
+        title: "Write",
+        kind: "edit",
+        status: "pending",
+        rawInput: { file_path: file, content: "# draft" },
+      });
+      // the second turn's write fails and leaves no file; the third lands out of plan mode
+      if (n !== 2) {
+        mkdirSync(join(wt, PLANS_DIR), { recursive: true });
+        writeFileSync(file, "# draft\n");
+      }
+      await update({ sessionUpdate: "tool_call_update", toolCallId, status: n === 2 ? "failed" : "completed" });
+      if (n > 1) return { stopReason: "end_turn" };
+      await reading;
+      await client.request(acp.methods.client.session.requestPermission, {
+        sessionId: p.sessionId,
+        toolCall: {
+          toolCallId: "t1",
+          title: "Approve Plan",
+          kind: "switch_mode",
+          content: [{ type: "content", content: { type: "text", text: "# draft" } }],
+          rawInput: { plan: "# draft", planFilePath: own },
+        },
+        options: [{ optionId: "cancel", name: "No, keep planning", kind: "reject_once" }],
+      });
+      return { stopReason: "end_turn" };
+    });
+    const name = (file: string) => {
+      const path = ownPlanPath(wt, file);
+      if (path && existsSync(join(wt, path))) record.plan = path;
+      return path;
+    };
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      mode: () => mode,
+      onPlanFile: (file) => void name(file),
+      onPlan: async (_md, file) => (file ? name(file) : null),
+    });
+    const ended = () => w.types().filter((t) => t === "tool-end").length;
+    w.session.send("plan it");
+    await waitFor(() => ended() === 1);
+    await Bun.sleep(20);
+    // the write has landed and the agent is still reading: no card yet, and the plan is named
+    expect(w.types()).not.toContain("agent-permission");
+    expect(record.plan).toBe(`${PLANS_DIR}/early-draft-quiet-owl.md`);
+    goOn();
+    await waitFor(() => !!openAsk(w.events));
+    const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+    expect(card.plan).toBe(record.plan);
+    w.session.answer(card.id, { kind: "choice", choiceId: "cancel" });
+    await w.idle();
+    // a write that failed names nothing
+    w.session.send("again");
+    await waitFor(() => ended() === 2);
+    await w.idle();
+    expect(record.plan).toBe(`${PLANS_DIR}/early-draft-quiet-owl.md`);
+    // nor does a file written under the plans folder once the work has started
+    mode = "auto";
+    w.session.send("build it");
+    await waitFor(() => ended() === 3);
+    await w.idle();
+    expect(record.plan).toBe(`${PLANS_DIR}/early-draft-quiet-owl.md`);
     await w.session.close();
   });
 

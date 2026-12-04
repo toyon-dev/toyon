@@ -27,7 +27,7 @@ import type {
   StoppedBy,
   ToolOutput,
 } from "@toyon/shared";
-import { DEFAULT_PERMISSION_MODE, nextNumbers, relistChoice } from "@toyon/shared";
+import { DEFAULT_PERMISSION_MODE, isWriteTool, nextNumbers, relistChoice } from "@toyon/shared";
 import { UserError } from "../../core/errors.ts";
 import { fireAndForget, log } from "../../core/log.ts";
 import type { AgentAdapter, AskOpts, AskReply, AuthOutcome, FollowUp, Handed, SendOpts } from "../adapter.ts";
@@ -48,7 +48,7 @@ import { carried, isNews, newsToSend, sentence } from "../news.ts";
 import { markOrigins } from "../origins.ts";
 import { formatOutput } from "../output.ts";
 import { adoptPicture, PICTURES_MAX, pictureLinks } from "../pictures.ts";
-import { decide, decideUnattended, pickOption } from "../policy.ts";
+import { decide, decideUnattended, inputPaths, pickOption } from "../policy.ts";
 import { ambientBlock, buildPrompt, SYSTEM_APPEND } from "../prompt.ts";
 import type { AgentSpec, Confinement } from "../registry.ts";
 import { type Bounds, type Prepared, prepareLaunch } from "../sandbox.ts";
@@ -167,6 +167,10 @@ export interface AcpSessionDeps {
    * file the card should name: the agent's own, or the one the plan was written to, or null if
    * there is none. */
   onPlan?: (markdown: string, ownFile?: string) => Promise<string | null>;
+  /** The agent wrote this file while planning, long before any card: Claude drafts its plan file
+   * early and goes on reading and asking for minutes. The keeper names it as the worktree's plan
+   * when it is one, so the plan can be opened from the first draft on. */
+  onPlanFile?: (file: string) => void;
   /** whether the plan file the card named says something other than what the agent proposed */
   planEdited?: (path: string, proposed: string) => Promise<boolean>;
   /** a pieces list held beside a plan card was answered with the plan: approved, or sent back */
@@ -1873,7 +1877,18 @@ export class AcpSession implements AgentAdapter {
       // the mapper does not know the session id; the transcript wants the real one
       this.emit(ev.type === "session-info" ? { ...ev, sessionId: live.sessionId } : ev);
       if (ev.type === "text-delta") this.scanPictures(ev.text);
+      else if (ev.type === "tool-end" && !ev.isError && !ev.cut) this.planWritten(live, ev.toolId);
     }
+  }
+
+  /** A write that went through in plan mode is told to the record's keeper, file by file. Only
+   * there: out of plan mode the files under the plans folder include pages Toyon wrote for a
+   * pieces list, which are never the worktree's plan. */
+  private planWritten(live: Live, toolId: string) {
+    if (!this.d.onPlanFile || this.mode() !== "plan") return;
+    const memo = live.tools.get(toolId);
+    if (!memo || !isWriteTool(memo)) return;
+    for (const file of inputPaths(memo.input)) this.d.onPlanFile(file);
   }
 
   /** A picture the reply names by a path (pictures.ts) is copied into the store as soon as the

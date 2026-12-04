@@ -1505,12 +1505,13 @@ export function Composer({
       onFocus={(e) => setTyping(e.target instanceof HTMLTextAreaElement)}
       onBlur={() => setTyping(false)}
     >
-      {/* the plan this worktree runs on, from the card's arrival until a newer one replaces it:
-          the card and the row that reads it back scroll away while the work goes on, and this
-          row does not. A worktree made from a piece of another's work carries that row here too,
-          as the mark a message draws, since the row Toyon sent the agent with scrolls away the
-          same; the one it was born from is one row, so the line can hold it, where the senders
-          of later pieces are as many as their rows in the log. */}
+      {/* the plan this worktree runs on, from the agent's first write of its file (the card's
+          arrival, for an agent that keeps none) until a newer one replaces it: the card and the
+          row that reads it back scroll away while the work goes on, and this row does not. A
+          worktree made from a piece of another's work carries that row here too, as the mark a
+          message draws, since the row Toyon sent the agent with scrolls away the same; the one
+          it was born from is one row, so the line can hold it, where the senders of later
+          pieces are as many as their rows in the log. */}
       {(plan || born) && active && (
         <div
           className="composer-plan"

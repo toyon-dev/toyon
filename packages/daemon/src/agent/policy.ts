@@ -36,11 +36,9 @@ export type Verdict =
 /** tool kinds that never write through the file tools; their side effects are the sandbox's job */
 const NON_WRITE_KINDS = new Set(["execute", "read", "search", "fetch", "think"]);
 
-/** every path the request names: ACP locations first, then the raw tool input's usual keys */
-export function requestedPaths(req: RequestPermissionRequest): string[] {
+/** the paths a call's raw input names, under the keys the agents use */
+export function inputPaths(input: unknown): string[] {
   const raw: string[] = [];
-  for (const loc of req.toolCall.locations ?? []) if (typeof loc.path === "string") raw.push(loc.path);
-  const input = req.toolCall.rawInput;
   if (input && typeof input === "object") {
     const rec = input as Record<string, unknown>;
     // Claude says file_path, OpenCode filepath
@@ -49,6 +47,14 @@ export function requestedPaths(req: RequestPermissionRequest): string[] {
     }
     if (Array.isArray(rec.paths)) for (const p of rec.paths) if (typeof p === "string") raw.push(p);
   }
+  return raw;
+}
+
+/** every path the request names: ACP locations first, then the raw tool input's usual keys */
+export function requestedPaths(req: RequestPermissionRequest): string[] {
+  const raw: string[] = [];
+  for (const loc of req.toolCall.locations ?? []) if (typeof loc.path === "string") raw.push(loc.path);
+  raw.push(...inputPaths(req.toolCall.rawInput));
   return [...new Set(raw)];
 }
 

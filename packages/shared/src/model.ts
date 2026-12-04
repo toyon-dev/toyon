@@ -541,13 +541,14 @@ export interface WorktreeInfo {
   /** what reviewers have written on its PR while the PR is open; absent until any have */
   prComments?: PrCommentsSummary;
   /** its agent showed a plan here, approved or not: a plan is worth keeping, so the row does not
-   * archive itself until it lands. Stamped when the card is shown, since a transcript cannot tell one apart. */
+   * archive itself until it lands. Stamped when the plan file is first written or the card is
+   * shown, since a transcript cannot tell one apart. */
   planned?: boolean;
   /** the latest plan its agent showed, relative to the worktree, and the file the agent goes on
-   * editing when it keeps one: the composer keeps a way to it from the moment the card shows until
-   * the next plan replaces it, since the card and the row that reads it back scroll away while the
-   * work goes on. Unset for a plan no file could be
-   * written for. */
+   * editing when it keeps one: the composer keeps a way to it from the agent's first write of the
+   * file (the card's arrival, for an agent that keeps none) until the next plan replaces it, since
+   * the card and the row that reads it back scroll away while the work goes on. Unset for a plan
+   * no file could be written for. */
   plan?: string;
   /** main only: nothing tracked and nothing untracked, which is what a project made from the
    * picker looks like until something is scaffolded into it. Kept current by every git status

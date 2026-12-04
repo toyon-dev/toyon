@@ -39,6 +39,7 @@ describe("wire", () => {
       cutCallUnreported: true,
       backgroundFinish: true,
       modelIdOffList: true,
+      ownTurnUnmarked: true,
     });
   });
 

@@ -136,6 +136,8 @@ export interface AcpSessionDeps {
   idleMs?: number;
   /** how long a turn the agent started on its own may go quiet before it is over */
   ownSettleMs?: number;
+  /** how long such a turn is held with its end unsaid, for an agent that says when one is over */
+  ownStallMs?: number;
   /** how long the agent has to let go of a stopped turn before its process is dropped */
   stopGraceMs?: number;
   /** how long a call's input is held for the rest of it before it is read as whole */
@@ -236,10 +238,16 @@ export interface AcpSessionDeps {
 }
 
 const DEFAULT_IDLE_MS = Number(process.env.TOYON_AGENT_IDLE_MS) || 5 * 60_000;
-/** The quiet that ends a turn the agent started on its own. Between a tool's result and the next
- * call the wire carries nothing while the model reads the result, seconds on a long context; a
- * turn cut at that gap would come back as a second one, so the wait errs long. */
+/** The quiet that ends a turn the agent started on its own, once the agent has said the work is
+ * done, or for an agent that never says. A second cycle can follow the first at once (a task's
+ * notice already waiting), and a turn cut between them would come back as two. */
 const OWN_SETTLE_MS = 10_000;
+/** How long such a turn is held open with its end unsaid, for an agent that marks one (wire.ts
+ * ownTurnUnmarked). Between a tool's result and the next call the wire carries nothing while the
+ * model thinks, a minute or more on a long context, and a turn ended in that gap reads as done
+ * while a request is out, and arms the reaper under it. This is for the end that never comes (a
+ * stream that dropped mid-cycle), so it errs long. */
+const OWN_STALL_MS = 10 * 60_000;
 /** How long the agent has to let go of a stopped turn before its process is dropped. A cancel is
  * a request, and an agent with nothing left to interrupt (a turn it had already finished and
  * never closed) or a call that will not die answers it late or never: Claude's adapter gives up
@@ -276,10 +284,12 @@ interface Turn {
 
 const freshTurn = (): Turn => ({ started: false, open: false, stopping: false });
 
-/** A turn the agent is running with no prompt out: the calls it has open, and the timer that ends
- * the turn once they are all answered and it has gone quiet */
+/** A turn the agent is running with no prompt out: the calls it has open, whether the agent has
+ * said its work is done with nothing started since, and the timer that ends the turn once the
+ * calls are all answered and it has gone quiet */
 interface OwnTurn {
   open: Set<string>;
+  over: boolean;
   settle: ReturnType<typeof setTimeout> | null;
 }
 
@@ -2256,16 +2266,24 @@ export class AcpSession implements AgentAdapter {
     this.setStatus(waiting ? "waiting" : this.busy ? "working" : "idle");
   }
 
-  /** Updates with no prompt out are the agent working on its own. The first word or call opens a
+  /** Updates with no prompt out are the agent working on its own. The first sign of work opens a
    * turn in the transcript so the shell reads it as one; it ends once every call it made has been
-   * answered and it has been quiet for a while, since nothing on the wire says it is done. */
+   * answered and it has been quiet for a while.
+   *
+   * An agent that marks such a turn (wire.ts ownTurnUnmarked) sends its figures with no cost each
+   * time the model starts a reply, ahead of any word, and with a cost at the result. There the
+   * quiet counts only after the result: the silence before it is the model thinking. An agent
+   * that marks nothing ends on the quiet alone, since nothing on its wire says it is done. */
   private trackOwn(events: AgentEvent[]) {
+    const marked = !!this.live && !wireFlags(this.live.conn.spec.id).ownTurnUnmarked;
+    const starts = (e: AgentEvent) =>
+      e.type === "text-delta" ||
+      e.type === "thinking-delta" ||
+      e.type === "tool-start" ||
+      (marked && e.type === "usage" && e.cost === undefined);
     if (!this.own) {
-      const doing = events.some(
-        (e) => e.type === "text-delta" || e.type === "thinking-delta" || e.type === "tool-start",
-      );
-      if (!doing) return;
-      this.own = { open: new Set(), settle: null };
+      if (!events.some(starts)) return;
+      this.own = { open: new Set(), over: !marked, settle: null };
       this.clearReaper();
       // the agent back on its own is the wakeup it booked: its row ends ahead of the turn
       this.wakeups.wake("woke");
@@ -2276,11 +2294,17 @@ export class AcpSession implements AgentAdapter {
       if (e.type === "tool-start") this.own.open.add(e.toolId);
       // a command sent to the background has returned to the agent, and the turn goes on without it
       else if (e.type === "tool-end" || (e.type === "tool-update" && e.background)) this.own.open.delete(e.toolId);
+      if (!marked) continue;
+      if (starts(e)) this.own.over = false;
+      // the result. A call still open under it is not the cycle's, which answers its own before
+      // it ends: it is a subagent's, working on in the background, and the turn goes on with it
+      else if (e.type === "usage") this.own.over = this.own.open.size === 0;
     }
     if (this.own.settle) clearTimeout(this.own.settle);
     this.own.settle = null;
     if (this.own.open.size > 0) return;
-    const t = setTimeout(() => this.endOwn("end_turn"), this.d.ownSettleMs ?? OWN_SETTLE_MS);
+    const wait = this.own.over ? (this.d.ownSettleMs ?? OWN_SETTLE_MS) : (this.d.ownStallMs ?? OWN_STALL_MS);
+    const t = setTimeout(() => this.endOwn("end_turn"), wait);
     t.unref?.();
     this.own.settle = t;
   }

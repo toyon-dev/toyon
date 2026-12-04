@@ -36,9 +36,18 @@ export interface WireFlags {
   backgroundFinish: boolean;
   /** a model id off the advertised list is refused unread: the id is left unsent (session.ts applyOption) */
   modelIdOffList: boolean;
+  /** nothing marks where a turn the agent runs with no prompt out starts or ends: the quiet alone
+   * ends it (session.ts trackOwn) */
+  ownTurnUnmarked: boolean;
 }
 
-const FLAG_NAMES = ["noStartSignal", "cutCallUnreported", "backgroundFinish", "modelIdOffList"] as const;
+const FLAG_NAMES = [
+  "noStartSignal",
+  "cutCallUnreported",
+  "backgroundFinish",
+  "modelIdOffList",
+  "ownTurnUnmarked",
+] as const;
 
 // The pin is toyon's fork of the adapter: upstream 0.114.0 plus the queued PRs named in the rows
 // they close. A row upstream has not shipped is read against the fork's base.
@@ -157,6 +166,24 @@ const CLAUDE: AdapterWire = {
         "Not asked. The AIR async-task lifecycle is the nearest shape; a booked wakeup as a task with its " +
         "due time would retire the hold.",
       open: true,
+    },
+    ownTurnUnmarked: {
+      gap:
+        "A cycle Claude Code starts on its own (a background task's notice, a wakeup that fires) has no " +
+        "prompt to answer, and its start and end go as a task to an AIR client alone. Any other client can " +
+        "read both off `usage_update`: one with no `cost` each time the model starts a reply, which comes " +
+        "with the thinking block and so up to a minute ahead of the first word or call, and one with `cost` " +
+        "at the cycle's result. Between a tool's result and the next call the wire is silent for as long as " +
+        "the model thinks, a minute on a long context, since signature-only thinking sends no chunk.",
+      here:
+        "session.ts trackOwn opens the turn on the first figure and lets the quiet end it only after the " +
+        "second; a result that arrives over a call still open is a subagent's, and the turn goes on. With " +
+        "no result the turn is let go after OWN_STALL_MS. Flag: the marks; an agent without them ends on " +
+        "the quiet alone.",
+      upstream:
+        "Not asked. The AIR async-task lifecycle carries the real start and end; a neutral capability for " +
+        "it would retire the reading of `cost`.",
+      open: false,
     },
     modelIdOffList: {
       gap:

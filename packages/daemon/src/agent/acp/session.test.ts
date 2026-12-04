@@ -431,6 +431,16 @@ function world(
   return { session, events, statuses, auths, limits, types, idle, links, processes, sessionId: () => sessionId, id };
 }
 
+/** how Claude's adapter marks a cycle it runs with no prompt out: the figures with no cost as the
+ * model starts a reply, and with the session's spend at the result */
+const REPLYING: acp.SessionUpdate = { sessionUpdate: "usage_update", used: 900, size: 200_000 };
+const RESULT: acp.SessionUpdate = {
+  sessionUpdate: "usage_update",
+  used: 1000,
+  size: 200_000,
+  cost: { amount: 0.01, currency: "USD" },
+};
+
 describe("AcpSession", () => {
   /** an agent whose prompt returns at once and hands back its context, for updates pushed after
    * the turn: Claude Code prompting itself when a background command exits */
@@ -460,11 +470,11 @@ describe("AcpSession", () => {
       for (let i = 0; i < 100 && w.session.status !== "working"; i++) await Bun.sleep(5);
       expect(w.session.status).toBe("working");
     };
-    return { fake, w, update, call, working };
+    return { fake, w, update, call, working, result: () => update(RESULT), replying: () => update(REPLYING) };
   }
 
   test("updates with no prompt out are a turn of the agent's own: framed, working, idle once its calls end and it is quiet", async () => {
-    const { w, update, call, working } = selfDriven();
+    const { w, update, call, working, result } = selfDriven();
     w.session.send("go");
     await w.idle();
     expect(w.session.status).toBe("idle");
@@ -482,16 +492,119 @@ describe("AcpSession", () => {
       content: [{ type: "content", content: { type: "text", text: "ok" } }],
     });
     await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "green" } });
+    await result();
     await w.idle();
     expect(w.session.status).toBe("idle");
-    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-end", "text-delta", "turn-end"]);
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-end", "text-delta", "usage", "turn-end"]);
     expect(w.events.at(-1)).toMatchObject({ type: "turn-end", stopReason: "end_turn" });
     expect(w.statuses.slice(-2)).toEqual(["working", "idle"]);
     await w.session.close();
   });
 
+  test("a turn of the agent's own outlasts the quiet while the model thinks, and ends on the quiet after its result", async () => {
+    const { w, update, call, working, result } = selfDriven();
+    w.session.send("go");
+    await w.idle();
+    const n = w.events.length;
+    await call();
+    await working();
+    await update({ sessionUpdate: "tool_call_update", toolCallId: "b1", status: "completed" });
+    // the model reads the result and thinks: nothing on the wire, for far longer than the settle
+    await Bun.sleep(150);
+    expect(w.session.status).toBe("working");
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-end"]);
+    await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "green" } });
+    await Bun.sleep(150);
+    expect(w.session.status).toBe("working");
+    await result();
+    await w.idle();
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-end", "text-delta", "usage", "turn-end"]);
+    await w.session.close();
+  });
+
+  test("the model starting a reply opens the agent's own turn ahead of its first word, and a second cycle keeps it open", async () => {
+    const { w, update, working, result, replying } = selfDriven();
+    w.session.send("go");
+    await w.idle();
+    const n = w.events.length;
+    // a task's notice reached the agent: the request is out and the model is thinking
+    await replying();
+    await working();
+    expect(w.types().slice(n)).toEqual(["turn-start", "usage"]);
+    await Bun.sleep(150);
+    expect(w.session.status).toBe("working");
+    await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "one is back" } });
+    await result();
+    // the next notice was already waiting: the model starts again inside the settle
+    await replying();
+    await Bun.sleep(150);
+    expect(w.session.status).toBe("working");
+    await result();
+    await w.idle();
+    expect(w.types().slice(n)).toEqual(["turn-start", "usage", "text-delta", "usage", "usage", "usage", "turn-end"]);
+    await w.session.close();
+  });
+
+  test("a result over a subagent's open call leaves the agent's own turn working", async () => {
+    const { w, update, call, working, result } = selfDriven();
+    w.session.send("go");
+    await w.idle();
+    const n = w.events.length;
+    // the agent sent a subagent to the background and ended its cycle while the subagent's call runs
+    await call();
+    await working();
+    await result();
+    await update({ sessionUpdate: "tool_call_update", toolCallId: "b1", status: "completed" });
+    // the subagent thinks between its calls
+    await Bun.sleep(150);
+    expect(w.session.status).toBe("working");
+    // its report woke the agent, whose own cycle then ends
+    await result();
+    await w.idle();
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "usage", "tool-end", "usage", "turn-end"]);
+    await w.session.close();
+  });
+
+  test("a turn of the agent's own whose result never comes is let go after the stall", async () => {
+    const { w, call, update, working } = selfDriven({ ownStallMs: 120 });
+    w.session.send("go");
+    await w.idle();
+    const n = w.events.length;
+    await call();
+    await working();
+    await update({ sessionUpdate: "tool_call_update", toolCallId: "b1", status: "completed" });
+    await Bun.sleep(60);
+    expect(w.session.status).toBe("working");
+    await w.idle();
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-end", "turn-end"]);
+    await w.session.close();
+  });
+
+  test("an agent that marks no end to a turn of its own ends it on the quiet alone, and its figures open none", async () => {
+    let ctx: acp.AgentContext | undefined;
+    let sid = "";
+    const fake = fakeAgent(async (p, client) => {
+      ctx = client;
+      sid = p.sessionId;
+      return { stopReason: "end_turn" };
+    });
+    const w = world(fake, codexSpec, 60_000, undefined, { ownSettleMs: 30 });
+    w.session.send("go");
+    await w.idle();
+    const update = (u: acp.SessionUpdate) =>
+      ctx!.notify(acp.methods.client.session.update, { sessionId: sid, update: u });
+    const n = w.events.length;
+    await update(REPLYING);
+    await Bun.sleep(20);
+    expect(w.session.status).toBe("idle");
+    await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "still here" } });
+    for (let i = 0; i < 100 && w.events.at(-1)?.type !== "turn-end"; i++) await Bun.sleep(5);
+    expect(w.types().slice(n)).toEqual(["usage", "turn-start", "text-delta", "turn-end"]);
+    await w.session.close();
+  });
+
   test("an input that arrives with nothing else is held, then sent once its call has been quiet", async () => {
-    const { w, update, working } = selfDriven({ ownSettleMs: 500, inputHoldMs: 40 });
+    const { w, update, working, result } = selfDriven({ ownSettleMs: 500, inputHoldMs: 40 });
     w.session.send("go");
     await w.idle();
     const n = w.events.length;
@@ -519,8 +632,9 @@ describe("AcpSession", () => {
       { type: "tool-update", toolId: "s1", title: "sleep 60", input: { command: "sleep 60" } },
     ]);
     await update({ sessionUpdate: "tool_call_update", toolCallId: "s1", status: "completed" });
+    await result();
     await w.idle();
-    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-update", "tool-end", "turn-end"]);
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-update", "tool-end", "usage", "turn-end"]);
     await w.session.close();
   });
 
@@ -574,8 +688,9 @@ describe("AcpSession", () => {
       ],
     });
     // the call has returned to the agent: its own turn settles without waiting on the command
+    await update(RESULT);
     for (let i = 0; i < 100 && w.events.at(-1)?.type !== "turn-end"; i++) await Bun.sleep(5);
-    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-update", "turn-end"]);
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-update", "usage", "turn-end"]);
     expect(w.events[n + 2]).toEqual({ type: "tool-update", toolId: "bg1", background: true });
     expect(w.session.status).toBe("idle");
     // what the command prints reaches the row while it runs
@@ -636,6 +751,7 @@ describe("AcpSession", () => {
         `Command running in background with ID: b1. Output is being written to: ${out}. You will be notified when it completes.`,
       ),
     });
+    await update(RESULT);
     for (let i = 0; i < 100 && w.events.at(-1)?.type !== "turn-end"; i++) await Bun.sleep(5);
     expect(w.session.holding).toBe(1);
     writeFileSync(out, "7 answers\n");
@@ -695,8 +811,9 @@ describe("AcpSession", () => {
       content: [{ type: "content", content: { type: "text", text: "Wakeup scheduled" } }],
     });
     // the call has returned to the agent: its own turn settles without waiting on the booking
+    await update(RESULT);
     for (let i = 0; i < 100 && w.events.at(-1)?.type !== "turn-end"; i++) await Bun.sleep(5);
-    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-update", "turn-end"]);
+    expect(w.types().slice(n)).toEqual(["turn-start", "tool-start", "tool-update", "usage", "turn-end"]);
     const booked = w.events[n + 2] as Extract<AgentEvent, { type: "tool-update" }>;
     expect(booked).toMatchObject({ toolId: "k1", background: true });
     expect(w.session.status).toBe("idle");
@@ -718,7 +835,9 @@ describe("AcpSession", () => {
     ]);
     expect(w.session.holding).toBe(0);
     expect(w.session.wakes).toBeNull();
+    await update(RESULT);
     for (let i = 0; i < 100 && w.events.at(-1)?.type !== "turn-end"; i++) await Bun.sleep(5);
+    expect(w.events.at(-1)).toMatchObject({ type: "turn-end", stopReason: "end_turn" });
     await w.session.close();
   });
 
@@ -781,7 +900,7 @@ describe("AcpSession", () => {
 
   test("a turn of the agent's own shows a held list at its end", async () => {
     let mode: PermissionMode = "plan";
-    const { w, update, working } = selfDriven({ mode: () => mode });
+    const { w, update, working, result } = selfDriven({ mode: () => mode });
     w.session.send("go");
     await w.idle();
     await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "splitting it" } });
@@ -789,6 +908,7 @@ describe("AcpSession", () => {
     // held in plan mode, as a list always is; the chip leaves plan mode before the turn settles
     w.session.note({ type: "handoff-proposed", id: "l1", pieces: [], mode: "plan", held: true, ts: 1 });
     mode = "auto";
+    await result();
     await w.idle();
     expect(w.events.findLast((e) => e.type === "handoff-shown")).toMatchObject({ id: "l1" });
     expect(w.session.status).toBe("waiting");

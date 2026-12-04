@@ -356,12 +356,29 @@ function onPickMove(e: MouseEvent) {
   if (changed) paintPick(el);
 }
 
+/** an element as the shell is told of it: who rendered it and where, and what it shows */
+function told(el: Element, { src, comp, call }: ReturnType<typeof pickedAt>) {
+  return {
+    component: comp,
+    file: src?.file ?? null,
+    line: src?.line ?? null,
+    callFile: call?.file ?? null,
+    callLine: call?.line ?? null,
+    selector: cssPath(el),
+    tag: el.tagName.toLowerCase(),
+    classes: (el as HTMLElement).className?.toString?.().slice(0, 200) ?? "",
+    text: el.textContent?.trim().slice(0, 120) ?? "",
+    html: el.outerHTML.slice(0, 600),
+    route: location.pathname + location.search,
+    element: traitsOf(el),
+  };
+}
+
 function onPickClick(e: MouseEvent) {
   e.preventDefault();
   e.stopPropagation();
   const el = shownEl ?? document.elementFromPoint(e.clientX, e.clientY);
   const picked = pickedAt(el ? fiberOf(el) : null);
-  const { src, comp, call } = picked;
   shift = e.shiftKey;
   const target = pickTarget(picked, shift);
   // a click ends the mode either way: an armed crosshair left over the page after the file opened
@@ -375,20 +392,26 @@ function onPickClick(e: MouseEvent) {
     verb: code ? "code" : "chat",
     // resolved here rather than in the shell: the fallback is the picker's rule, and the shell
     // should be able to trust that the site it is told about is one the message carries
-    site: target && target === call ? "call" : "source",
-    component: comp,
-    file: src?.file ?? null,
-    line: src?.line ?? null,
-    callFile: call?.file ?? null,
-    callLine: call?.line ?? null,
-    selector: cssPath(el),
-    tag: el.tagName.toLowerCase(),
-    classes: (el as HTMLElement).className?.toString?.().slice(0, 200) ?? "",
-    text: el.textContent?.trim().slice(0, 120) ?? "",
-    html: el.outerHTML.slice(0, 600),
-    route: location.pathname + location.search,
-    element: traitsOf(el),
+    site: target && target === picked.call ? "call" : "source",
+    ...told(el, picked),
   });
+}
+
+/** What a mark took in: the outermost elements lying whole inside its box, four at most, since a
+ * mark around a page is not a list of everything on it. A mark that holds none was drawn inside
+ * one element or over a gap, and names what is under its middle. */
+function markedIn(x: number, y: number, w: number, h: number): Element[] {
+  const out: Element[] = [];
+  const walk = (el: Element) => {
+    for (const c of Array.from(el.children)) {
+      const r = c.getBoundingClientRect();
+      if (r.width && r.height && r.left >= x && r.top >= y && r.right <= x + w && r.bottom <= y + h) out.push(c);
+      else walk(c);
+    }
+  };
+  walk(document.body);
+  const mid = out.length ? null : document.elementFromPoint(x + w / 2, y + h / 2);
+  return mid ? [mid] : out.slice(0, 4);
 }
 
 function onPickKey(e: KeyboardEvent) {
@@ -632,6 +655,13 @@ window.addEventListener("message", (e) => {
       break;
     case "pick-cancel":
       stopPicking();
+      break;
+    case "mark":
+      post({
+        type: "marked",
+        id: d.id,
+        elements: markedIn(...d.box).map((el) => told(el, pickedAt(fiberOf(el)))),
+      });
       break;
     case "highlight-file":
       highlightFile(d.path, d.ranges ?? null);

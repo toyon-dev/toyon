@@ -6,6 +6,7 @@
 // dispatching (and the schema strips the marker and anything else unexpected).
 
 import { z } from "zod";
+import { ATTACHMENT_LIMITS } from "../attachment.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
 
 declare global {
@@ -33,6 +34,9 @@ export type ShellToBridgeMsg =
    * swaps which source. Forwarded because the chord that arms the picker leaves focus in the
    * shell, where a keydown never reaches the frame at all. */
   | { type: "pick-mods"; alt: boolean; shift: boolean }
+  /** what a mark drawn over the page took in. `box` is the mark's bounds in the frame's own
+   * viewport, as left, top, width and height; the answer is a `marked` carrying the same `id`. */
+  | { type: "mark"; id: number; box: [number, number, number, number] }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }
@@ -117,6 +121,13 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     site: z.enum(["call", "source"]).default("source"),
   }),
   z.object({ type: z.literal("pick-cancel") }),
+  /** the answer to `mark`: the elements the mark took in, each as a pick would report it. Bounded
+   * by what one message holds of them, since the page is untrusted. */
+  z.object({
+    type: z.literal("marked"),
+    id: z.number(),
+    elements: z.array(pickedElementSchema).max(ATTACHMENT_LIMITS.pick),
+  }),
   z.object({
     type: z.literal("highlight-miss"),
     path: z.string(),

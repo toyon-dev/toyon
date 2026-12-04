@@ -269,15 +269,17 @@ function inside(path: string | null, roots: readonly string[]): string | null {
   return root ? path.slice(root.length + 1) : path;
 }
 
-/** ⌘E's click in a preview. The element joins the box written in for that frame, its paths made
- * relative to the checkout it was picked in so they read the same in whichever worktree the
- * message starts, and the keyboard goes back to the box, since the click left it in the frame. The
- * same element twice is one chip. */
-export function attachPick(store: Store, frameId: string, picked: PickedElement) {
-  store.dispatch({ a: "set-picking", v: false });
+/** say `text` in the box written in for frame `frameId` */
+export function noticeAtFrame(store: Store, frameId: string, text: string) {
+  const boxId = pickBox(store.getState(), frameId);
+  if (boxId) noticeIn(store, boxId, text);
+}
+
+/** a picked element as a chip in box `boxId`, its paths made relative to the checkout it was
+ * picked in so they read the same in whichever worktree the message starts. The same element twice
+ * is one chip. */
+function addPick(store: Store, boxId: string, frameId: string, picked: PickedElement) {
   const s = store.getState();
-  const boxId = pickBox(s, frameId);
-  if (!boxId) return;
   // what the page showed of the element is for searching the source when it recorded no file; the
   // agent reads the pick's markup instead
   const { classes: _classes, route: _route, element: _element, ...meta } = picked;
@@ -286,5 +288,30 @@ export function attachPick(store: Store, frameId: string, picked: PickedElement)
   const waiting = (s.local[boxId]?.attachments ?? []).some((a) => a.kind === "pick" && a.selector === pick.selector);
   if (!waiting && roomIn(store, boxId, "pick") > 0)
     store.dispatch({ a: "attach", id: boxId, items: [{ kind: "pick", key: crypto.randomUUID(), ...pick }] });
+}
+
+/** ⌘E's click in a preview. The element joins the box written in for that frame, and the keyboard
+ * goes back to the box, since the click left it in the frame. */
+export function attachPick(store: Store, frameId: string, picked: PickedElement) {
+  store.dispatch({ a: "set-picking", v: false });
+  const boxId = pickBox(store.getState(), frameId);
+  if (!boxId) return;
+  addPick(store, boxId, frameId, picked);
+  store.dispatch({ a: "focus-chat" });
+}
+
+/** A mark drawn over a preview. The elements it took in join the box written in for that frame,
+ * each as a pick would, and `picture` is handed that box for the still that goes with them. */
+export function attachMark(
+  store: Store,
+  frameId: string,
+  elements: readonly PickedElement[],
+  picture: (boxId: string) => void,
+) {
+  store.dispatch({ a: "set-marking", v: false });
+  const boxId = pickBox(store.getState(), frameId);
+  if (!boxId) return;
+  picture(boxId);
+  for (const el of elements) addPick(store, boxId, frameId, el);
   store.dispatch({ a: "focus-chat" });
 }

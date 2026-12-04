@@ -1,4 +1,4 @@
-import { isBusy, isLead, isOwned, parseBridgeMsg } from "@toyon/shared";
+import { isBusy, isLead, isOwned, type PickedElement, parseBridgeMsg } from "@toyon/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { previewBus } from "../../app/previewBus.ts";
 import { nextSeq } from "../../state/actions/file.ts";
@@ -34,6 +34,7 @@ import { bridgeThemeMsg } from "../../theme.ts";
 import { cx } from "../../ui/cx.ts";
 import { useDragResize, usePersisted } from "../../ui/hooks.ts";
 import { hasToken } from "../../ws.ts";
+import { Mark } from "./Mark.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 
 /** read once at load (the token arrives in the URL fragment); calling it during render would write storage */
@@ -90,6 +91,7 @@ import { NewProject } from "./NewProject.tsx";
 import { Setup } from "./Setup.tsx";
 import { useSizeReadout } from "./sizeReadout.ts";
 import { UpdatedCard } from "./UpdatedCard.tsx";
+import { useMark } from "./useMark.ts";
 import { waitingText } from "./waiting.ts";
 import "./center.css";
 import { wantsLinks } from "../../state/links.ts";
@@ -224,6 +226,10 @@ export function Center({
 
   // navigate a dead frame again: on another machine with a fresh code, since the one in its
   // address was spent by the request that opened it
+  // the marks whose elements the page has yet to answer with, by the number each was asked under
+  const markSeq = useRef(0);
+  const markWaits = useRef(new Map<number, (elements: PickedElement[]) => void>());
+
   const reopen = useRef((id: string) => renavigate(frameRefs.current.get(id)));
   useEffect(() => {
     previewBus.post = (id, m) => {
@@ -234,6 +240,19 @@ export function Center({
       for (const [id, f] of frameRefs.current)
         f.contentWindow?.postMessage({ __toyon: true, ...m }, originRefs.current.get(id) ?? "*");
     };
+    previewBus.marked = (id, box) =>
+      new Promise((resolve) => {
+        const seq = ++markSeq.current;
+        const done = (elements: PickedElement[]) => {
+          markWaits.current.delete(seq);
+          resolve(elements);
+        };
+        markWaits.current.set(seq, done);
+        // a page still holding an older bridge, or one with none, never answers: the picture goes
+        // without its elements rather than not at all
+        setTimeout(() => done([]), 500);
+        previewBus.post(id, { type: "mark", id: seq, box });
+      });
   }, []);
 
   // attribute bridge messages to their worktree via event.source, validate, dispatch
@@ -332,6 +351,9 @@ export function Center({
           }
           case "pick-cancel":
             dispatch({ a: "set-picking", v: false });
+            break;
+          case "marked":
+            markWaits.current.get(d.id)?.(d.elements);
             break;
           case "drag-files":
             // the pointer is inside a preview, which is the centre, or just left it for another
@@ -532,6 +554,7 @@ export function Center({
   const frameShown = shownId !== null && !setupRepo && !watching && !notesPage && !bare && !chatCentred;
   // the frames' box is the app's window: its size is read off it for the bar
   const [framesEl, setFramesEl] = useState<HTMLDivElement | null>(null);
+  const mark = useMark(frameShown ? shownId : null, frameRefs);
   const sayPreviewSize = useCallback((text: string | null) => dispatch({ a: "preview-size", text }), [dispatch]);
   useSizeReadout(framesEl, frameShown, sayPreviewSize);
 
@@ -653,6 +676,7 @@ export function Center({
               style={{ display: frameShown && f.id === shownId ? "block" : "none" }}
             />
           ))}
+          {mark && <Mark ready={mark.ready} onMark={mark.finish} />}
           {/* the page stands in for every pane below: it is about a project that is not one of them;
               the release notes stand for everything but it, over whatever row is underneath */}
           {newProject ? (

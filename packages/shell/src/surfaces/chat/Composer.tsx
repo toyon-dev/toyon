@@ -33,7 +33,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "
 import { clipboardOfferDone, useCopied } from "../../app/clipboardOffer.ts";
 import { globalOfferDue } from "../../app/globalInstall.ts";
 import { installOfferDone, installOfferDue, useInstallOffered, useInstallPrompt } from "../../app/installOffer.ts";
-import { previewBus, togglePick } from "../../app/previewBus.ts";
+import { previewBus, toggleMark, togglePick } from "../../app/previewBus.ts";
 import { installMsg } from "../../state/actions/agent.ts";
 import { copyText } from "../../state/actions/deps.ts";
 import { daemonHost, openedOnDaemonMachine } from "../../state/actions/editor.ts";
@@ -66,6 +66,7 @@ import { ghostOf, useListNav } from "../../ui/listNav.ts";
 import { useContextMenu, useMenu } from "../../ui/menu.ts";
 import { Ring } from "../../ui/Ring.tsx";
 import { tip } from "../../ui/Tooltip.tsx";
+import { canCapture } from "../center/capture.ts";
 import { greenfieldContext } from "../center/greenfield.ts";
 import { canPull, originNote } from "../chips/baseNote.ts";
 import { EffortChip } from "../chips/EffortChip.tsx";
@@ -451,6 +452,7 @@ export function Composer({
   };
   const activeMode = active?.worktree.mode ?? DEFAULT_PERMISSION_MODE;
   const picking = useStore((s) => s.picking);
+  const marking = useStore((s) => s.marking);
   const termOpen = useStore((s) => s.layout.term);
   const trouble = procTrouble(active?.procs ?? []);
   const cm = useContextMenu("composer");
@@ -2237,6 +2239,18 @@ export function Composer({
                 on={picking === "chat"}
                 disabled={!frameId}
                 onClick={() => frameId && togglePick(frameId, picking, dispatch, "chat")}
+              />
+            )}
+            {/* only where the browser can take the picture: a button that could only say no is
+              worse than none, and the key says it in the box for anyone who presses it */}
+            {!greenfield && !chatCentred && !outside && !onScreen && !project && canCapture() && (
+              <IconButton
+                icon="mark"
+                label="Mark the page to attach a picture of it"
+                hint={chord("mark")}
+                on={marking}
+                disabled={!frameId}
+                onClick={() => frameId && toggleMark(frameId, picking, marking, dispatch)}
               />
             )}
             {/* the send where return breaks the line: a touch window, and last in the row, under

@@ -26,6 +26,22 @@ For a shared control, such as a `<button>` inside your own `Button` component, t
 
 The picker draws an outline and never changes the page.
 
+## Marking the page
+
+Press <kbd>⌘⇧S</kbd>, or the mark button in the chat box. The browser asks to share the tab. Allow it, then drag a loop around an area, or click one element. <kbd>Esc</kbd> cancels.
+
+Your message gets:
+
+- a picture of the preview as it was on screen, with the mark drawn on it,
+- a chip for each element that is whole inside the mark, four at most. If no element is whole inside it, the chip is the element under the middle of the mark.
+
+A chip from a mark is the same as a chip from the picker.
+
+- The browser asks each time. It does not remember the answer.
+- The browser shows a sharing bar while the mark is armed. The preview is shorter until the mark is done.
+- Anything Toyon draws over the preview is in the picture.
+- Marking needs Chrome, Edge or another Chromium browser, at `localhost` or an `https` address.
+
 ## When the page is empty
 
 If the server crashed or never answered, a card replaces the page with the reason and the last lines of its output.
@@ -35,6 +51,6 @@ If the server crashed or never answered, a card replaces the page with the reaso
 
 ## Limits
 
-- No screenshots of the frame. A page cannot capture itself, so the picker sends markup and text.
+- No picture of the preview in Firefox or Safari. They cannot share a single tab with a page. Use the picker there.
 - No network panel. Use your browser's devtools on the frame.
 - No shared logins. Each copy has its own cookies, so a new chat's app starts signed out, and an OAuth provider cannot redirect into a preview. See [backends.md](backends.md#a-database-per-copy).

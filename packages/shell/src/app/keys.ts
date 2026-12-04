@@ -11,6 +11,7 @@ import {
 } from "@toyon/shared";
 import { useEffect } from "react";
 import { markUnread, worktreeActions } from "../state/actions/worktree.ts";
+import { noticeAtFrame } from "../state/attach.ts";
 import { useSock, useStoreInstance } from "../state/context.tsx";
 import {
   type Action,
@@ -29,9 +30,10 @@ import {
   zenShowsFile,
 } from "../state/store.ts";
 import { viewedStep } from "../state/viewed.ts";
+import { canCapture, NO_CAPTURE } from "../surfaces/center/capture.ts";
 import { isInstalledApp } from "../surfaces/util.ts";
 import { type PaneKind, paneInHand } from "../ui/Pane.tsx";
-import { previewBus, togglePick } from "./previewBus.ts";
+import { previewBus, toggleMark, togglePick } from "./previewBus.ts";
 import { createHeldRun, createWalkPeek } from "./railPeek.ts";
 import { railWalk } from "./railWalk.ts";
 import { unseenJump } from "./unseenJump.ts";
@@ -134,7 +136,7 @@ export function useChords() {
       const onFile = zenShowsFile(s);
       const inZen = s.zen && !isChatCentred(s) && !onFile;
       const chord = inZen ? zenChord(pressed) : pressed;
-      if (inZen && !s.overlay && !s.picking && !(chord && ZEN_CHORDS.has(chord.id))) return;
+      if (inZen && !s.overlay && !s.picking && !s.marking && !(chord && ZEN_CHORDS.has(chord.id))) return;
       // a panel's chord shuts the panel when it is on screen, and zen on a file has none on
       // screen: there the chord always asks for the panel, with the keyboard in it
       const up = (open: boolean) => open && !onFile;
@@ -257,6 +259,14 @@ export function useChords() {
             if (id) togglePick(id, s.picking, dispatch, chord.id === "pick" ? "chat" : "code");
             break;
           }
+          case "mark": {
+            const id = previewIdOf(s);
+            if (!id) break;
+            // said where the hand is, in the box the picture would have gone to
+            if (canCapture()) toggleMark(id, s.picking, s.marking, dispatch);
+            else noticeAtFrame(store, id, NO_CAPTURE);
+            break;
+          }
           case "search":
             if (s.activeId) dispatch({ a: "toggle", overlay: { kind: "search" } });
             break;
@@ -359,7 +369,7 @@ export function useChords() {
           const id = previewIdOf(s);
           if (id) previewBus.post(id, { type: "pick-cancel" });
           dispatch({ a: "set-picking", v: false });
-        }
+        } else if (s.marking) dispatch({ a: "set-marking", v: false });
         // the release notes, or an archived worktree's page: back to the row it is over
         else if (s.notesPage) dispatch({ a: "close-release-notes" });
         else if (s.archivedPage) dispatch({ a: "close-archived" });

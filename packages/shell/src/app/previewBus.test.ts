@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { ShellToBridgeMsg } from "@toyon/shared";
 import type { Action } from "../state/store.ts";
-import { previewBus, togglePick } from "./previewBus.ts";
+import { previewBus, toggleMark, togglePick } from "./previewBus.ts";
 
 const idle = previewBus.post;
 afterEach(() => {
@@ -37,5 +37,25 @@ describe("togglePick", () => {
     togglePick("a", "chat", r.dispatch, "code");
     expect(r.posted).toEqual([{ type: "pick-start", verb: "code" }]);
     expect(r.acts).toEqual([{ a: "set-picking", v: "code" }]);
+  });
+});
+
+describe("toggleMark", () => {
+  test("from rest it arms, and the page is told nothing: the mark is drawn over the frame", () => {
+    const r = recorder();
+    toggleMark("a", false, false, r.dispatch);
+    expect(r.posted).toEqual([]);
+    expect(r.acts).toEqual([{ a: "set-marking", v: true }]);
+  });
+  test("armed, it disarms", () => {
+    const r = recorder();
+    toggleMark("a", false, true, r.dispatch);
+    expect(r.acts).toEqual([{ a: "set-marking", v: false }]);
+  });
+  test("an armed picker is called off in the page first", () => {
+    const r = recorder();
+    toggleMark("a", "chat", false, r.dispatch);
+    expect(r.posted).toEqual([{ type: "pick-cancel" }]);
+    expect(r.acts).toEqual([{ a: "set-marking", v: true }]);
   });
 });

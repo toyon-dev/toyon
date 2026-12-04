@@ -18,7 +18,7 @@ import {
 } from "@toyon/shared";
 import { openCard } from "../surfaces/chat/cards.ts";
 import { openHandoff } from "../surfaces/chat/handoff.ts";
-import { addToChat, attachPick } from "./attach.ts";
+import { addToChat, attachMark, attachPick } from "./attach.ts";
 import { createStore } from "./context.tsx";
 import { openFromOutside } from "./openOutside.ts";
 import { outBoxId, outBoxOf, readyToGo } from "./outbox.ts";
@@ -4222,6 +4222,40 @@ describe("attach a pick", () => {
     attachPick(store, "gone-1", { ...picked, selector: "nav" });
     expect(store.getState().local.sp?.attachments).toHaveLength(1);
     expect(store.getState().local["gone-1"]?.attachments ?? []).toHaveLength(0);
+  });
+  test("a mark's elements join the box its picture is handed, each once, and marking ends", () => {
+    const store = createStore(run([hello(wt("a")), { a: "set-marking", v: true }]));
+    const asked = store.getState().focusChat;
+    const boxes: string[] = [];
+    attachMark(store, "a", [picked, { ...picked, selector: "nav" }, picked], (boxId) => boxes.push(boxId));
+    const s = store.getState();
+    expect(s.marking).toBe(false);
+    expect(boxes).toEqual(["a"]);
+    expect(s.local.a?.attachments.map((x) => (x.kind === "pick" ? x.selector : x.kind))).toEqual([
+      "main > button",
+      "nav",
+    ]);
+    // one mark, one hand back to the box, however many elements it took in
+    expect(s.focusChat).toBe(asked + 1);
+  });
+  test("a mark over a frame nobody lists ends the mode and attaches nothing", () => {
+    const store = createStore(run([hello(wt("a")), { a: "set-marking", v: true }]));
+    const boxes: string[] = [];
+    attachMark(store, "gone-1", [picked], (boxId) => boxes.push(boxId));
+    expect(store.getState().marking).toBe(false);
+    expect(boxes).toEqual([]);
+  });
+  test("the picker and the mark are never armed together: both take the next press on the page", () => {
+    expect(run([hello(wt("a")), { a: "set-picking", v: "chat" }, { a: "set-marking", v: true }])).toMatchObject({
+      picking: false,
+      marking: true,
+    });
+    expect(run([hello(wt("a")), { a: "set-marking", v: true }, { a: "set-picking", v: "code" }])).toMatchObject({
+      picking: "code",
+      marking: false,
+    });
+    // letting one go leaves the other as it was
+    expect(run([hello(wt("a")), { a: "set-marking", v: true }, { a: "set-picking", v: false }]).marking).toBe(true);
   });
 });
 

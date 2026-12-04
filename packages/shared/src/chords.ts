@@ -18,6 +18,7 @@ export type ChordId =
   | "keys"
   | "pick"
   | "inspect"
+  | "mark"
   | "zen"
   | "new"
   | "terminal"
@@ -142,6 +143,9 @@ export const CHORDS: readonly Chord[] = [
   // ⌘I is the same picker with the source as the click and ⌥ back to the chat: ⌘E adds an element
   // to the message, ⌘I jumps to its code, a key short of the browser's ⌘⌥I
   { id: "inspect", key: "i" },
+  // the pick's third verb, and a picture where the other two carry markup: ⇧ on the browser's
+  // own save key, which no browser that can capture a tab has taken
+  { id: "mark", key: "s", shift: true },
   { id: "zen", key: "." },
   {
     id: "new",

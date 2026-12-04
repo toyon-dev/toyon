@@ -33,4 +33,29 @@ describe("bridge messages", () => {
       title: "Pricing",
     });
   });
+
+  test("a mark's answer carries its elements as picks, bounded: the page is untrusted", () => {
+    const element = {
+      component: null,
+      file: null,
+      line: null,
+      tag: "section",
+      selector: "#card-a",
+      classes: "card",
+      text: "Card A",
+      html: '<section class="card" id="card-a">Card A</section>',
+      route: "/",
+      element: { tag: "section", id: "card-a", classes: ["card"], text: "Card A", attrs: [] },
+    };
+    const marked = (elements: unknown) => parseBridgeMsg({ __toyon: true, type: "marked", id: 3, elements });
+    expect(marked([element])).toMatchObject({
+      type: "marked",
+      id: 3,
+      elements: [{ selector: "#card-a", callFile: null }],
+    });
+    expect(marked([])).toEqual({ type: "marked", id: 3, elements: [] });
+    expect(marked(Array.from({ length: 9 }, () => element))).toBeNull();
+    expect(marked([{ ...element, selector: 7 }])).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "marked", elements: [element] })).toBeNull();
+  });
 });

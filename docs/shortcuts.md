@@ -85,6 +85,7 @@ Each feature with how to reach it. The short list and the automatic features are
 | Back and forward | <kbd>⌘[</kbd> and <kbd>⌘]</kbd>. |
 | Full window | <kbd>⌘.</kbd> shows the preview alone. |
 | Pick an element | <kbd>⌘E</kbd> and <kbd>⌘I</kbd>. See [using.md](using.md#ask-for-a-change). |
+| Mark the page | <kbd>⌘⇧S</kbd>. Attaches a picture of the preview with your mark on it. See [preview.md](preview.md#marking-the-page). |
 
 ## App
 

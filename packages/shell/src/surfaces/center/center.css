@@ -30,6 +30,32 @@
     /* the drop marker (base, .drop-over) is drawn over this area, not over the panes below it */
     position: relative;
   }
+  /* the armed mark: a sheet over the frame that takes the press the page would have had. It waits
+     under the browser's own question with the plain pointer, and shows the crosshair once a mark
+     can be pictured. Nothing is painted on it but the stroke, since whatever lies over the frame
+     is in the picture. Positioned, and after the frames in the markup, which puts it over them
+     with no z-index: a frame is in the flow. */
+  .center-mark {
+    position: absolute;
+    inset: 0;
+    outline: none;
+    /* a drag on a touch screen draws, where it would otherwise scroll the shell */
+    touch-action: none;
+  }
+  .center-mark-ready {
+    cursor: crosshair;
+  }
+  .center-mark-ink {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    fill: none;
+    stroke: var(--accent);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
   .frames-wrap {
     flex: 1;
     min-height: 0;

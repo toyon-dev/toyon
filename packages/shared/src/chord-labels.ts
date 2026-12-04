@@ -38,6 +38,7 @@ export const CHORD_LABELS: Record<ChordId, ChordLabel> = {
   chats: { label: "search in chats", section: "Find" },
   pick: { label: "element to chat", section: "Preview" },
   inspect: { label: "element to code", section: "Preview" },
+  mark: { label: "picture to chat", section: "Preview" },
   zen: { label: "full-bleed preview", section: "Preview" },
   routes: { label: "go to page", section: "Preview" },
   reload: { label: "reload the preview", section: "Preview" },

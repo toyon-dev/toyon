@@ -916,6 +916,9 @@ export interface State {
   sharing: string | null;
   /** the armed element picker's verb: ⌘E's chat, ⌘I's code */
   picking: PickVerb | false;
+  /** the mark is armed: the next press over the preview draws on it, and what is drawn goes to the
+   * chat as a picture. Never armed beside the picker, since both take the same press. */
+  marking: boolean;
   overlay: Overlay | null;
   /** a sub-picker (theme, appearance) was opened from a palette: esc goes back there with the query restored */
   paletteReturn: { mode: "commands" | "quick-open" | "keys"; q: string } | null;
@@ -1192,6 +1195,7 @@ export function initialState(opts: InitialOpts): State {
     dragFiles: null,
     sharing: null,
     picking: false,
+    marking: false,
     overlay: null,
     paletteReturn: null,
     incompatible: false,
@@ -1925,6 +1929,7 @@ export type Action =
   | { a: "drag-files"; v: DropZone | null }
   | { a: "sharing"; v: string | null }
   | { a: "set-picking"; v: PickVerb | false }
+  | { a: "set-marking"; v: boolean }
   | { a: "preview-size"; text: string | null }
   /** open an overlay (closes any other); palettes forget a pending return, sub-pickers keep it */
   | { a: "open"; overlay: Overlay }
@@ -2745,7 +2750,9 @@ function reduce(s: State, action: Action): State {
     case "sharing":
       return s.sharing === action.v ? s : { ...s, sharing: action.v };
     case "set-picking":
-      return { ...s, picking: action.v };
+      return { ...s, picking: action.v, marking: action.v ? false : s.marking };
+    case "set-marking":
+      return s.marking === action.v ? s : { ...s, marking: action.v, picking: action.v ? false : s.picking };
     case "preview-size":
       return s.previewSize === action.text ? s : { ...s, previewSize: action.text };
     case "open":

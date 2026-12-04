@@ -107,6 +107,11 @@ async function attachImages(store: Store, boxId: string | null, files: File[]) {
   else if (files.length > room) noticeIn(store, boxId, `kept ${room} of ${files.length}: ${limitMessage("image")}`);
 }
 
+/** a picture of the preview, attached as a pasted one would be */
+export function attachShot(store: Store, boxId: string, blob: Blob) {
+  void attachImages(store, boxId, [new File([blob], "preview.png", { type: blob.type })]);
+}
+
 /** the clipboard's offer, taken: the chip a paste of it would have made */
 export function attachCopied(store: Store, boxId: string, copied: Copied) {
   if (copied.kind === "image")

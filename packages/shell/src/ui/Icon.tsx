@@ -13,6 +13,7 @@ export type IconName =
   | "reload"
   | "pick"
   | "inspect"
+  | "mark"
   | "terminal"
   | "close"
   | "edit"
@@ -79,6 +80,9 @@ const ICON_PATHS: Record<IconName, string> = {
   // a pointer over a box left open at its corner: the devtools element select, which is what ⌘I is.
   // The crosshair stays the chat's pick, so the two buttons never read as one control in two places
   inspect: "M6.5 13.5h-3a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v3 M8.2 8.2l5.3 2-2.3.9-.9 2.3z",
+  // a loop drawn by hand, its end run on past its start: the mark around a thing on the page.
+  // Open and off round, so it never reads as the pick's ring beside it
+  mark: "M9.6 5.3C7.3 4.3 4.4 5.2 3.4 7.4 2.3 9.9 4.1 12.6 7.1 13c3.3.4 6.4-1.7 6.7-4.7.3-3.2-2.6-5.6-6.2-5.3",
   // a prompt: chevron + cursor line
   terminal:
     "M2 3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1z M4.8 5.6 7.4 8l-2.6 2.4 M8.6 10.6h2.8",

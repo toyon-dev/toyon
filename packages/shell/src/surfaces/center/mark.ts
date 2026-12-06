@@ -94,6 +94,30 @@ export function drawOutline(ctx: CanvasRenderingContext2D, box: Box, scale: numb
   return true;
 }
 
+/**
+ * How a mark's picture joins the box: the elements it is the picture of, what was drawn on it,
+ * and the chip it stands behind. `named` are the elements the mark took in and `added` those of
+ * them that went into the box as chips of their own.
+ *
+ * The picture is tied only when every element it took in is new to the box. One already waiting
+ * was picked at another time and may have a picture of its own: tying this one to it would put it
+ * ahead of the first, taking its chip and its number, and on another page with the same layout the
+ * selector is another element's altogether. Such a picture goes in as a plain one.
+ */
+export function markTie(
+  mark: Mark,
+  named: readonly { selector: string }[],
+  added: readonly { selector: string; key: string }[],
+): { shows?: string[]; drawn?: "ring"; after?: string } {
+  const [first, ...rest] = added;
+  const fresh = first !== undefined && added.length === named.length;
+  return {
+    ...(fresh ? { shows: added.map((a) => a.selector) } : {}),
+    ...(mark.kind === "point" ? { drawn: "ring" as const } : {}),
+    ...(fresh && !rest.length ? { after: first.key } : {}),
+  };
+}
+
 /** whether the page names the same elements under a mark as it did before, in the same order: it
  * does not when the page has moved under the mark in between */
 export function sameElements(a: readonly PickedElement[], b: readonly PickedElement[]): boolean {

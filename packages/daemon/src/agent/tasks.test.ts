@@ -56,6 +56,33 @@ describe("taskText", () => {
     ).toBe('TypeError: x is undefined\n\nimage shot.png\n\nfile run.jsonl\n\nelement <Button> "Save"');
     expect(taskText("")).toBe("");
   });
+  test("a picked element's own picture adds nothing to name a chat from", () => {
+    const pick = {
+      kind: "pick" as const,
+      component: "PriceBadge",
+      file: null,
+      line: null,
+      callFile: null,
+      callLine: null,
+      tag: "span",
+      selector: "#price",
+      text: "$12",
+      html: "",
+    };
+    const image = {
+      kind: "image" as const,
+      name: "preview.png",
+      mimeType: "image/png" as const,
+      upload: "u1",
+      bytes: 1,
+      width: 1,
+      height: 1,
+    };
+    expect(taskText("", [pick, { ...image, shows: ["#price"] }])).toBe('element <PriceBadge> "$12"');
+    // a picture with no element beside it is all there is to go on
+    expect(taskText("", [{ ...image, shows: ["#gone"] }])).toBe("image preview.png");
+    expect(taskText("", [pick, image])).toBe('element <PriceBadge> "$12"\n\nimage preview.png');
+  });
 });
 
 describe("parseName", () => {

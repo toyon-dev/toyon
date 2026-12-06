@@ -317,12 +317,21 @@ export function attachPick(
 
 /** A mark made over a preview. The elements it took in join the box written in for that frame,
  * each as a pick would. Answers with that box, for the picture that goes with them and anything
- * said about it, or null when the frame has none. */
-export function attachMark(store: Store, frameId: string, elements: readonly PickedElement[]): string | null {
+ * said about it, and with the elements that went in as chips of their own: one already waiting
+ * was picked at another time, maybe on another page, and this mark's picture is not its picture.
+ * Null when the frame has no box. */
+export function attachMark(
+  store: Store,
+  frameId: string,
+  elements: readonly PickedElement[],
+): { boxId: string; added: Array<{ selector: string; key: string }> } | null {
   store.dispatch({ a: "set-marking", v: false });
   const boxId = pickBox(store.getState(), frameId);
   if (!boxId) return null;
-  for (const el of elements) addPick(store, boxId, frameId, el);
+  const added = elements.flatMap((el) => {
+    const key = addPick(store, boxId, frameId, el);
+    return key ? [{ selector: el.selector, key }] : [];
+  });
   store.dispatch({ a: "focus-chat" });
-  return boxId;
+  return { boxId, added };
 }

@@ -103,7 +103,7 @@ export function PhonePreview({
       .then(async (made) => {
         setTaking(false);
         // it goes where a mark's picture does, as a mark that took nothing in
-        const boxId = attachMark(store, id, []);
+        const boxId = attachMark(store, id, [])?.boxId;
         if (!boxId) return;
         toChat();
         if (made instanceof Error) return noticeIn(store, boxId, made.message);

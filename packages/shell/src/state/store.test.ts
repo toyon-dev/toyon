@@ -4296,8 +4296,14 @@ describe("attach a pick", () => {
   test("a mark's elements join the frame's box, each once, and marking ends", () => {
     const store = createStore(run([hello(wt("a")), { a: "set-marking", v: "armed" }]));
     const asked = store.getState().focusChat;
-    expect(attachMark(store, "a", [picked, { ...picked, selector: "nav" }, picked])).toBe("a");
+    const at = attachMark(store, "a", [picked, { ...picked, selector: "nav" }, picked]);
     const s = store.getState();
+    // it says which of them went in as chips: the third was the first again
+    expect(at).toEqual({
+      boxId: "a",
+      added: s.local.a!.attachments.map((x) => ({ selector: x.kind === "pick" ? x.selector : "", key: x.key })),
+    });
+    expect(attachMark(store, "a", [picked])).toEqual({ boxId: "a", added: [] });
     expect(s.marking).toBe(false);
     expect(s.local.a?.attachments.map((x) => (x.kind === "pick" ? x.selector : x.kind))).toEqual([
       "main > button",

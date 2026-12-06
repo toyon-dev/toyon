@@ -21,7 +21,14 @@ export const namePrompt = (task: string) =>
  * text. Empty when there is nothing to name from, and then no name is asked for. */
 export function taskText(text: string, attachments: readonly AttachmentInput[] = []): string {
   if (text.trim()) return text;
-  return attachments.map(attachmentText).join("\n\n");
+  // a picture of the preview taken with a picked element says nothing the element does not, and
+  // its name is the same on every one: a chat named from it would be named "preview"
+  const picked = new Set(attachments.flatMap((a) => (a.kind === "pick" ? [a.selector] : [])));
+  const rides = (a: AttachmentInput) => a.kind === "image" && (a.shows ?? []).some((sel) => picked.has(sel));
+  return attachments
+    .filter((a) => !rides(a))
+    .map(attachmentText)
+    .join("\n\n");
 }
 
 function attachmentText(a: AttachmentInput): string {

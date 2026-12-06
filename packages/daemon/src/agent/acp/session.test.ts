@@ -2833,6 +2833,31 @@ describe("AcpSession", () => {
     await w.session.close();
   });
 
+  test("an agent without image support is sent a picked element without its picture, and nothing is said of it", async () => {
+    const fake = fakeAgent(say("ok"));
+    const w = world(fake);
+    // pointing at the element made the picture: the element is what was attached, and it goes
+    w.session.send("bigger", { attachments: [pick, { ...(await shot("preview.png")), shows: [pick.selector] }] });
+    await w.idle();
+    expect(w.types()).not.toContain("agent-error");
+    const first = fake.prompts[0]!.prompt as Array<{ type: string; text?: string }>;
+    expect(first.map((b) => b.type)).toEqual(["text", "text"]);
+    expect(first[0]!.text).toStartWith("An element the user picked in the preview: <Button />");
+    // a picture attached by hand beside it is still said, and counted alone
+    w.session.send("and this", {
+      attachments: [pick, { ...(await shot("preview.png")), shows: [pick.selector] }, await shot()],
+    });
+    await w.idle();
+    expect(w.events.filter((e) => e.type === "agent-error")).toMatchObject([
+      { message: "Claude does not accept images; the message went without it" },
+    ]);
+    // and so is a picture of the preview whose element did not come along
+    w.session.send("or this", { attachments: [{ ...(await shot("preview.png")), shows: ["nav"] }] });
+    await w.idle();
+    expect(w.events.filter((e) => e.type === "agent-error")).toHaveLength(2);
+    await w.session.close();
+  });
+
   test("ask() runs a side session with its own system prompt in a read-only mode; the main transcript is untouched", async () => {
     const fake = fakeAgent(
       async (p, client) => {

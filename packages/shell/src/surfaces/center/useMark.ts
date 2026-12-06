@@ -1,11 +1,11 @@
 import { useCallback } from "react";
 import { previewBus } from "../../app/previewBus.ts";
-import { attachMark, noticeIn, pickKey } from "../../state/attach.ts";
+import { attachMark, noticeIn } from "../../state/attach.ts";
 import { useDispatch, useStore, useStoreInstance } from "../../state/context.tsx";
 import type { MarkMode } from "../../state/store.ts";
 import { useOnChange } from "../../ui/hooks.ts";
 import { attachShot } from "../chat/useIntake.ts";
-import { askedOf, cropOf, drawRing, type Mark } from "./mark.ts";
+import { askedOf, cropOf, drawRing, type Mark, markTie } from "./mark.ts";
 import { canvasOf, cut, leftOut, pngOf } from "./picture.ts";
 
 /**
@@ -59,18 +59,12 @@ export function useMark(
           if (!store.getState().marking) return;
           // a mark over bare page names the page itself, which says nothing the picture does not
           const named = elements.filter((el) => el.tag !== "html" && el.tag !== "body");
-          const boxId = attachMark(store, frameId, named);
-          if (!boxId) return;
+          const at = attachMark(store, frameId, named);
+          if (!at) return;
+          const { boxId } = at;
           attached?.();
           if (made instanceof Error) return noticeIn(store, boxId, made.message);
-          // the picture names the elements it was taken with, and stands behind the one it is
-          // the picture of, so the two read as one thing in the box and to the agent
-          const [only, ...more] = named;
-          await attachShot(store, boxId, made.blob, "preview.png", {
-            ...(only ? { shows: named.map((el) => el.selector) } : {}),
-            ...(mark.kind === "point" ? { drawn: "ring" as const } : {}),
-            after: only && !more.length ? pickKey(store.getState(), boxId, only.selector) : undefined,
-          });
+          await attachShot(store, boxId, made.blob, "preview.png", markTie(mark, named, at.added));
           // said once the chip is in: attaching clears what the box said
           if (made.said) noticeIn(store, boxId, made.said);
         },

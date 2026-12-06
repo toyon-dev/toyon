@@ -1416,14 +1416,21 @@ export class AcpSession implements AgentAdapter {
   /** the attachments this connection will take, and the visible note when it will not take the
    * images among them */
   private carried(live: Live, stored: Stored[]): Stored[] {
-    const images = live.conn.acceptsImages ? 0 : stored.filter((s) => s.ref.kind === "image").length;
-    if (!images) return stored;
+    if (live.conn.acceptsImages) return stored;
+    // A picture of the preview taken with a picked element that is going out beside it was not
+    // attached by hand: pointing at the element made it, and the element still goes, with its
+    // file, line and markup. Said of every pick, the line below would be a row of noise on each
+    // message to an agent that reads no pictures.
+    const picked = new Set(stored.flatMap((s) => (s.ref.kind === "pick" ? [s.ref.selector] : [])));
+    const rides = (s: Stored) => s.ref.kind === "image" && (s.ref.shows ?? []).some((sel) => picked.has(sel));
+    const images = stored.filter((s) => s.ref.kind === "image" && !rides(s)).length;
     // visible rather than silent: the rest still goes, the person sees why the image did not
-    this.emit({
-      type: "agent-error",
-      message: `${live.conn.spec.name} does not accept images; the message went without ${images === 1 ? "it" : "them"}`,
-      ts: Date.now(),
-    });
+    if (images)
+      this.emit({
+        type: "agent-error",
+        message: `${live.conn.spec.name} does not accept images; the message went without ${images === 1 ? "it" : "them"}`,
+        ts: Date.now(),
+      });
     return stored.filter((s) => s.ref.kind !== "image");
   }
 

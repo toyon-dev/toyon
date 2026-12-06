@@ -60,7 +60,7 @@ export async function attachWidths(store: Store, id: string, done?: () => void, 
     }
   }
   // they go where a mark's picture does, as a mark that took nothing in
-  const boxId = attachMark(store, id, []);
+  const boxId = attachMark(store, id, [])?.boxId;
   if (!boxId) return;
   done?.();
   for (const { name, blob } of drawn) await d.attach(boxId, blob, name);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PickedElement } from "@toyon/shared";
-import { askedOf, boxOf, cropOf, markOf, outlineOf, sameElements } from "./mark.ts";
+import { askedOf, boxOf, cropOf, markOf, markTie, outlineOf, sameElements } from "./mark.ts";
 
 const element = (selector: string) => ({ selector }) as PickedElement;
 
@@ -42,6 +42,30 @@ describe("a mark over the preview", () => {
     expect(outlineOf([-50, 600, 2000, 400], 1, 980, 689)).toEqual([1.5, 601.5, 977, 86]);
     // and one that is not in the picture has none
     expect(outlineOf([100, 700, 200, 100], 2, 1960, 1378)).toBeNull();
+  });
+
+  test("a mark's picture is tied to the elements it took in, when all of them are new to the box", () => {
+    const point = { kind: "point" as const, at: [10, 10] as const };
+    const box = { kind: "box" as const, box: [0, 0, 100, 100] as const };
+    const a = { selector: "#a", key: "ka" };
+    const b = { selector: "#b", key: "kb" };
+    // one element: its picture, standing behind its chip
+    expect(markTie(point, [a], [a])).toEqual({ shows: ["#a"], drawn: "ring", after: "ka" });
+    // several: named, and nobody's picture in particular
+    expect(markTie(box, [a, b], [a, b])).toEqual({ shows: ["#a", "#b"] });
+    // over bare page there is nothing to name, and the ring is still said
+    expect(markTie(point, [], [])).toEqual({ drawn: "ring" });
+  });
+
+  test("a mark over an element already in the box leaves it its own picture and number", () => {
+    const point = { kind: "point" as const, at: [10, 10] as const };
+    const box = { kind: "box" as const, box: [0, 0, 100, 100] as const };
+    const a = { selector: "#a", key: "ka" };
+    const b = { selector: "#b", key: "kb" };
+    // the element was waiting: this picture is a plain one, at the end of the box
+    expect(markTie(point, [a], [])).toEqual({ drawn: "ring" });
+    // a box round a waiting element and a new one is not the new one's picture alone
+    expect(markTie(box, [a, b], [b])).toEqual({});
   });
 
   test("the page moved when it names other elements under the mark, or the same in another order", () => {

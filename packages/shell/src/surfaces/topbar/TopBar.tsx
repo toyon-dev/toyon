@@ -334,7 +334,8 @@ function RouteBar({
         {previewSize && <span className="bar-size">{previewSize}</span>}
       </span>
       {/* ⌘I's own button: the page's inspector belongs in the page's chrome, where devtools keeps
-          it, and the chat's pick keeps its seat in the composer, where that pick lands. The zen
+          it. The chat's pick has no button: ⌘E and the palette arm it, and the pointer's way to an
+          element for the chat is the mark's button in the composer, where it lands. The zen
           strip leaves it out (topbar.css): the file a pick opens is a pane, and zen has those off
           screen */}
       <IconButton

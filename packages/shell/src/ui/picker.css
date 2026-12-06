@@ -265,6 +265,37 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* A control at a row's far end (ListPicker's `rowEnd`), on the row under the cursor: out of the
+     row's flow, so a 20px button does not make its row taller than the ones around it, and the
+     row keeps the room for it whether it shows or not, so a long label ends where it would end
+     with the button there. A phone has no pointer to find it with and the row's menu holds the
+     same verb, so there it never shows. */
+  .picker-item:has(> .picker-end) {
+    padding-right: calc(var(--picker-inset, 10px) + 28px);
+    /* a row holding a button is a div, which the button reset's pointer does not reach */
+    cursor: pointer;
+  }
+  .picker-end {
+    position: absolute;
+    right: var(--picker-inset, 10px);
+    top: 50%;
+    translate: 0 -50%;
+    display: flex;
+    visibility: hidden;
+    /* at the size of the row's own type: the button's 16px glyph beside a 13px name read as a
+       bigger icon, not a quieter one */
+    & svg {
+      width: 13px;
+      height: 13px;
+    }
+    /* the row under it is already on the pointer's seat, so the button's own is a tier up */
+    :where([data-hover]) & .btn-icon:hover {
+      background: var(--element1);
+    }
+  }
+  :where([data-hover]) .picker-item[data-state~="cursor"] > .picker-end {
+    visibility: visible;
+  }
   .picker-item {
     /* the matched characters take the accent, the same colour as the bar marking the row you are
    on: why this row is here and which one is current, said in one colour. A highlight inside a

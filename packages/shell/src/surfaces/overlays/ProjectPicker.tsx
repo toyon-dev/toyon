@@ -2,7 +2,7 @@ import { defaultParent, isOwned, projectOrder } from "@toyon/shared";
 import { useCallback, useMemo, useRef } from "react";
 import { machineLine } from "../../app/machineLine.ts";
 import { machineItems } from "../../state/actions/machine.ts";
-import { importItems, initProject, openProject, projectItems } from "../../state/actions/project.ts";
+import { githubSlug, importItems, initProject, openProject, projectItems } from "../../state/actions/project.ts";
 import {
   useDispatch,
   useMachine,
@@ -20,6 +20,7 @@ import { IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { ListPicker } from "../../ui/ListPicker.tsx";
+import { openOut } from "../../ui/links.ts";
 import type { Anchored } from "../../ui/Overlay.tsx";
 import { PaletteRow } from "./PaletteRow.tsx";
 import { looksLikePath, type Row, rowsFor } from "./projectPicker.ts";
@@ -270,6 +271,23 @@ export function ProjectPicker({
               : r.kind === "pending"
                 ? importItems(r.pending, deps)
                 : []
+      }
+      // a project on GitHub: its page, one press from the row; the row's menu holds the same line
+      rowEnd={(r) =>
+        r.kind === "repo" && !r.machine && r.repo.github ? (
+          <IconButton
+            icon="external"
+            label={`Open ${githubSlug(r.repo.github)} on GitHub`}
+            // the field owns the keyboard, and the row's menu holds the same verb
+            tabIndex={-1}
+            onClick={(e) => {
+              // the press is the button's, not the row's: a click on the row switches to the project
+              e.stopPropagation();
+              openOut(r.repo.github);
+              finish();
+            }}
+          />
+        ) : null
       }
       placeholder={
         fromUrl

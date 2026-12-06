@@ -34,6 +34,7 @@ const NOT_A_SEAT = [
   ".rail-disc-item .rail-more:hover",
   ".rail-item.menu-open .rail-more",
   ".rail-disc-item.menu-open .rail-more",
+  ".picker-end .btn-icon:hover",
 ];
 
 /** Seats whose element also carries .row, so base.css lifts them and they say nothing themselves.

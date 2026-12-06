@@ -7,6 +7,7 @@ import {
   type WorktreeStatus,
 } from "@toyon/shared";
 import { splitTypedPath } from "../../surfaces/overlays/projectPicker.ts";
+import { openOut } from "../../ui/links.ts";
 import { grouped, type MenuEntry, type MenuItem } from "../../ui/menu.ts";
 import type { Deps } from "./deps.ts";
 
@@ -43,9 +44,12 @@ export function importItems(p: PendingRepo, { sock, dispatch }: Deps): MenuEntry
   ];
 }
 
-/** a project: switch to it, then change how it runs or take it off the list. The menu is always
- * about one project (its row, the pill), so the lines do not repeat its name; the palette appends
- * it. The setup pane is the form over the project's settings file, and the detail names that file,
+/** `owner/repo` out of a repo's page on GitHub: what the repo is called there */
+export const githubSlug = (page: string) => page.replace(/^https:\/\/github\.com\//, "");
+
+/** a project: switch to it or to its page on GitHub, then change how it runs or take it off the
+ * list. The menu is always about one project (its row, the pill), so the lines do not repeat its
+ * name; the palette appends it. The setup pane is the form over the project's settings file, and the detail names that file,
  * since it is the thing a person would otherwise go looking for. A forget archives the project's
  * worktrees first, so the question names how many, since that is what the press costs. */
 export function projectItems(
@@ -61,6 +65,15 @@ export function projectItems(
       id: `repo:${r.id}`,
       label: `switch to ${r.name}`,
       onClick: () => dispatch({ a: "activate-repo", id: r.id }),
+    });
+  }
+  if (r.github) {
+    const page = r.github;
+    go.push({
+      id: `github:${r.id}`,
+      label: "open on GitHub",
+      detail: githubSlug(page),
+      onClick: () => openOut(page),
     });
   }
   const manage: MenuItem[] = [

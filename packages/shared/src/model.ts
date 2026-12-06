@@ -217,6 +217,9 @@ export interface RepoInfo {
   forPiece?: true;
   /** an `origin` remote exists, read at register and boot: what decides whether a PR is offered */
   remote?: boolean;
+  /** the repo's page on GitHub, when `origin` is there, read with `remote`: what the project's
+   * menu and its row in the switcher open */
+  github?: string;
   /** the ref this repo's worktrees are measured against, born from, synced onto and landed onto,
    * when it is not the default branch here: main's upstream (`origin/main`) on the routes where
    * work ends up on origin. Absent on the merge route, and with no upstream, which reads as the

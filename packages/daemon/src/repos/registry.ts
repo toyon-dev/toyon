@@ -26,6 +26,7 @@ import type { DraftStore } from "../drafts/store.ts";
 import { resolveBase } from "../git/base.ts";
 import { excludeFromGit, unexcludeFromGit } from "../git/exclude.ts";
 import { defaultBranch, git, isGitRepo, repoRoot } from "../git/exec.ts";
+import { githubRepoUrl } from "../git/forge.ts";
 import { isTracked, statusFiles, treeEmpty } from "../git/status.ts";
 import { allocateProxyPort, releasePort, reservePort } from "../runtime/ports.ts";
 import type { RuntimeRegistry } from "../runtime/registry.ts";
@@ -51,8 +52,15 @@ import {
 } from "./create.ts";
 import { watchConfigFile, watchDefaultBranch, watchWorktreeDir } from "./watcher.ts";
 
-/** whether `pr` has anywhere to push: read once at register and boot, since remotes rarely change */
-const hasOrigin = async (path: string) => (await git(path, "remote", "get-url", "origin")).ok;
+/** What `origin` says of a repo: whether `pr` has anywhere to push, and the repo's page on GitHub
+ * when that is where it points. Read once at register and boot, since remotes rarely change. */
+export async function readOrigin(repo: RepoInfo): Promise<void> {
+  const origin = await git(repo.path, "remote", "get-url", "origin");
+  repo.remote = origin.ok;
+  const page = origin.ok ? githubRepoUrl(origin.out) : null;
+  if (page) repo.github = page;
+  else delete repo.github;
+}
 
 export interface RepoRegistryDeps {
   state: StateStore;
@@ -106,7 +114,7 @@ export class RepoRegistry {
       this.applyConfigFile(repo, false);
       // a record from before the field, or a tree that moved while the daemon was down
       if (!repo.needsSetup) this.settleTier(repo, repo.path);
-      repo.remote = await hasOrigin(repo.path);
+      await readOrigin(repo);
       await this.settleBase(repo);
     }
     this.tierOnce();
@@ -316,8 +324,8 @@ export class RepoRegistry {
       tier: tierOf(detected.config, root),
       ...(made ? { made } : {}),
       ...(forPiece ? { forPiece } : {}),
-      remote: await hasOrigin(root),
     };
+    await readOrigin(repo);
     await this.settleBase(repo);
     this.d.state.addRepo(repo);
 

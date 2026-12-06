@@ -740,6 +740,19 @@ describe("the shared tier", () => {
 });
 
 describe("config reload", () => {
+  test("a row says what its centre shows, and follows the settings from a page to a terminal command", async () => {
+    const repoId = await registered();
+    const wt = await w.worktrees.create(repoId, "task");
+    await settle();
+    const row = () => w.worktrees.rows().find((r) => r.id === wt.id);
+    expect(row()?.preview).toEqual({ proc: "web", view: "page" });
+    writeFileSync(join(w.repo, "toyon.json"), JSON.stringify({ run: { cli: { cmd: "true", view: "terminal" } } }));
+    w.repos.reloadConfig(repoId);
+    await settle();
+    expect(row()?.preview).toEqual({ proc: "cli", view: "terminal" });
+    expect(row()?.procs.map((p) => [p.name, p.view])).toEqual([["cli", "terminal"]]);
+  });
+
   test("a toyon.json edit becomes the config, restarts the repo's worktrees, and a broken edit is ignored", async () => {
     const repoId = await registered();
     const wt = await w.worktrees.create(repoId, "task");

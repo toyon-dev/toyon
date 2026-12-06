@@ -2,7 +2,7 @@
 // on main, and the ones its page points at a remote. Pure, so the order and the words are tested
 // without the pane; useTermTabs draws them.
 
-import { type Borrowed, type ProcState, type ProcStatus, upOrComing } from "@toyon/shared";
+import { type Borrowed, LOGIN_STREAM, type ProcState, type ProcStatus, SHELL_STREAM, upOrComing } from "@toyon/shared";
 import { dirtyNote } from "../chips/baseNote.ts";
 import { procLabel } from "../util.ts";
 
@@ -19,6 +19,32 @@ export function borrowedTip(b: Borrowed, dirty: number): string {
     parts.push(`Main's ${b.name} is ${procLabel(b.status).toLowerCase()}.`);
   }
   return parts.join(" ");
+}
+
+/** The procs the pane lists: the worktree's own, less the one the centre shows as a terminal. A
+ * stream has one size and one watch for a tab of the browser, so a second terminal on it would
+ * fight the first over its columns, and closing either would cut the other off. */
+export function paneProcs(procs: ProcState[], centre: string | null): ProcState[] {
+  return centre === null ? procs : procs.filter((p) => p.name !== centre);
+}
+
+/** the streams the tab chord walks, in the pane's order: the shell, the login while there is
+ * one, then the procs the pane lists */
+export function paneStreams({
+  login,
+  procs,
+  centre,
+}: {
+  login: boolean;
+  procs: ProcState[];
+  centre: string | null;
+}): string[] {
+  return [SHELL_STREAM, ...(login ? [LOGIN_STREAM] : []), ...paneProcs(procs, centre).map((p) => p.name)];
+}
+
+/** the stream the pane shows for the one it was last left on: the centre's own steps to the shell */
+export function paneStream(stored: string, centre: string | null): string {
+  return stored === centre ? SHELL_STREAM : stored;
 }
 
 /** the proc tabs after the shell and the login: this worktree's own in config order, then what it

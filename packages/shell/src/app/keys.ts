@@ -15,10 +15,11 @@ import { useSock, useStoreInstance } from "../state/context.tsx";
 import {
   type Action,
   archivedPageOf,
+  centreStream,
   changesTabShown,
   changesTabStep,
   chatChordAction,
-  isChatCentred,
+  hasPage,
   isFirstRun,
   localOf,
   previewIdOf,
@@ -29,6 +30,7 @@ import {
   zenShowsFile,
 } from "../state/store.ts";
 import { viewedStep } from "../state/viewed.ts";
+import { paneStreams } from "../surfaces/terminal/termTabs.ts";
 import { isInstalledApp } from "../surfaces/util.ts";
 import { type PaneKind, paneInHand } from "../ui/Pane.tsx";
 import { previewBus, togglePick } from "./previewBus.ts";
@@ -132,7 +134,7 @@ export function useChords() {
       // Zen on a file is not this mode: no page is on screen to own the keyboard, so the whole
       // table and the ladder stand, and a chord for what zen has off screen ends zen (the reducer).
       const onFile = zenShowsFile(s);
-      const inZen = s.zen && !isChatCentred(s) && !onFile;
+      const inZen = s.zen && hasPage(s) && !onFile;
       const chord = inZen ? zenChord(pressed) : pressed;
       if (inZen && !s.overlay && !s.picking && !s.marking && !(chord && ZEN_CHORDS.has(chord.id))) return;
       // a panel's chord shuts the panel when it is on screen, and zen on a file has none on
@@ -240,6 +242,8 @@ export function useChords() {
             const to = previewReload(s);
             if (!to) break;
             if (to.act === "frame") previewBus.post(to.id, { type: "reload" });
+            // a command in a terminal has no frame to reload: it is run again
+            else if (to.act === "rerun") sock?.send({ t: "term-restart", worktreeId: to.id, stream: to.stream });
             else sock?.send({ t: "preview-start", worktreeId: to.id });
             break;
           }
@@ -338,7 +342,7 @@ export function useChords() {
             const current = localOf(s, s.activeId).termStream;
             // a login on screen is the pane's only tab, so there is nothing to walk to
             if (wt.login && current === LOGIN_STREAM) break;
-            const streams = [SHELL_STREAM, ...(wt.login ? [LOGIN_STREAM] : []), ...wt.procs.map((p) => p.name)];
+            const streams = paneStreams({ login: !!wt.login, procs: wt.procs, centre: centreStream(s) });
             const at = streams.indexOf(current);
             dispatch({
               a: "term-stream",
@@ -417,7 +421,7 @@ export function useChords() {
       if (e.key !== "Alt") return;
       if (e.type === "keyup") return off();
       if (e.repeat || e.metaKey || e.ctrlKey || e.shiftKey || s.marking || s.overlay) return;
-      const inZen = s.zen && !isChatCentred(s) && !zenShowsFile(s);
+      const inZen = s.zen && hasPage(s) && !zenShowsFile(s);
       if (!inZen && previewIdOf(s)) store.dispatch({ a: "set-marking", v: "held" });
     };
     window.addEventListener("keydown", onMod);

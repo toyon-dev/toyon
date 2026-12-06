@@ -135,6 +135,12 @@ describe("tierOf", () => {
     // a compose command the file says nothing about is every copy's: it names nothing to watch
     expect(tierOf({ run: { web: "vite", db: "docker compose up db" } }, dir)).toEqual({});
   });
+
+  test("a terminal command is every copy's, whatever folder it names", () => {
+    const dir = repo({ "src/cli.py": "" });
+    expect(tierOf({ run: { web: "vite", cli: { cmd: "python src/cli.py", view: "terminal" } } }, dir)).toEqual({});
+    expect(tierOf({ run: { web: "vite", cli: "python src/cli.py" } }, dir)).toEqual({ cli: { paths: ["src/**"] } });
+  });
 });
 
 describe("detectConfig", () => {
@@ -339,6 +345,15 @@ describe("settings files", () => {
       ok: true,
       config: { $schema: "./schema.json", run: { web: "w" }, land: {} },
       ignored: [".toyon/settings.json: someday", ".toyon/settings.json: land.later"],
+    });
+  });
+
+  test("an unknown key inside a run entry is named with its proc", () => {
+    const r = readConfigFile(folder({ run: { cli: { cmd: "cargo run", veiw: "terminal" }, web: "w" } }));
+    expect(r).toEqual({
+      ok: true,
+      config: { run: { cli: { cmd: "cargo run" }, web: "w" } },
+      ignored: [".toyon/settings.json: run.cli.veiw"],
     });
   });
 

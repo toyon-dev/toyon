@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { ATTACHMENT_LIMITS, ATTACHMENTS_PER_MESSAGE, limitMessage, overLimit, SHOT_MARKS } from "../attachment.ts";
 import { cachePathReason } from "../cache.ts";
-import { previewProc, runFrom, runPaths, runRemotes } from "../config.ts";
+import { previewProc, runFrom, runPaths, runRemotes, runView } from "../config.ts";
 import type { PairedMachine, Remote, TailscaleReadiness } from "../daemon.ts";
 import { MAX_DURATION_MS, MIN_DURATION_MS, parseDuration } from "../duration.ts";
 import type { Knock } from "../knock.ts";
@@ -42,7 +42,7 @@ import type {
   UpdateState,
   WorktreeStatus,
 } from "../model.ts";
-import { KEEP_AWAKE_MODES, LOGIN_STREAM, SHELL_STREAM } from "../model.ts";
+import { KEEP_AWAKE_MODES, LOGIN_STREAM, PROC_VIEWS, SHELL_STREAM } from "../model.ts";
 import type { PageEntry, WorktreePages } from "../routes.ts";
 import type { AgentCommand, AgentEvent, AskAnswer, PasteSource, PickMeta, PickRef, ToolOutput } from "./events.ts";
 import {
@@ -525,27 +525,29 @@ const procName = z.string().max(100);
 const declaredProcName = procName
   .refine((n) => n !== SHELL_STREAM, `"${SHELL_STREAM}" is reserved for the shell tab`)
   .refine((n) => n !== LOGIN_STREAM, `"${LOGIN_STREAM}" is reserved for the login tab`);
-/** a proc: the command alone, or the long form with who runs it, what flips a copy to its own,
- * its own setup and teardown, and the addresses a copy's page may point it at */
-const runEntrySchema = z.union([
-  shellCommand,
-  z.object({
-    cmd: shellCommand,
-    from: z.enum(["trunk", "copy"]).optional(),
-    paths: z.array(z.string().max(500)).max(50).optional(),
-    setup: z.array(shellCommand).max(50).optional(),
-    teardown: z.array(shellCommand).max(50).optional(),
-    remotes: z
-      .record(
-        z.string().max(100),
-        z
-          .string()
-          .max(2_000)
-          .refine((u) => /^https?:\/\/\S+$/i.test(u), "a remote is an http(s) URL"),
-      )
-      .optional(),
-  }),
-]);
+/** a proc in the long form: who runs it, what flips a copy to its own, its own setup and
+ * teardown, the addresses a copy's page may point it at, and whether it is a terminal command.
+ * Its keys are the ones a settings file may write inside a `run` entry. */
+export const runProcSchema = z.object({
+  cmd: shellCommand,
+  from: z.enum(["trunk", "copy"]).optional(),
+  paths: z.array(z.string().max(500)).max(50).optional(),
+  setup: z.array(shellCommand).max(50).optional(),
+  teardown: z.array(shellCommand).max(50).optional(),
+  remotes: z
+    .record(
+      z.string().max(100),
+      z
+        .string()
+        .max(2_000)
+        .refine((u) => /^https?:\/\/\S+$/i.test(u), "a remote is an http(s) URL"),
+    )
+    .optional(),
+  view: z.enum(PROC_VIEWS).optional(),
+  rerun: z.boolean().optional(),
+});
+/** a proc: the command alone, or the long form */
+const runEntrySchema = z.union([shellCommand, runProcSchema]);
 
 export const landConfigSchema = z.object({
   route: z.enum(["merge", "push", "pr"]).optional(),
@@ -629,6 +631,19 @@ export const toyonConfigSchema = z
           message: `"${name}" has an empty paths list; use "from": "trunk" for a command no change should flip`,
         });
       }
+      // a terminal command is a program a person watches, with no address to share: main cannot
+      // run it for a copy, no forwarder stands in front of it and nothing points it elsewhere
+      const refuse = (message: string) => ctx.addIssue({ code: "custom", path: ["run", name], message });
+      if (runView(entry) !== "terminal") {
+        if (typeof entry !== "string" && entry.rerun !== undefined)
+          refuse(`"${name}" has rerun without "view": "terminal"; only a terminal command is run again`);
+        continue;
+      }
+      if (runFrom(entry) === "trunk")
+        refuse(`"${name}" is a terminal command and cannot be from the trunk; every copy runs its own`);
+      if (paths !== undefined) refuse(`"${name}" is a terminal command and has paths; drop them`);
+      if (Object.keys(runRemotes(entry)).length > 0)
+        refuse(`"${name}" is a terminal command and cannot point at a remote`);
     }
   });
 

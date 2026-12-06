@@ -516,6 +516,119 @@ describe("RuntimeRegistry", () => {
   });
 });
 
+describe("a terminal command", () => {
+  const cliRepo: RepoInfo = {
+    ...repo,
+    config: {
+      run: {
+        api: "bun api.ts",
+        watch: { cmd: "cargo watch -x test", view: "terminal", rerun: false },
+        cli: { cmd: "cargo run -- demo.txt", view: "terminal" },
+      },
+      preview: "cli",
+    },
+  };
+
+  test("starts as one, with no forwarder in front of it and no address for its siblings", async () => {
+    const { registry, procs, forwards } = make({ repo: cliRepo });
+    await registry.start(wt, cliRepo);
+    const started = procs.get(wt.id)!.started;
+    expect(started.map((p) => [p.name, p.view])).toEqual([
+      ["api", undefined],
+      ["watch", "terminal"],
+      ["cli", "terminal"],
+    ]);
+    expect([...registry.get(wt.id)!.forwards.keys()]).toEqual(["api"]);
+    expect(forwards).toHaveLength(1);
+    const env = registry.shellEnv(wt);
+    expect(env.API_URL).toBeDefined();
+    expect(env.WATCH_URL).toBeUndefined();
+    expect(env.CLI_URL).toBeUndefined();
+  });
+
+  test("comes back from a restart of the procs at the size its tab had", async () => {
+    const { registry, procs } = make({ repo: cliRepo });
+    await registry.start(wt, cliRepo);
+    expect(procs.get(wt.id)!.started.at(-1)?.size).toBeUndefined();
+    registry.openTerminal(wt.id, "cli", 91, 40);
+    registry.terminalResize(wt.id, "cli", 106, 44);
+    await registry.stopProcs(wt.id);
+    await registry.start(wt, cliRepo);
+    const again = procs
+      .get(wt.id)!
+      .started.filter((p) => p.name === "cli")
+      .at(-1);
+    expect(again?.size).toEqual({ cols: 106, rows: 44 });
+  });
+
+  test("as the preview it is what the row's centre shows, and the proxy has nowhere to send a request", async () => {
+    const { registry } = make({ repo: cliRepo });
+    expect(registry.previewOf(wt.id)).toBeUndefined();
+    await registry.start(wt, cliRepo);
+    expect(registry.previewOf(wt.id)).toEqual({ proc: "cli", view: "terminal" });
+    expect(registry.previewTarget(wt.id)).toBeNull();
+    await registry.stopProcs(wt.id);
+    expect(registry.previewOf(wt.id)).toBeUndefined();
+  });
+
+  test("a page says so on its row", async () => {
+    const { registry } = make();
+    await registry.start(wt, repo);
+    expect(registry.previewOf(wt.id)).toEqual({ proc: "web", view: "page" });
+  });
+
+  test("only the ones Toyon runs again are rerunnable, and none while asleep", async () => {
+    const { registry, procs } = make({ repo: cliRepo });
+    expect(registry.rerunnable(wt.id)).toEqual([]);
+    await registry.start(wt, cliRepo);
+    expect(registry.rerunnable(wt.id).map((p) => p.name)).toEqual(["cli"]);
+    expect(registry.rerun(wt.id, "cli")).toBe("rerun");
+    expect(registry.rerun(wt.id, "api")).toBeNull();
+    expect(procs.get(wt.id)!.reruns).toEqual(["cli"]);
+    await registry.sleep(wt.id, "nobody looked for 2 h");
+    expect(registry.rerunnable(wt.id)).toEqual([]);
+  });
+
+  test("previewStanding() says what runs and how the last run ended, with the end of a failed one", async () => {
+    const { registry, procs, state } = make({ repo: cliRepo });
+    registry.markSetup(wt.id, true);
+    expect(registry.previewStanding(wt.id)).toEqual({
+      status: "setup",
+      terminal: { command: "cargo run -- demo.txt", reruns: true },
+    });
+    registry.markSetup(wt.id, false);
+    await registry.start(wt, cliRepo);
+    expect(registry.previewStanding(wt.id)).toEqual({
+      status: "running",
+      terminal: { command: "cargo run -- demo.txt", reruns: true },
+    });
+    const fake = procs.get(wt.id)!;
+    fake.tails.set("cli", ["error: no such file", "exit"]);
+    fake.end("cli", 2);
+    expect(registry.previewStanding(wt.id)).toEqual({
+      status: "stopped",
+      terminal: {
+        command: "cargo run -- demo.txt",
+        reruns: true,
+        exitCode: 2,
+        tail: ["error: no such file", "exit"],
+      },
+    });
+    // a clean exit carries no output
+    fake.end("cli", 0);
+    expect(registry.previewStanding(wt.id)).toEqual({
+      status: "stopped",
+      terminal: { command: "cargo run -- demo.txt", reruns: true, exitCode: 0 },
+    });
+    // parked, nothing runs: the settings say what will
+    state.requireWorktree(wt.id).parked = true;
+    expect(registry.previewStanding(wt.id)).toEqual({
+      status: "parked",
+      terminal: { command: "cargo run -- demo.txt", reruns: true },
+    });
+  });
+});
+
 describe("terminal env", () => {
   test("procUrlEnv reaches a pointed proc at its remote, ahead of anything it runs", () => {
     const st = (name: string, port: number) => ({ name, command: "x", port, status: "running" as const });

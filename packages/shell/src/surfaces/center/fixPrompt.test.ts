@@ -26,6 +26,9 @@ describe("setupFixPrompt", () => {
     // a fresh worktree lacks the main checkout's gitignored caches; the agent has to be told
     // where to copy them from, or it never writes the line
     expect(text).toContain("$TOYON_ROOT");
+    // a CLI is something to watch run, and the agent has to be told how the file says so
+    expect(text).toContain('"run": { "cli": { "cmd": "<command>", "view": "terminal" } }');
+    expect(text).toContain("If the project has nothing to run (a library)");
   });
 });
 

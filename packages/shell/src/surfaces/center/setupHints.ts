@@ -1,13 +1,45 @@
 // What the setup pane says under a command about who runs it: the three answers the file can
 // give, and what the daemon made of the saved one. Pure, so the words are tested as data.
 
-import type { RepoInfo } from "@toyon/shared";
+import type { RepoInfo, RunEntry, RunProc } from "@toyon/shared";
 import { runCmd } from "@toyon/shared";
 import type { ChipOption } from "../../ui/ChipPicker.tsx";
 
 /** who runs a command, as the file says it: nothing (main, when Toyon can place its files), the
  * trunk whether or not it can (no change flips one it cannot), or every copy its own */
 export type From = "auto" | "trunk" | "copy";
+
+/** What else the file's long form carries beside the command and who runs it: paths, setup,
+ * teardown, remotes, and whether it is a terminal command. The pane edits none of it, and a save
+ * writes it back as it was, since the agent and the file are where a recipe is written. */
+export type ProcRest = Omit<RunProc, "cmd" | "from">;
+
+/** a row's parts from the file's entry, whichever form it took */
+export function entryParts(entry: RunEntry): { cmd: string; from: From; rest: ProcRest } {
+  if (typeof entry === "string") return { cmd: entry, from: "auto", rest: {} };
+  const { cmd, from, ...rest } = entry;
+  return { cmd, from: from ?? "auto", rest };
+}
+
+/** The `run` a save writes from the pane's rows, in their order, a row with no name or no
+ * command left out. The first row is the page, which no `from` applies to; an entry the long form
+ * would add nothing to is written as the command alone. */
+export function runEntries(
+  rows: Array<{ name: string; cmd: string; from: From; rest: ProcRest }>,
+): Record<string, RunEntry> {
+  return Object.fromEntries(
+    rows
+      .filter((p) => p.name.trim() && p.cmd.trim())
+      .map((p, i) => {
+        const entry: RunProc = {
+          ...p.rest,
+          cmd: p.cmd.trim(),
+          ...(i > 0 && p.from !== "auto" ? { from: p.from } : {}),
+        };
+        return [p.name.trim(), Object.keys(entry).length === 1 ? entry.cmd : entry];
+      }),
+  );
+}
 
 export const SHARING: ChipOption<From>[] = [
   {

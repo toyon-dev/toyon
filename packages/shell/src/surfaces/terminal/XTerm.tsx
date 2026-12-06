@@ -118,9 +118,10 @@ export default function XTerm({
   focusOnMount,
   focusReq,
   onAlive,
-  run,
+  run = null,
   onRan,
   onEscape,
+  clearKey = false,
 }: {
   worktreeId: string;
   /** which of the worktree's streams this tab shows: SHELL_STREAM or a proc name */
@@ -131,16 +132,21 @@ export default function XTerm({
   /** take the keyboard on mount: this terminal was asked for, rather than carried along open by a
    * switch to its worktree (read once, as the terminal opens) */
   focusOnMount: boolean;
-  /** the store's focusTerm: a bump asks for the keyboard */
-  focusReq: number;
+  /** the store's focusTerm: a bump asks for the keyboard. Absent on a terminal the terminal
+   * chord is not about. */
+  focusReq?: number;
   /** the shell's state as the daemon reports it: alive after a snapshot, dead (with its code) on exit */
-  onAlive: (alive: boolean, exitCode?: number) => void;
+  onAlive?: (alive: boolean, exitCode?: number) => void;
   /** a command to type at the prompt as soon as the shell is up, then `onRan` */
-  run: string | null;
-  onRan: () => void;
+  run?: string | null;
+  onRan?: () => void;
   /** Escape at the prompt (xterm stops propagation on every key it consumes, so the window
-   * ladder never sees it; the pane closes itself instead) */
-  onEscape: () => void;
+   * ladder never sees it; the pane closes itself instead). Absent, Escape is the program's
+   * whatever screen it is on. */
+  onEscape?: () => void;
+  /** ⌘K clears the screen, as in Terminal.app. Off, the chord is the shell's own (a new chat),
+   * which is what a terminal that holds the keyboard without being asked for must leave alone. */
+  clearKey?: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const terminalBus = useTerminalBus();
@@ -160,6 +166,8 @@ export default function XTerm({
   onEscapeRef.current = onEscape;
   const onRanRef = useRef(onRan);
   onRanRef.current = onRan;
+  const clearKeyRef = useRef(clearKey);
+  clearKeyRef.current = clearKey;
   const takeFocus = useRef(focusOnMount);
   // the shell has answered: a snapshot of a live pty, or output after it came back. Input sent
   // before that goes to a pty that may not exist yet.
@@ -219,7 +227,7 @@ export default function XTerm({
       // xterm skips it and the pane's listener above answers
       if (isTermFind(e)) return false;
       // ⌘K clears, as in Terminal.app; while the terminal has focus, new-worktree is ⌘N or the palette
-      if (e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
+      if (clearKeyRef.current && e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
         e.stopPropagation();
         term.clear();
@@ -231,9 +239,10 @@ export default function XTerm({
       const chord = matchChord(e, { guest: true });
       if (chord && !chordOf(chord.id).textKeeps) return false;
       // a full-screen program (vim, less) is on the alternate buffer and owns Escape
-      if (e.key === "Escape" && term.buffer.active.type !== "alternate") {
+      const leave = onEscapeRef.current;
+      if (e.key === "Escape" && leave && term.buffer.active.type !== "alternate") {
         e.preventDefault();
-        onEscapeRef.current();
+        leave();
         return false;
       }
       return true;
@@ -261,7 +270,7 @@ export default function XTerm({
         term.write(m.data);
         if (dead) {
           dead = false;
-          onAliveRef.current(true);
+          onAliveRef.current?.(true);
         }
         setUp(true);
       } else if (m.t === "term-snapshot") {
@@ -272,12 +281,12 @@ export default function XTerm({
           replaying--;
         });
         dead = !m.alive;
-        onAliveRef.current(m.alive);
+        onAliveRef.current?.(m.alive);
         setUp(m.alive);
       } else {
         term.write(`\r\n\x1b[2m[exited ${m.exitCode}]\x1b[0m\r\n`);
         dead = true;
-        onAliveRef.current(false, m.exitCode);
+        onAliveRef.current?.(false, m.exitCode);
         setUp(false);
       }
     });
@@ -339,7 +348,7 @@ export default function XTerm({
   useEffect(() => {
     if (!run || !up || !sock) return;
     sock.send({ t: "term-input", worktreeId, stream, data: `${run}\r` });
-    onRanRef.current();
+    onRanRef.current?.();
   }, [run, up, sock, worktreeId, stream]);
 
   // ⌘J from outside an open pane asks for the keyboard by bumping a counter. Only a bump seen after

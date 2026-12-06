@@ -1,5 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { keepsCopiesApart, previewProc, runFrom, runRemotes, runSetup, runTeardown } from "./config.ts";
+import {
+  keepsCopiesApart,
+  previewProc,
+  runFrom,
+  runRemotes,
+  runRerun,
+  runSetup,
+  runTeardown,
+  runView,
+} from "./config.ts";
 
 describe("run entries", () => {
   test("the short form has no source, setup, teardown or remotes", () => {
@@ -21,6 +30,20 @@ describe("run entries", () => {
     expect(runSetup(e)).toEqual(["uv sync"]);
     expect(runTeardown(e)).toEqual(["dropdb x"]);
     expect(runRemotes(e)).toEqual({ stage: "https://api.stage.example.com" });
+  });
+
+  test("a proc is a page unless the long form says a terminal", () => {
+    expect(runView("vite")).toBe("page");
+    expect(runView({ cmd: "vite" })).toBe("page");
+    expect(runView({ cmd: "vite", view: "page" })).toBe("page");
+    expect(runView({ cmd: "cargo run", view: "terminal" })).toBe("terminal");
+  });
+
+  test("only a terminal command is run again, unless it says it watches the files itself", () => {
+    expect(runRerun("vite")).toBe(false);
+    expect(runRerun({ cmd: "vite" })).toBe(false);
+    expect(runRerun({ cmd: "cargo run", view: "terminal" })).toBe(true);
+    expect(runRerun({ cmd: "cargo watch -x run", view: "terminal", rerun: false })).toBe(false);
   });
 
   test("the preview is the one named, else web, else the first", () => {

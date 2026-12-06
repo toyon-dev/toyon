@@ -1081,7 +1081,96 @@ describe("buildPrompt with a leading slash command", () => {
   });
 });
 
+describe("previewContext for a terminal command", () => {
+  const cmd = "cargo run -- demo.txt";
+  const opening =
+    "Toyon runs `cargo run -- demo.txt` in a terminal the user watches live beside this chat, where a page would be. It serves nothing, so there is no address to fetch.";
+  const reruns =
+    "Toyon runs it again when your turn ends with files changed. You cannot read or type into that terminal. To check your work, run the command yourself with your shell tool.";
+
+  test("running: what runs, where the user sees it, and when Toyon runs it again", () => {
+    expect(previewContext({ status: "running", terminal: { command: cmd, reruns: true } })).toBe(
+      `${opening} It is running now. ${reruns}`,
+    );
+  });
+
+  test("a clean exit says the code and carries no output", () => {
+    expect(previewContext({ status: "stopped", terminal: { command: cmd, reruns: true, exitCode: 0 } })).toBe(
+      `${opening} Its last run ended with exit code 0. ${reruns}`,
+    );
+  });
+
+  test("a failed run carries the end of its output, each line cut", () => {
+    const block = previewContext({
+      status: "stopped",
+      terminal: { command: cmd, reruns: true, exitCode: 101, tail: ["error[E0425]", "x".repeat(400)] },
+    })!;
+    expect(block).toStartWith(`${opening} Its last run ended with exit code 101. ${reruns}\nIts last output:\n`);
+    expect(block).toContain(`\`\`\`\nerror[E0425]\n${"x".repeat(240)}\n\`\`\``);
+    expect(block).not.toContain("x".repeat(241));
+  });
+
+  test("a run the user typed into is said to stand on the older files", () => {
+    const block = previewContext({ status: "running", terminal: { command: cmd, reruns: true, stale: true } })!;
+    expect(block).toContain("the user has typed into it, so Toyon left it alone and offered them the rerun");
+  });
+
+  test("a command that watches the files itself is said to be left running", () => {
+    const block = previewContext({ status: "running", terminal: { command: "cargo watch -x run", reruns: false } })!;
+    expect(block).toContain('since its settings say it watches the files itself ("rerun": false)');
+    expect(block).not.toContain("runs it again when your turn ends");
+  });
+
+  test("stopped with no code, and a start that failed", () => {
+    expect(previewContext({ status: "stopped", terminal: { command: cmd, reruns: true } })).toContain(
+      "It is not running.",
+    );
+    expect(previewContext({ status: "crashed", terminal: { command: cmd, reruns: true } })).toContain(
+      "Toyon could not start it.",
+    );
+  });
+
+  test("before it runs, and asleep, it is one sentence naming the command", () => {
+    const t = { command: cmd, reruns: true };
+    expect(previewContext({ status: "setup", terminal: t })).toBe(
+      "Toyon is setting this worktree up and runs `cargo run -- demo.txt` in a terminal beside this chat when that is done.",
+    );
+    expect(previewContext({ status: "parked", terminal: t })).toBe(
+      "Toyon has not started `cargo run -- demo.txt` here. It runs in a terminal beside this chat once you first write a file or the user asks for it.",
+    );
+    expect(previewContext({ status: "asleep", detail: "nobody looked for 2 h", terminal: t })).toBe(
+      "Toyon runs `cargo run -- demo.txt` in a terminal beside this chat. It is asleep (nobody looked for 2 h) and runs again once the user opens this worktree.",
+    );
+  });
+
+  test("no address is ever named", () => {
+    for (const status of ["running", "stopped", "crashed", "asleep", "setup", "parked"] as const)
+      expect(previewContext({ status, terminal: { command: cmd, reruns: true } })).not.toContain("http");
+  });
+});
+
+describe("the system prompt on terminal commands", () => {
+  test("says how to write one, what Toyon does with it, and that Toyon never guesses one", () => {
+    expect(SYSTEM_APPEND).toContain('takes "view": "terminal"');
+    expect(SYSTEM_APPEND).toContain("unless it is a terminal command (below)");
+    expect(SYSTEM_APPEND).toContain('"rerun": false is for a command that watches the files itself');
+    expect(SYSTEM_APPEND).toContain("Toyon never guesses a terminal command.");
+  });
+});
+
 describe("procFixPrompt", () => {
+  test("a terminal command is never the server to fix", () => {
+    const text = procFixPrompt(
+      [
+        { name: "cli", command: "cargo run", port: 1, status: "crashed", view: "terminal" },
+        { name: "web", command: "vite", port: 2, status: "crashed", exitCode: 1 },
+      ],
+      [],
+    );
+    expect(text).toContain("`web`");
+    expect(text).not.toContain("`cli`");
+  });
+
   test("names the bad procs with their command, port and diagnosis, and the output tail", () => {
     const text = procFixPrompt(
       [

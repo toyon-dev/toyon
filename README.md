@@ -25,7 +25,7 @@ In Toyon you point at a button in the page and ask for it to be bigger, watch it
 - One Toyon runs every project you open. The dot beside each chat shows whether its app is running or it is waiting for you.
 - Toyon keeps one spare copy per project set up in advance, so the next chat starts faster.
 
-Toyon is built for web apps. A project without a page still works. The chat is shown where the preview would be.
+Toyon is built for web apps. A project without a page still works. A command-line program is shown in a terminal where the preview would be. With nothing to run, the chat is shown there.
 
 How to use it is in [docs/using.md](https://github.com/toyon-dev/toyon/blob/main/docs/using.md). The picker and what the agent is told about your page are in [docs/preview.md](https://github.com/toyon-dev/toyon/blob/main/docs/preview.md). Every feature and shortcut is in [docs/features.md](https://github.com/toyon-dev/toyon/blob/main/docs/features.md).
 
@@ -73,7 +73,7 @@ Sign in to your agent from the chat. Claude Code and Codex install on first star
 
 ## Under the hood
 
-A `.toyon/settings.json` in the project lists the setup commands, the commands to `run`, an optional `check` and how work lands. Toyon guesses it the first time you open a project. Each `run` command must stay in the foreground and listen on `$PORT`.
+A `.toyon/settings.json` in the project lists the setup commands, the commands to `run`, an optional `check` and how work lands. Toyon guesses it the first time you open a project. Each `run` command must stay in the foreground and listen on `$PORT`, except a command-line program marked `"view": "terminal"`.
 
 A project with a page and an API behind it:
 

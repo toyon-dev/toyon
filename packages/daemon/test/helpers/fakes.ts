@@ -190,11 +190,22 @@ export class FakeAgent implements AgentAdapter {
 
 /** records starts/stops; never spawns */
 export class FakeProcs {
-  started: Array<{ name: string; command: string; env: Record<string, string> }> = [];
+  started: Array<{
+    name: string;
+    command: string;
+    env: Record<string, string>;
+    view?: "terminal";
+    size?: { cols: number; rows: number };
+  }> = [];
   stopped = false;
   private states_: ProcState[] = [];
-  async start(name: string, command: string, env: Record<string, string> = {}): Promise<ProcState> {
-    this.started.push({ name, command, env });
+  async start(
+    name: string,
+    command: string,
+    env: Record<string, string> = {},
+    { view, size }: { view?: "terminal"; size?: { cols: number; rows: number } } = {},
+  ): Promise<ProcState> {
+    this.started.push({ name, command, env, ...(view ? { view } : {}), ...(size ? { size } : {}) });
     // a preparing place of that name is spawned into, the way the supervisor keeps its port and tab
     const held = this.states_.find((s) => s.name === name && s.status === "preparing");
     if (held) {
@@ -204,7 +215,13 @@ export class FakeProcs {
       held.detail = undefined;
       return held;
     }
-    const st: ProcState = { name, command, port: 40000 + this.started.length, status: "running", host: "127.0.0.1" };
+    const st: ProcState = {
+      name,
+      command,
+      port: 40000 + this.started.length,
+      status: "running",
+      ...(view ? { view } : { host: "127.0.0.1" }),
+    };
     this.states_.push(st);
     return st;
   }
@@ -300,6 +317,40 @@ export class FakeProcs {
   resize(name: string, cols: number, rows: number) {
     this.resizes.push([name, cols, rows]);
     this.ptys.get(name)?.resize(cols, rows);
+  }
+  attach(name: string, cols: number, rows: number): { snapshot: string; alive: boolean } {
+    const prelude = this.prelude(name);
+    if (prelude !== undefined) return { snapshot: prelude, alive: true };
+    const pty = this.ptys.get(name);
+    if (!pty) return { snapshot: "", alive: false };
+    if (pty.cols !== cols || pty.rows !== rows) this.resize(name, cols, rows);
+    return { snapshot: pty.snapshot(), alive: pty.alive };
+  }
+  /** the reruns asked for, in order; a name in `typed` answers as a run a person is in */
+  reruns: string[] = [];
+  typed = new Set<string>();
+  rerun(name: string): "rerun" | "stale" | null {
+    const s = this.states_.find((p) => p.name === name);
+    if (s?.view !== "terminal" || this.asleep) return null;
+    if (this.typed.has(name)) {
+      if (s.stale) return null;
+      s.stale = true;
+      return "stale";
+    }
+    this.reruns.push(name);
+    return "rerun";
+  }
+  /** a proc's run ending, the way the supervisor records a terminal command's */
+  end(name: string, exitCode: number) {
+    const s = this.states_.find((p) => p.name === name);
+    if (!s) return;
+    s.status = "stopped";
+    s.exitCode = exitCode;
+  }
+  /** what each terminal command's run is said to have printed last */
+  tails = new Map<string, string[]>();
+  runTail(name: string, limit: number): string[] {
+    return (this.tails.get(name) ?? []).slice(-limit);
   }
   /** stand up a proc's pty; `emit` and `exit` on the returned handle play its side */
   spawnFake(name: string): FakeTerminal {

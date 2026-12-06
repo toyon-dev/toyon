@@ -55,6 +55,37 @@ describe("toyonConfigSchema", () => {
     expect(r.success).toBe(false);
     expect(r.error && issueReason(r.error, "invalid")).toBe("cache.key.0: must stay inside the root");
   });
+
+  test("a terminal command is the long form with a view", () => {
+    const r = toyonConfigSchema.safeParse({
+      run: {
+        cli: { cmd: "cargo run -- demo.txt", view: "terminal", rerun: false, from: "copy", setup: ["cargo fetch"] },
+      },
+    });
+    expect(r.success).toBe(true);
+    expect(r.data?.run.cli).toMatchObject({ view: "terminal", rerun: false });
+    expect(toyonConfigSchema.safeParse({ run: { web: { cmd: "vite", view: "page" } } }).success).toBe(true);
+    expect(toyonConfigSchema.safeParse({ run: { web: { cmd: "vite", view: "window" } } }).success).toBe(false);
+  });
+
+  test("a terminal command is refused what only a server has", () => {
+    const why = (run: unknown) => {
+      const r = toyonConfigSchema.safeParse({ run });
+      return r.success ? null : issueReason(r.error, "invalid");
+    };
+    expect(why({ web: { cmd: "vite", rerun: false } })).toBe(
+      'run.web: "web" has rerun without "view": "terminal"; only a terminal command is run again',
+    );
+    expect(why({ web: "vite", job: { cmd: "bun job.ts", view: "terminal", from: "trunk" } })).toBe(
+      'run.job: "job" is a terminal command and cannot be from the trunk; every copy runs its own',
+    );
+    expect(why({ web: "vite", job: { cmd: "bun job.ts", view: "terminal", paths: ["jobs/**"] } })).toBe(
+      'run.job: "job" is a terminal command and has paths; drop them',
+    );
+    expect(
+      why({ web: "vite", job: { cmd: "bun job.ts", view: "terminal", remotes: { stage: "https://x.example.com" } } }),
+    ).toBe('run.job: "job" is a terminal command and cannot point at a remote');
+  });
 });
 
 describe("parseClientMsg", () => {

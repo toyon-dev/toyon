@@ -1,14 +1,19 @@
 import { type ProcState, SHELL_STREAM } from "@toyon/shared";
+import { runWord } from "../../surfaces/util.ts";
 import { grouped, type MenuEntry, type MenuItem } from "../../ui/menu.ts";
 import type { Deps } from "./deps.ts";
 
-/** a dev server the worktree runs: its tab in the terminal, and the palette's restart line */
-export function procItems(p: ProcState, worktreeId: string, { sock }: Deps): MenuItem[] {
+/** A command the worktree runs: its tab in the terminal, and the palette's restart line. A
+ * terminal command is run again, not restarted, and has no port to name; `key` is the chord that
+ * does the same, for the one the centre shows. */
+export function procItems(p: ProcState, worktreeId: string, { sock }: Deps, opts: { key?: string } = {}): MenuItem[] {
+  const terminal = p.view === "terminal";
   return [
     {
       id: `restart:${p.name}`,
-      label: `restart ${p.name}`,
-      detail: `${p.status} on :${p.port}`,
+      label: `${terminal ? "rerun" : "restart"} ${p.name}`,
+      detail: terminal ? runWord(p) : `${p.status} on :${p.port}`,
+      ...(opts.key ? { key: opts.key } : {}),
       onClick: () => sock?.send({ t: "term-restart", worktreeId, stream: p.name }),
     },
   ];

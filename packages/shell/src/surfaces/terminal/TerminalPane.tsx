@@ -1,18 +1,28 @@
-import { type Borrowed, LOGIN_STREAM, remoteOf, runRemotes, SHELL_STREAM, upOrComing } from "@toyon/shared";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Borrowed,
+  LOGIN_STREAM,
+  type ProcState,
+  remoteOf,
+  runRemotes,
+  SHELL_STREAM,
+  upOrComing,
+} from "@toyon/shared";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useDispatch, useSock, useStore } from "../../state/context.tsx";
-import { useActive, useLocalField, useTheme } from "../../state/selectors.ts";
+import { useActive, useCentreStream, useLocalField } from "../../state/selectors.ts";
 import { repoById, trunkOf } from "../../state/store.ts";
 import { Button } from "../../ui/Button.tsx";
-import { CrashCard, ErrorBoundary } from "../../ui/ErrorBoundary.tsx";
+import { CrashCard } from "../../ui/ErrorBoundary.tsx";
 import { Pane } from "../../ui/Pane.tsx";
 import { dirtyNote } from "../chips/baseNote.ts";
 import { chord } from "../util.ts";
+import { TermStream } from "./TermStream.tsx";
+import { paneProcs, paneStream } from "./termTabs.ts";
 import { useTermTabs } from "./termTabs.tsx";
 import "./terminal.css";
 
-const XTerm = lazy(() => import("./XTerm.tsx"));
 /** frozen empties, so a row with nothing borrowed or pointed never re-runs the effects keyed on them */
+const EMPTY_PROCS: ProcState[] = [];
 const EMPTY_BORROWED: Borrowed[] = [];
 const EMPTY_POINTED: Record<string, string> = {};
 
@@ -34,11 +44,13 @@ export function TerminalPane({
 }) {
   const dispatch = useDispatch();
   const sock = useSock();
-  const theme = useTheme();
-  const connected = useStore((s) => s.connected);
   const focusReq = useStore((s) => s.focusTerm);
   const active = useActive();
-  const procs = active?.procs ?? [];
+  // the command the centre shows as a terminal is the centre's alone: no tab here, and no
+  // terminal mounted on its stream for even one frame
+  const centre = useCentreStream();
+  const own = active?.procs ?? EMPTY_PROCS;
+  const procs = useMemo(() => paneProcs(own, centre), [own, centre]);
   const borrowed = active?.borrowed ?? EMPTY_BORROWED;
   const pointed = useMemo(() => {
     const out: Record<string, string> = {};
@@ -52,7 +64,7 @@ export function TerminalPane({
   // main's uncommitted files and the command's remotes, for what a borrowed or pointed tab says
   const dirty = useStore((s) => trunkOf(s, active?.repoId)?.dirty ?? 0);
   const repo = useStore((s) => repoById(s, active?.repoId));
-  const stream = useLocalField(worktreeId, "termStream");
+  const stream = paneStream(useLocalField(worktreeId, "termStream"), centre);
   // a `!` command from a draft's box, typed into this shell once it answers
   const run = useStore((s) => (s.termRun?.id === worktreeId && stream === SHELL_STREAM ? s.termRun.command : null));
   // the open stream has exited. A snapshot of a stream that was already dead carries no code, so
@@ -118,7 +130,18 @@ export function TerminalPane({
       onClose={() => dispatch({ a: "toggle-terminal" })}
       closeHint={chord("terminal")}
     >
-      <div className="term-body">
+      <TermStream
+        worktreeId={worktreeId}
+        stream={stream}
+        gen={gen}
+        focusOnMount={focusOnMount}
+        focusReq={focusReq}
+        onAlive={onAlive}
+        run={run}
+        onRan={() => dispatch({ a: "term-ran" })}
+        onEscape={() => dispatch({ a: "toggle-terminal" })}
+        clearKey
+      >
         {/* nothing streams for a proc that runs on main: the body says so, where the output would be,
             with what main's state of it means here */}
         {main && (
@@ -160,31 +183,7 @@ export function TerminalPane({
             }
           />
         )}
-        <ErrorBoundary pane>
-          <Suspense
-            fallback={
-              <div className="empty">
-                <span className="live-text">loading terminal</span>
-              </div>
-            }
-          >
-            <XTerm
-              key={`${stream}:${gen}`}
-              worktreeId={worktreeId}
-              stream={stream}
-              theme={theme}
-              sock={sock}
-              connected={connected}
-              focusOnMount={focusOnMount}
-              focusReq={focusReq}
-              onAlive={onAlive}
-              run={run}
-              onRan={() => dispatch({ a: "term-ran" })}
-              onEscape={() => dispatch({ a: "toggle-terminal" })}
-            />
-          </Suspense>
-        </ErrorBoundary>
-      </div>
+      </TermStream>
       {/* over the body rather than in place of it, so the host keeps its size and xterm's fit never
           measures an empty box; the restart is the one move, and it is where you are looking */}
       {exit !== null && !onMain && remote === undefined && (

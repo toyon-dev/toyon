@@ -76,6 +76,35 @@ describe("buildCommands", () => {
     for (const id of pageVerbs) expect(ids).not.toContain(id);
     expect(ids).toContain("terminal");
   });
+  test("a command in a terminal has no page verbs, keeps the chat panel, and is rerun by the reload key", () => {
+    const cliRepo = { ...repo, config: { run: { cli: { cmd: "cargo run", view: "terminal" } } } } as RepoInfo;
+    const row = {
+      ...wt,
+      preview: { proc: "cli", view: "terminal" },
+      procs: [
+        { name: "cli", command: "cargo run", port: 1, status: "stopped", exitCode: 1, view: "terminal" },
+        { name: "api", command: "bun api.ts", port: 2, status: "running" },
+      ],
+    } as unknown as OwnedWorktree;
+    const sent: unknown[] = [];
+    const sock = { send: (m: unknown) => sent.push(m) } as never;
+    const cmds = buildCommands(
+      { ...state, repos: [cliRepo], rows: [row], visible: [row] },
+      () => {},
+      sock,
+      row,
+      cliRepo,
+    );
+    const ids = cmds.map((c) => c.id);
+    for (const id of ["pick", "inspect", "mark", "widths", "reload", "design", "zen"]) expect(ids).not.toContain(id);
+    expect(ids).toContain("chat");
+    const rerun = cmds.find((c) => c.id === "restart:cli");
+    expect(rerun).toMatchObject({ label: "rerun cli", hint: "⌘R" });
+    rerun?.run();
+    expect(sent).toEqual([{ t: "term-restart", worktreeId: "w1", stream: "cli" }]);
+    // a server beside it is restarted, with its port
+    expect(cmds.find((c) => c.id === "restart:api")).toMatchObject({ label: "restart api", hint: "running on :2" });
+  });
   test("the picture's row arms the mark, calls it off once it is up, and names the key only where there is one", () => {
     const row = (s: typeof state, into: unknown[] = []) =>
       buildCommands(s, (a) => into.push(a), null, wt, repo).find((c) => c.id === "mark");

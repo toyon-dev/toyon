@@ -2688,6 +2688,7 @@ export class WorktreeService {
           branch: wt.branch,
           worktree: wt,
           procs,
+          preview: this.d.runtime.previewOf(wt.id),
           borrowed: borrowed.length > 0 ? borrowed : undefined,
           remoteBehind: remoteBehind.length > 0 ? remoteBehind : undefined,
           agent: rt?.agent.status ?? "idle",

@@ -96,9 +96,11 @@ import {
   MANAGED_NONE,
   newer,
   PROJECTS_FOLDER,
+  previewProc,
   railOrder,
   renderedAs,
   resolveTheme,
+  runView,
   SHELL_STREAM,
   toyonDark,
 } from "@toyon/shared";
@@ -1388,14 +1390,51 @@ export function activeWorktreeRepoId(
   return row?.repoId ?? s.activeRepoId;
 }
 
-/** The project on screen runs nothing, so the chat is what the centre shows, and the chat dock and
- * the controls that work on a page go. Reads only the rows and repos, so the app menu and the
- * palette can ask it with the state they already hold. */
-export function isChatCentred(
-  s: Pick<State, "repos" | "rows" | "activeId" | "activeRepoId" | "archivedPage">,
-): boolean {
+/** what answering for the centre takes: the rows and repos, so the app menu and the palette can
+ * ask with the state they already hold */
+type CentrePick = Pick<State, "repos" | "rows" | "activeId" | "activeRepoId" | "archivedPage">;
+
+/** What the centre shows for the worktree on screen: its page, its command in a terminal, or,
+ * with nothing to run, the chat. */
+export type CentreKind = "page" | "terminal" | "chat";
+
+/** The centre's kind, and the proc behind a terminal. The row answers first: it runs under its
+ * own settings file when it has one, so a branch that adds a command to a project that ran
+ * nothing has a centre the repo's settings know nothing of. Until the row's run is resolved (its
+ * setup still going, parked, a row Toyon does not run) the repo's settings answer. */
+function centreOf(s: CentrePick): [CentreKind, string | null] {
+  const row = s.archivedPage ? null : rowById(s, s.activeId);
+  const own = row && isOwned(row) ? row.preview : undefined;
+  if (own) return [own.view, own.view === "terminal" ? own.proc : null];
   const repo = repoById(s, activeWorktreeRepoId(s));
-  return !!repo && runsNothing(repo);
+  if (!repo) return ["page", null];
+  if (runsNothing(repo)) return ["chat", null];
+  const proc = previewProc(Object.keys(repo.config.run), repo.config.preview);
+  const entry = proc === undefined ? undefined : repo.config.run[proc];
+  return proc !== undefined && entry !== undefined && runView(entry) === "terminal"
+    ? ["terminal", proc]
+    : ["page", null];
+}
+
+export function centreKind(s: CentrePick): CentreKind {
+  return centreOf(s)[0];
+}
+
+/** The worktree on screen runs nothing, so the chat is what the centre shows and the chat dock
+ * goes: one chat panel, in one place. */
+export function isChatCentred(s: CentrePick): boolean {
+  return centreKind(s) === "chat";
+}
+
+/** The centre shows a page: what the picker, the mark, the address bar, the design pane and zen
+ * work on. A command in a terminal has none, and neither has a chat. */
+export function hasPage(s: CentrePick): boolean {
+  return centreKind(s) === "page";
+}
+
+/** the proc whose terminal the centre shows, by its stream name; null for a page or a chat */
+export function centreStream(s: CentrePick): string | null {
+  return centreOf(s)[1];
 }
 
 /** Zen is showing the open file rather than the page: the file at the window's size, with the
@@ -1404,7 +1443,7 @@ export function isChatCentred(
 export function zenShowsFile(
   s: Pick<State, "zen" | "zenFile" | "repos" | "rows" | "activeId" | "activeRepoId" | "archivedPage">,
 ): boolean {
-  return s.zen && s.zenFile && !isChatCentred(s);
+  return s.zen && s.zenFile && hasPage(s);
 }
 
 /** what ⌘L does: an open chat dock shuts, a shut one opens with the caret in the box. A chat in the
@@ -1465,10 +1504,10 @@ export function trunkOf(s: Pick<State, "trunks">, repoId: string | null | undefi
 type PreviewPick = Pick<State, "repos" | "rows" | "activeId" | "activeRepoId" | "archivedPage" | "notesPage">;
 
 /** the preview on screen, if there is one: the active row's (the lead's own app while it drafts),
- * and none while the chat has the centre. The element picker and the bridge's page context follow
- * this one. */
+ * and none while the chat or a terminal has the centre. The element picker and the bridge's page
+ * context follow this one. */
 export function previewIdOf(s: PreviewPick): string | null {
-  if (isChatCentred(s)) return null;
+  if (!hasPage(s)) return null;
   // an archived worktree's page, or the release notes, covers the preview: what is on screen has
   // no page to pick from
   if (s.archivedPage || s.notesPage) return null;
@@ -1483,17 +1522,30 @@ export function previewUp(wt: OwnedWorktree): boolean {
 /** where the address bar, ⌘U and ⌘P's `/` send a path: the active worktree's preview, while it is up.
  * A fresh object each call, so a selector reads one field of it and never the whole. */
 export function routeTarget(s: State): { worktreeId: string; repoId: string } | null {
-  if (s.archivedPage || s.notesPage) return null;
+  // a command running in a terminal is up and has no page to send anywhere
+  if (s.archivedPage || s.notesPage || !hasPage(s)) return null;
   const wt = worktreeById(s, s.activeId);
   return wt && previewUp(wt) ? { worktreeId: wt.worktree.id, repoId: wt.repoId } : null;
 }
 
 /** What ⌘R and the palette's reload mean on the worktree on screen: the frame reloads while its
  * app is up, and with the app down (crashed, stopped, parked, asleep under a port ceiling) the
- * daemon is asked for it again, which is what the boot pane's buttons do. Null where nothing on
- * screen could be a preview (a chat in the centre, an archived page, a found worktree): there the
- * key is the browser's and reloads the shell. */
-export function previewReload(s: PreviewPick): { id: string; act: "frame" | "start" } | null {
+ * daemon is asked for it again, which is what the boot pane's buttons do. A command in a terminal
+ * is run again, whether it is still running or has exited; parked or asleep, it is asked for like
+ * a page. Null where nothing on screen could be a preview (a chat in the centre, an archived
+ * page, a found worktree): there the key is the browser's and reloads the shell. */
+export type PreviewReload = { id: string; act: "frame" | "start" } | { id: string; act: "rerun"; stream: string };
+export function previewReload(s: PreviewPick): PreviewReload | null {
+  if (s.archivedPage || s.notesPage) return null;
+  const stream = centreStream(s);
+  if (stream !== null) {
+    const wt = worktreeById(s, s.activeId);
+    if (!wt) return null;
+    const proc = wt.procs.find((p) => p.name === stream);
+    return proc && proc.status !== "asleep"
+      ? { id: wt.worktree.id, act: "rerun", stream }
+      : { id: wt.worktree.id, act: "start" };
+  }
   const id = previewIdOf(s);
   const wt = worktreeById(s, id);
   return wt ? { id: wt.worktree.id, act: previewUp(wt) ? "frame" : "start" } : null;
@@ -2920,8 +2972,9 @@ function reduce(s: State, action: Action): State {
     case "files-asked":
       return withLocal(s, action.worktreeId, (l) => ({ ...l, filesFor: { index: action.index, disk: action.disk } }));
     case "toggle-zen":
-      // zen gives the window to the page, and a project with nothing to run has no page to give it to
-      if (isChatCentred(s)) return s;
+      // zen gives the window to the page, and a centre that is a chat or a terminal has no page
+      // to give it to
+      if (!hasPage(s)) return s;
       return { ...s, zen: !s.zen, zenFile: !s.zen && !!action.file && !!s.editor };
     case "zen-page":
       return s.zenFile ? { ...s, zenFile: false } : s;
@@ -2930,8 +2983,8 @@ function reduce(s: State, action: Action): State {
     case "focus-terminal":
       return { ...withLayout(s, { term: true }), focusTerm: s.focusTerm + 1 };
     case "toggle-design":
-      // the pane outlines what it lists in the page; a project with nothing to run keeps it shut
-      return isChatCentred(s) ? s : withLayout(s, { design: !s.layout.design });
+      // the pane outlines what it lists in the page; a centre with no page keeps it shut
+      return hasPage(s) ? withLayout(s, { design: !s.layout.design }) : s;
     case "term-stream":
       return withLocal(
         { ...withLayout(s, { term: true }), termTall: action.tall ? s.termTall + 1 : s.termTall },

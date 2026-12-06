@@ -1,9 +1,10 @@
 import { applyLog, type LogLine, type ProcState } from "@toyon/shared";
 import { fireAndForget, took } from "../core/log.ts";
-import { LineSplitter } from "./lines.ts";
+import { LineSplitter, type LogEvent } from "./lines.ts";
 import { listeningPorts, portFromLogs, reachableHost } from "./listeners.ts";
 import { allocatePort, releasePort } from "./ports.ts";
 import { PtyStream } from "./pty.ts";
+import { isTerminalReply } from "./replies.ts";
 
 /** the merged line ring, per worktree rather than per proc, so the tail is chronological */
 const LOG_RING_SIZE = 500;
@@ -25,6 +26,10 @@ const PROC_RING = 128 * 1024;
 /** what a proc's pty is sized to before any pane has opened its tab */
 const PROC_COLS = 120;
 const PROC_ROWS = 30;
+/** how many of a terminal command's own lines are kept from its current run */
+const RUN_LINES = 60;
+/** a full reset of the terminal: screen, scrollback and every mode a program switched on */
+const RESET = "\u001bc";
 
 export interface ManagedProc {
   state: ProcState;
@@ -34,11 +39,37 @@ export interface ManagedProc {
   restarts: number;
   lastStart: number;
   /** set by the first keystroke since this spawn: a proc you drove is yours, so its exit means
-   * you stopped it rather than that it crashed */
+   * you stopped it rather than that it crashed, and a rerun does not pull it away */
   handInput: boolean;
   /** what the setup printed while the proc was `preparing`, for a tab that opens mid-way; capped
    * like the ring */
   prelude: string;
+  /** a restart's kill is in flight and its spawn follows; a second restart would spawn a second
+   * process beside it */
+  respawning: boolean;
+  /** the size a tab last asked for. A dead pty takes no resize, and a proc not yet spawned has
+   * none, so the next spawn reads it here. */
+  cols?: number;
+  rows?: number;
+  /** a tab has opened this proc's stream at least once, so the size above is a real one */
+  seen: boolean;
+  /** a terminal command's own lines from the run that stands, for what the agent is told */
+  ran: LogLine[];
+}
+
+function place(state: ProcState, env: Record<string, string>): ManagedProc {
+  return {
+    state,
+    lines: new LineSplitter(),
+    env,
+    restarts: 0,
+    lastStart: 0,
+    handInput: false,
+    prelude: "",
+    respawning: false,
+    seen: false,
+    ran: [],
+  };
 }
 
 /** a place held before the spawn, while the proc's own setup runs: no pty, no process yet */
@@ -52,7 +83,24 @@ export type ProcListener = (proc: ProcState) => void;
  * diagnosis deadline and not the server's boot. */
 export function answerTimes(say: (line: string) => void, now: () => number = Date.now): ProcListener {
   const spawned = new Map<string, number>();
+  const pids = new Map<string, number | undefined>();
   return (p) => {
+    // a terminal command answers on no port: what there is to say is how its run ended. A run
+    // killed to make way for the next says nothing, since no state goes out between the two.
+    if (p.view === "terminal") {
+      if (p.status === "running") {
+        if (pids.get(p.name) === p.pid && spawned.has(p.name)) return;
+        pids.set(p.name, p.pid);
+        spawned.set(p.name, now());
+        return;
+      }
+      const since = spawned.get(p.name);
+      spawned.delete(p.name);
+      pids.delete(p.name);
+      if (p.status === "stopped" && since !== undefined && p.exitCode != null)
+        say(`${p.name} exited ${p.exitCode} after ${took(now() - since)}`);
+      return;
+    }
     if (p.status === "starting") {
       spawned.set(p.name, now());
       return;
@@ -87,7 +135,16 @@ export class WorktreeProcs {
     private opts: ProcsOpts = {},
   ) {}
 
-  async start(name: string, command: string, extraEnv: Record<string, string> = {}) {
+  /** `view` is "terminal" for a command with no page to serve: it is `running` from its spawn,
+   * nothing waits on its port, and its exit is a result whatever the code. `size` is what a tab
+   * open on this stream last asked for, when the procs before these ran under one: the stream
+   * outlives a restart of the whole set, and the tab on it does not ask again. */
+  async start(
+    name: string,
+    command: string,
+    extraEnv: Record<string, string> = {},
+    { view, size }: { view?: "terminal"; size?: { cols: number; rows: number } } = {},
+  ) {
     const held = this.procs.get(name);
     if (held && preparing(held)) {
       // the place `pending()` made: same port, same tab, the setup's output already on it; the
@@ -98,15 +155,12 @@ export class WorktreeProcs {
       return held.state;
     }
     const port = await allocatePort();
-    const mp: ManagedProc = {
-      state: { name, command, port, status: "starting" },
-      lines: new LineSplitter(),
-      env: extraEnv,
-      restarts: 0,
-      lastStart: 0,
-      handInput: false,
-      prelude: "",
-    };
+    const mp = place({ name, command, port, status: "starting", ...(view ? { view } : {}) }, extraEnv);
+    if (size) {
+      mp.cols = size.cols;
+      mp.rows = size.rows;
+      mp.seen = true;
+    }
     this.procs.set(name, mp);
     this.spawnProc(mp);
     return mp.state;
@@ -124,15 +178,7 @@ export class WorktreeProcs {
       return had.state;
     }
     const port = await allocatePort();
-    const mp: ManagedProc = {
-      state: { name, command, port, status: "preparing", detail },
-      lines: new LineSplitter(),
-      env: {},
-      restarts: 0,
-      lastStart: 0,
-      handInput: false,
-      prelude: "",
-    };
+    const mp = place({ name, command, port, status: "preparing", detail }, {});
     this.procs.set(name, mp);
     this.onProc({ ...mp.state });
     return mp.state;
@@ -145,7 +191,7 @@ export class WorktreeProcs {
     if (!mp || !preparing(mp)) return;
     mp.prelude = (mp.prelude + data).slice(-PROC_RING);
     this.onData(name, data);
-    for (const ev of mp.lines.feed(data)) this.pushLine(name, ev.line, ev.retract);
+    this.take(mp, mp.lines.feed(data));
   }
 
   /** what a preparing proc has printed so far; undefined for a proc that is spawned or absent */
@@ -157,18 +203,29 @@ export class WorktreeProcs {
   private spawnProc(mp: ManagedProc) {
     if (this.stopped) return;
     const { name, command, port } = mp.state;
+    const terminal = mp.state.view === "terminal";
     mp.lastStart = Date.now();
     mp.handInput = false;
-    mp.state.status = "starting";
+    mp.state.status = terminal ? "running" : "starting";
     // a restart starts the diagnosis over: the last run's wrong port is not this run's
     mp.state.host = undefined;
     mp.state.boundPort = undefined;
     mp.state.detail = undefined;
+    // and the last run's ending is not this run's either
+    mp.state.exitCode = undefined;
+    mp.state.stale = undefined;
+    mp.ran = [];
+    // A terminal command's run starts on an empty screen. The reset goes down the stream itself,
+    // the one channel ordered against the new run's first byte, and it also undoes what a run
+    // killed mid-draw left switched on (the alternate screen, mouse reports, a hidden cursor).
+    // Every spawn sends it, the first included: a tab stays open on the stream through a restart
+    // of the whole set, and what it shows then is the last set's run.
+    if (terminal) this.onData(name, RESET);
     try {
       // FORCE_COLOR is deliberately absent: isatty is true on a pty, so tools decide for
       // themselves, and TERM has to be set for them to decide yes (bun-pty ignores its `name`
       // option and the daemon may have been started with no TERM at all)
-      mp.pty = new PtyStream(
+      const pty: PtyStream = new PtyStream(
         {
           cwd: this.worktreePath,
           env: {
@@ -178,19 +235,21 @@ export class WorktreeProcs {
             PORT: String(port),
             ...mp.env,
           },
-          // a restart keeps the size the pane last asked for, so output does not reflow
-          cols: mp.pty?.cols ?? PROC_COLS,
-          rows: mp.pty?.rows ?? PROC_ROWS,
+          // the size a tab last asked for, so a restart does not reflow and a first run is laid
+          // out for the view that is open on it
+          cols: mp.cols ?? PROC_COLS,
+          rows: mp.rows ?? PROC_ROWS,
           file: "sh",
           args: ["-c", execForm(command)],
           ring: PROC_RING,
         },
         (data) => {
           this.onData(name, data);
-          for (const ev of mp.lines.feed(data)) this.pushLine(name, ev.line, ev.retract);
+          this.take(mp, mp.lines.feed(data));
         },
-        (code) => this.handleExit(mp, code),
+        (code) => this.handleExit(mp, pty, code),
       );
+      mp.pty = pty;
     } catch (e) {
       // a spawn failure (cwd removed, the ffi lib missing) has no exit to wait for
       mp.state.status = "crashed";
@@ -198,20 +257,27 @@ export class WorktreeProcs {
       this.pushLine(name, `failed to start: ${e instanceof Error ? e.message : String(e)}`);
       return;
     }
-    mp.state.pid = mp.pty.pid;
+    mp.state.pid = mp.pty?.pid;
     this.onProc({ ...mp.state });
     // "running" once the port accepts connections, or a diagnosis when it never does
-    fireAndForget(name, this.pollPort(mp), "port poll");
+    if (!terminal) fireAndForget(name, this.pollPort(mp), "port poll");
   }
 
-  private handleExit(mp: ManagedProc, code: number) {
+  private handleExit(mp: ManagedProc, pty: PtyStream, code: number) {
+    // a pty the proc has since replaced (a wake on the heels of a sleep's kill): its exit says
+    // nothing about the run that stands
+    if (mp.pty !== pty) return;
     const { name } = mp.state;
+    const terminal = mp.state.view === "terminal";
     mp.state.exitCode = code;
+    // a program that dies mid-sentence leaves its last words without a newline
+    if (terminal) this.take(mp, mp.lines.end());
     // a tab watching this proc gets the exit even when the supervisor is about to restart it
     this.onStreamExit(name, code);
     if (this.stopped || mp.state.status === "stopped" || mp.state.status === "asleep") return;
-    if (mp.handInput) {
-      // you typed in its tab, so this exit is yours: no crash, no backoff, no auto-restart
+    if (mp.handInput || terminal) {
+      // you typed in its tab, so this exit is yours: no crash, no backoff, no auto-restart. A
+      // terminal command's exit is its result whatever the code, and it waits for the next rerun.
       mp.state.status = "stopped";
       this.onProc({ ...mp.state });
       return;
@@ -290,21 +356,68 @@ export class WorktreeProcs {
     this.pushLine(name, mp.state.detail);
   }
 
-  /** the proc's pty, for a pane attaching to its tab */
-  stream(name: string): PtyStream | undefined {
-    return this.procs.get(name)?.pty;
-  }
-
-  /** a keystroke from a tab. It also hands the proc over: see `handInput`. */
+  /** Input from a tab. A person's also hands the proc over (see `handInput`); the terminal's own
+   * answers to what the program asked it do not. */
   write(name: string, data: string) {
     const mp = this.procs.get(name);
     if (!mp?.pty?.alive) return;
-    mp.handInput = true;
+    if (!isTerminalReply(data)) mp.handInput = true;
     mp.pty.write(data);
   }
 
   resize(name: string, cols: number, rows: number) {
-    this.procs.get(name)?.pty?.resize(cols, rows);
+    const mp = this.procs.get(name);
+    if (!mp) return;
+    mp.cols = cols;
+    mp.rows = rows;
+    mp.pty?.resize(cols, rows);
+  }
+
+  /** A tab opens the proc's stream at its own size: what it starts from, and whether anything is
+   * running behind it. The supervisor owns the proc, so a tab only attaches to what is there: the
+   * setup's output while the proc is `preparing`, nothing before its spawn (mid-restart, when the
+   * tab fills in as the proc starts streaming). A terminal command that finished before any tab
+   * had opened was laid out for a size nobody chose, so the first tab to open at another size
+   * has it run again. */
+  attach(name: string, cols: number, rows: number): { snapshot: string; alive: boolean } {
+    const mp = this.procs.get(name);
+    if (!mp) return { snapshot: "", alive: false };
+    const first = !mp.seen;
+    mp.seen = true;
+    const pty = mp.pty;
+    const fits = pty?.cols === cols && pty.rows === rows;
+    if (!fits) this.resize(name, cols, rows);
+    if (preparing(mp)) return { snapshot: mp.prelude, alive: true };
+    if (!pty) return { snapshot: "", alive: false };
+    const finished = mp.state.view === "terminal" && mp.state.status === "stopped" && !pty.alive;
+    if (first && finished && !fits && !this.asleep && !mp.respawning) {
+      this.restart(name);
+      return { snapshot: "", alive: true };
+    }
+    return { snapshot: pty.snapshot(), alive: pty.alive };
+  }
+
+  /** The files changed under a terminal command: run it again, unless a person is in it. A live
+   * run someone typed into is theirs, so it is marked `stale` and left for them to rerun. Says
+   * which happened; null when there was nothing to do (not a terminal command, asleep, not yet
+   * spawned, already restarting, already marked, or a spawn that failed). */
+  rerun(name: string): "rerun" | "stale" | null {
+    const mp = this.procs.get(name);
+    if (mp?.state.view !== "terminal" || this.stopped || this.asleep) return null;
+    if (preparing(mp) || mp.respawning || mp.state.status === "crashed") return null;
+    if (mp.pty?.alive && mp.handInput) {
+      if (mp.state.stale) return null;
+      mp.state.stale = true;
+      this.onProc({ ...mp.state });
+      return "stale";
+    }
+    this.restart(name);
+    return "rerun";
+  }
+
+  /** the last lines of a terminal command's current run, oldest first */
+  runTail(name: string, limit: number): string[] {
+    return (this.procs.get(name)?.ran ?? []).slice(-limit).map((l) => l.line);
   }
 
   /** Stop one proc and keep its place: its port, its env and its tab stay for a later restart, and
@@ -336,7 +449,9 @@ export class WorktreeProcs {
     // asleep, every proc comes back together through wake(): one up on its own would be a copy
     // half awake, which no tier the policy reads has a word for. A preparing proc has nothing to
     // restart yet; its setup's end spawns it.
-    if (!mp || this.asleep || preparing(mp)) return;
+    // One restart at a time: a second while the first one's kill is in flight would spawn a
+    // second process beside the first, and nothing would hold the one that lost the place.
+    if (!mp || this.asleep || preparing(mp) || mp.respawning) return;
     mp.restarts = 0;
     if (mp.state.status === "crashed") {
       this.spawnProc(mp);
@@ -345,13 +460,18 @@ export class WorktreeProcs {
     // an unreachable proc is still alive: it goes through the kill like a running one below
     // mark stopped first so the exit handler doesn't schedule a crash-restart
     mp.state.status = "stopped";
-    fireAndForget(
-      mp.state.name,
-      this.killProc(mp).then(() => {
-        if (!this.stopped) this.spawnProc(mp);
-      }),
-      "proc restart",
-    );
+    mp.respawning = true;
+    const respawn = async () => {
+      try {
+        await this.killProc(mp);
+      } finally {
+        mp.respawning = false;
+      }
+      // put to sleep or dropped while the kill ran: whoever did that decides what runs next
+      if (this.stopped || this.asleep || this.procs.get(name) !== mp || mp.state.status !== "stopped") return;
+      this.spawnProc(mp);
+    };
+    fireAndForget(name, respawn(), "proc restart");
   }
 
   private async killProc(mp: ManagedProc): Promise<void> {
@@ -373,6 +493,7 @@ export class WorktreeProcs {
       mp.state.status = "asleep";
       mp.state.pid = undefined;
       mp.state.detail = why;
+      mp.state.stale = undefined;
       this.onProc({ ...mp.state });
       exits.push(this.killProc(mp));
     }
@@ -422,6 +543,17 @@ export class WorktreeProcs {
 
   states(): ProcState[] {
     return [...this.procs.values()].map((p) => ({ ...p.state }));
+  }
+
+  /** a proc's completed lines into the worktree's ring, and a terminal command's into its own */
+  private take(mp: ManagedProc, events: LogEvent[]) {
+    const { name } = mp.state;
+    for (const ev of events) {
+      this.pushLine(name, ev.line, ev.retract);
+      if (mp.state.view !== "terminal") continue;
+      mp.ran = applyLog(mp.ran, name, ev.line, ev.retract);
+      if (mp.ran.length > RUN_LINES) mp.ran.shift();
+    }
   }
 
   private pushLine(proc: string, line: string, retract = 0) {

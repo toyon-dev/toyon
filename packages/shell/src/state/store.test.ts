@@ -35,8 +35,11 @@ import {
   BACK_MS,
   backFace,
   bornFrom,
+  centreKind,
+  centreStream,
   changesTabShown,
   changesTabStep,
+  chatChordAction,
   chatRepoOf,
   type Draft,
   type DropZone,
@@ -44,6 +47,7 @@ import {
   type EditorView,
   EMPTY_LOCAL,
   guestOf,
+  hasPage,
   initialState,
   isBare,
   isChatCentred,
@@ -1656,6 +1660,85 @@ describe("where a typed path goes", () => {
     expect(previewReload(run([{ a: "activate", id: "b" }], s))).toEqual({ id: "b", act: "start" });
     // a chat in the centre has nothing that could be a preview, so the key reloads the shell
     expect(previewReload(run([repos(pageless("r"))], s))).toBeNull();
+  });
+});
+
+describe("a command in a terminal where the page would be", () => {
+  const cli = (id: string): RepoInfo => ({
+    ...repo(id),
+    config: { run: { cli: { cmd: "cargo run", view: "terminal" } } },
+  });
+  /** a row whose run resolved to the terminal command, in the state given */
+  const running = (w: WorktreeStatus, over: Partial<WorktreeStatus["procs"][number]> = {}): WorktreeStatus => ({
+    ...w,
+    preview: { proc: "cli", view: "terminal" },
+    procs: [{ name: "cli", command: "cargo run", port: 1, status: "running", view: "terminal", ...over }],
+  });
+  const on = (id: string): Action => ({ a: "activate", id });
+
+  test("the repo's settings say so until the row does: no page, no chat in the centre", () => {
+    const s = run([helloIn([cli("r")], wt("main", "main"))]);
+    expect(centreKind(s)).toBe("terminal");
+    expect(centreStream(s)).toBe("cli");
+    expect(hasPage(s)).toBe(false);
+    expect(isChatCentred(s)).toBe(false);
+    expect(previewIdOf(s)).toBeNull();
+    // a page and a chat have no stream
+    expect(centreStream(run([repos(repo("r"))], s))).toBeNull();
+    expect(centreStream(run([repos(pageless("r"))], s))).toBeNull();
+  });
+
+  test("the row answers over the repo: a branch that adds a command, and one that serves a page", () => {
+    // a project that ran nothing, and a worktree whose own settings run a command
+    const added = run([helloIn([pageless("r")], wt("main", "main"), running(wt("a"))), on("a")]);
+    expect(centreKind(added)).toBe("terminal");
+    expect(isChatCentred(added)).toBe(false);
+    expect(centreKind(run([on("main")], added))).toBe("chat");
+    // the same for a page: its row shows it, with the chat back in its dock
+    const page: WorktreeStatus = { ...wt("b"), preview: { proc: "web", view: "page" } };
+    const served = run([helloIn([pageless("r")], wt("main", "main"), page), on("b")]);
+    expect(centreKind(served)).toBe("page");
+    expect(previewIdOf(served)).toBe("b");
+    // and a page row in a project whose settings name a terminal command is a page
+    const over = run([helloIn([cli("r")], wt("main", "main"), page), on("b")]);
+    expect(hasPage(over)).toBe(true);
+    expect(centreStream(over)).toBeNull();
+  });
+
+  test("an archived page is nobody's centre", () => {
+    const s = run([helloIn([pageless("r")], wt("main", "main"), running(wt("a"))), on("a")]);
+    expect(centreKind({ ...s, archivedPage: "x" })).toBe("chat");
+  });
+
+  test("a running command is no page to send a path to", () => {
+    const s = run([helloIn([cli("r")], wt("main", "main"), running(wt("a"))), on("a")]);
+    expect(routeTarget(s)).toBeNull();
+    expect(previewIdOf(s)).toBeNull();
+  });
+
+  test("⌘R runs it again, running or ended; before it exists or asleep it is asked for like a page", () => {
+    const at = (w: WorktreeStatus) => run([helloIn([cli("r")], wt("main", "main"), w), on("a")]);
+    expect(previewReload(at(running(wt("a"))))).toEqual({ id: "a", act: "rerun", stream: "cli" });
+    expect(previewReload(at(running(wt("a"), { status: "stopped", exitCode: 1 })))).toEqual({
+      id: "a",
+      act: "rerun",
+      stream: "cli",
+    });
+    expect(previewReload(at(running(wt("a"), { status: "asleep" })))).toEqual({ id: "a", act: "start" });
+    expect(previewReload(at(wt("a")))).toEqual({ id: "a", act: "start" });
+    // the release notes cover it: the key is the browser's
+    expect(previewReload({ ...at(running(wt("a"))), notesPage: true })).toBeNull();
+  });
+
+  test("zen and the design pane have no page to work on; the chat dock is a dock as on a web row", () => {
+    const s = run([helloIn([cli("r")], wt("main", "main"), running(wt("a"))), on("a")]);
+    expect(run([{ a: "toggle-zen" }], s).zen).toBe(false);
+    expect(run([{ a: "toggle-design" }], s).layout.design).toBe(s.layout.design);
+    expect(zenShowsFile({ ...s, zen: true, zenFile: true })).toBe(false);
+    const toggled = run([{ a: "toggle-chat" }], s);
+    expect(toggled.layout.chat).toBe(!s.layout.chat);
+    const open = { ...s, layout: { ...s.layout, chat: true } };
+    expect(chatChordAction(open)).toEqual({ a: "toggle-chat" });
   });
 });
 

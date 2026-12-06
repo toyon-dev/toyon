@@ -9,6 +9,7 @@ import type {
   LogLine,
   ManagedPolicy,
   ProcState,
+  ProcView,
   Remote,
   RepoInfo,
   WorktreeInfo,
@@ -28,6 +29,7 @@ import {
   previewContext,
   selfContext,
   standingContext,
+  TERMINAL_TAIL,
   type TierStanding,
   tierContext,
   type WorkStanding,
@@ -83,6 +85,10 @@ export interface Runtime {
   /** pointed procs whose files this worktree has changed since: the page is not talking to those
    * edits. Set by the flip's check, cleared by a take-over, a repoint or a stop. */
   remoteBehind: Set<string>;
+  /** the size a tab last asked of each proc's stream. Kept through a restart of the procs (a
+   * settings change, a take-over), since the tab stays open on the stream and does not ask again:
+   * the proc that comes back is started at it. */
+  sizes: Map<string, { cols: number; rows: number }>;
   /** null until a pane first opens it; survives hiding the pane, dies with the worktree */
   shell: PtyHandle | null;
   /** the agent's terminal login while it runs, and after it fails so its tab can say why */
@@ -204,6 +210,8 @@ export function procUrlEnv(
   for (const [name, port] of forwards) add(name, `http://127.0.0.1:${port}`);
   for (const [name, url] of remotes) add(name, url);
   for (const st of states) {
+    // a terminal command answers nowhere, so it has no address to hand its siblings
+    if (st.view === "terminal") continue;
     if (st.name === previewName || forwards.has(st.name) || remotes.has(st.name)) continue;
     // a proc that ignored $PORT is reachable where it actually bound, not where it was told to
     add(st.name, `http://127.0.0.1:${st.boundPort ?? st.port}`);
@@ -463,8 +471,17 @@ function previewProcOf(procs: WorktreeProcs, previewName: string | undefined): P
  * one it was given); null while it is starting or asleep, so a proxy or a forwarder waits for it
  * rather than dialing a port nothing is on yet */
 function targetOf(st: ProcState | undefined): ForwardTarget | null {
-  if (st?.status !== "running") return null;
+  // a terminal command is running with nothing on its port: there is nowhere to dial
+  if (st?.status !== "running" || st.view === "terminal") return null;
   return { port: st.boundPort ?? st.port, host: st.host ?? "127.0.0.1" };
+}
+
+/** the terminal command a run's centre shows, with whether Toyon runs it again; null for a page
+ * or a run with nothing in it */
+function centreTerminal(run: ResolvedRun): { command: string; reruns: boolean } | null {
+  const name = run.preview;
+  if (name === undefined || !run.terminal.includes(name)) return null;
+  return { command: run.procs[name]!, reruns: run.rerun.includes(name) };
 }
 
 /** where the proxy forwards: the preview proc */
@@ -849,6 +866,7 @@ export class RuntimeRegistry {
       borrowed: new Set(),
       pointed: new Map(),
       remoteBehind: new Set(),
+      sizes: new Map(),
       shell: null,
       login: null,
     };
@@ -991,16 +1009,27 @@ export class RuntimeRegistry {
   ): Promise<void> {
     const procs = rt.procs!;
     const previewName = rt.previewName;
+    const how = (name: string) => ({
+      ...(run.terminal.includes(name) ? { view: "terminal" as const } : {}),
+      size: rt.sizes.get(name),
+    });
     for (const name of [...spawn, ...rt.borrowed]) {
-      if (name !== previewName && !rt.forwards.has(name)) rt.forwards.set(name, this.openForward(wt, procs, name));
+      // a terminal command answers on no port, so there is nothing for a forwarder to reach
+      if (name === previewName || run.terminal.includes(name) || rt.forwards.has(name)) continue;
+      rt.forwards.set(name, this.openForward(wt, procs, name));
     }
     this.starting.add(wt.id);
     try {
       for (const name of spawn) {
-        if (name !== previewName) await procs.start(name, run.procs[name]!, this.envFor(rt, wt, repo, name));
+        if (name !== previewName) await procs.start(name, run.procs[name]!, this.envFor(rt, wt, repo, name), how(name));
       }
       if (previewName && spawn.includes(previewName)) {
-        await procs.start(previewName, run.procs[previewName]!, this.envFor(rt, wt, repo, previewName));
+        await procs.start(
+          previewName,
+          run.procs[previewName]!,
+          this.envFor(rt, wt, repo, previewName),
+          how(previewName),
+        );
       }
     } finally {
       this.starting.delete(wt.id);
@@ -1434,19 +1463,34 @@ export class RuntimeRegistry {
     return { snapshot: pty.snapshot(), alive: pty.alive };
   }
 
-  /** a proc's stream: the supervisor owns it, so a tab only attaches to what is already running */
+  /** a proc's stream: the supervisor owns it, so a tab only attaches to what is already there */
   private openProcStream(id: string, stream: string, cols: number, rows: number): { snapshot: string; alive: boolean } {
-    const procs = this.runtimes.get(id)?.procs;
-    const pty = procs?.stream(stream);
-    // a proc being set up before its spawn has no pty yet: its tab starts from what the setup has
-    // printed and is not drawn as exited
-    const prelude = procs?.prelude(stream);
-    if (prelude !== undefined) return { snapshot: prelude, alive: true };
-    // a tab can open before its proc has spawned (mid-restart): an empty snapshot is right, and the
-    // tab fills in when the proc starts streaming
-    if (!pty) return { snapshot: "", alive: false };
-    if (pty.cols !== cols || pty.rows !== rows) procs?.resize(stream, cols, rows);
-    return { snapshot: pty.snapshot(), alive: pty.alive };
+    const rt = this.runtimes.get(id);
+    rt?.sizes.set(stream, { cols, rows });
+    return rt?.procs?.attach(stream, cols, rows) ?? { snapshot: "", alive: false };
+  }
+
+  /** The proc the worktree's centre shows and how, once its run is resolved; undefined before
+   * that (setup still running, parked, stopped), when the repo's settings are the answer. Kept
+   * through sleep, since the run is. */
+  previewOf(id: string): { proc: string; view: ProcView } | undefined {
+    const rt = this.runtimes.get(id);
+    if (!rt?.run || rt.previewName === undefined) return undefined;
+    return { proc: rt.previewName, view: rt.run.terminal.includes(rt.previewName) ? "terminal" : "page" };
+  }
+
+  /** the terminal commands the worktree runs that Toyon runs again when the files change, as
+   * they stand; none while it is asleep or nothing runs */
+  rerunnable(id: string): ProcState[] {
+    const rt = this.runtimes.get(id);
+    if (!rt?.procs || !rt.run || rt.procs.asleep) return [];
+    const names = rt.run.rerun;
+    return rt.procs.states().filter((p) => names.includes(p.name));
+  }
+
+  /** the files changed under a terminal command: see `WorktreeProcs.rerun` */
+  rerun(id: string, name: string): "rerun" | "stale" | null {
+    return this.runtimes.get(id)?.procs?.rerun(name) ?? null;
   }
 
   /** what a shell run on the worktree's behalf sees: the daemon's environment plus the sibling
@@ -1475,7 +1519,10 @@ export class RuntimeRegistry {
     const rt = this.runtimes.get(id);
     if (stream === SHELL_STREAM) rt?.shell?.resize(cols, rows);
     else if (stream === LOGIN_STREAM) rt?.login?.pty.resize(cols, rows);
-    else rt?.procs?.resize(stream, cols, rows);
+    else {
+      rt?.sizes.set(stream, { cols, rows });
+      rt?.procs?.resize(stream, cols, rows);
+    }
   }
 
   /** restart a stream: a proc goes back under supervision, the shell dies and the tab reopens it,
@@ -1505,17 +1552,40 @@ export class RuntimeRegistry {
    * when there is nothing to run here or nothing confirmed yet */
   previewStanding(id: string): PreviewStanding | null {
     const wt = this.deps.state.worktree(id);
+    // nothing runs yet on a parked worktree or one being set up, so what its centre will show is
+    // read off its settings
+    const coming = (): ResolvedRun | null => {
+      const repo = wt && this.deps.state.repos.find((r) => r.id === wt.repoId);
+      return repo && !repo.needsSetup ? resolveRun(configFor(wt, repo), wt, repo.tier ?? {}) : null;
+    };
+    const ahead = (status: "parked" | "setup", run: ResolvedRun | null): PreviewStanding => {
+      const terminal = run && centreTerminal(run);
+      return { status, ...(terminal ? { terminal } : {}) };
+    };
     if (wt?.parked) {
-      const repo = this.deps.state.repos.find((r) => r.id === wt.repoId);
-      return repo && !repo.needsSetup && resolveRun(configFor(wt, repo), wt, repo.tier ?? {}).preview
-        ? { status: "parked" }
-        : null;
+      const run = coming();
+      return run?.preview ? ahead("parked", run) : null;
     }
-    if (this.settingUp.has(id)) return { status: "setup" };
+    if (this.settingUp.has(id)) return ahead("setup", coming());
     const rt = this.runtimes.get(id);
     if (!rt?.procs) return null;
     const st = previewProcOf(rt.procs, rt.previewName);
     if (!st) return null;
+    if (st.view === "terminal") {
+      const failed = st.status === "stopped" && !!st.exitCode;
+      const tail = failed ? rt.procs.runTail(st.name, TERMINAL_TAIL) : [];
+      return {
+        status: st.status,
+        ...(st.detail ? { detail: st.detail } : {}),
+        terminal: {
+          command: st.command,
+          reruns: rt.run?.rerun.includes(st.name) ?? false,
+          ...(st.exitCode != null ? { exitCode: st.exitCode } : {}),
+          ...(st.stale ? { stale: true as const } : {}),
+          ...(tail.length > 0 ? { tail } : {}),
+        },
+      };
+    }
     // a proc that ignored $PORT answers where it bound; a server on ::1 alone needs the brackets
     const host = st.host ?? "127.0.0.1";
     const url = `http://${host.includes(":") ? `[${host}]` : host}:${st.boundPort ?? st.port}`;

@@ -45,8 +45,8 @@ import { useDispatch, useSock, useStore, useStoreInstance } from "../../state/co
 import { fillFrame, type HeldFrame } from "../../state/outbox.ts";
 import { isUploading } from "../../state/pending.ts";
 import {
-  useChatCentred,
   useGreenfield,
+  useHasPage,
   useLocalField,
   usePreviewId,
   useSendsRefused,
@@ -351,8 +351,9 @@ export function Composer({
   // over and the page context describes
   const frameId = usePreviewId();
   const page = useLocalField(frameId, "page");
-  // a project with nothing to run has no page to mark, so the mark's button goes
-  const chatCentred = useChatCentred();
+  // with no page in the centre (nothing to run, or a command in a terminal) there is nothing to
+  // mark, so the mark's button goes
+  const hasPage = useHasPage();
   const copied = useCopied();
   const installPrompt = useInstallPrompt();
   const installOffered = useInstallOffered();
@@ -2209,7 +2210,7 @@ export function Composer({
             {/* The one button for pointing at the page: the picker's chat verb is on its chord and in
               the palette. The key beside it is the other way in: held over the page, with no
               button pressed. */}
-            {!greenfield && !chatCentred && !outside && !onScreen && !project && (
+            {!greenfield && hasPage && !outside && !onScreen && !project && (
               <IconButton
                 icon="mark"
                 label="Attach a picture of the page: click a thing, or drag a box"

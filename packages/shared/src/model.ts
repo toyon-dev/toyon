@@ -14,6 +14,10 @@ export interface LandConfig {
   method?: "merge" | "squash" | "rebase";
 }
 
+/** what a proc shows: a page it serves on its port, or the program itself in a terminal */
+export const PROC_VIEWS = ["page", "terminal"] as const;
+export type ProcView = (typeof PROC_VIEWS)[number];
+
 /** A proc in the long form. A proc that is not the preview is the shared tier's by default when
  * Toyon can place its files in the tree (`paths` written, or a folder the command names): the main
  * checkout runs it once, on its working tree, and every worktree reaches that one through a
@@ -33,6 +37,13 @@ export interface RunProc {
   teardown?: string[];
   /** addresses a copy's page may point this proc at instead of main's or its own: name to URL */
   remotes?: Record<string, string>;
+  /** "terminal": a CLI or a TUI with no page to serve. It need not listen on its port or keep
+   * running, its exit is a result and never a crash, and every copy runs its own. As the preview
+   * it is what the centre shows, in a terminal. Absent: a page. */
+  view?: ProcView;
+  /** false for a terminal command that watches the files itself; absent, Toyon runs it again
+   * when they change */
+  rerun?: boolean;
 }
 export type RunEntry = string | RunProc;
 
@@ -151,7 +162,8 @@ export interface ToyonConfig {
   teardown?: string[];
   /** what keeps running: name -> foreground shell command, each a process with its own terminal
    * tab; one serving HTTP must listen on $PORT. The object form carries a proc's paths, setup,
-   * teardown and remotes, and says whether the trunk runs it for every worktree. */
+   * teardown and remotes, and says whether the trunk runs it for every worktree, or that it is a
+   * terminal command with no page to serve. */
   run: Record<string, RunEntry>;
   /** a command that must exit 0 before a worktree is offered to land: run in the worktree after
    * every finished turn, its output on the transcript */
@@ -777,6 +789,12 @@ export interface ProcState {
   /** why it is unreachable, what it is doing on the wrong port, or why toyon put it to sleep
    * ("nobody looked for 2 h", "short of memory"), for the person at the shell */
   detail?: string;
+  /** a terminal command (`RunProc.view`): `running` from its spawn with no port to answer on,
+   * and `stopped` with its `exitCode` whatever the code. Absent: a page. */
+  view?: "terminal";
+  /** the files changed since this run started and Toyon left it running because a person had
+   * typed into it; gone with the next spawn */
+  stale?: true;
 }
 
 /** the worktree's own shell, as a stream name. Every other stream is a proc, named by its key in
@@ -1140,6 +1158,10 @@ export interface WorktreeStatus {
   worktree?: WorktreeInfo;
   /** empty for a row toyon does not run */
   procs: ProcState[];
+  /** the proc the centre shows and how, as the run in effect resolved it (the row's own settings
+   * file when it has one). Read off the runtime, never persisted; absent until the row's run is
+   * resolved, when the repo's settings are the answer. */
+  preview?: { proc: string; view: ProcView };
   /** the shared-tier procs this row reaches on main rather than running, with main's state of
    * each; absent when none */
   borrowed?: Borrowed[];

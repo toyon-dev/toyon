@@ -2,7 +2,7 @@ import { useState } from "react";
 import { appItems } from "../state/actions/app.ts";
 import { useDispatch, useSock, useStore, useStoreInstance } from "../state/context.tsx";
 import { STORAGE } from "../state/keys.ts";
-import { useArchivedPage, useBare, useChatCentred, useFoundPage, useTouch } from "../state/selectors.ts";
+import { useArchivedPage, useBare, useChatCentred, useFoundPage, useHasPage, useTouch } from "../state/selectors.ts";
 import { zenShowsFile } from "../state/store.ts";
 import { Center } from "../surfaces/center/Center.tsx";
 import { ChangesDock } from "../surfaces/changes/ChangesDock.tsx";
@@ -39,7 +39,9 @@ export function DeskFrame() {
   // a project with nothing to run has the chat as its centre: no dock beside it, and no page for
   // zen to give the window to (a zen left on by another project waits for that one)
   const chatCentred = useChatCentred();
-  const zen = useStore((s) => s.zen) && !chatCentred;
+  // nor has a centre that is a command in a terminal a page for zen
+  const hasPage = useHasPage();
+  const zen = useStore((s) => s.zen) && hasPage;
   const zenFile = useStore(zenShowsFile);
   // both docks are hidden, not closed, on the new-project view and while the composer sits in the
   // centre of an empty project. So is the rail: on the page it lists a project that is not the one

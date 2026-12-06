@@ -89,6 +89,7 @@ import { OutsideSend } from "./worktrees/outside.ts";
 import { OwnTool } from "./worktrees/own.ts";
 import { PrService } from "./worktrees/prs.ts";
 import { RefSearch } from "./worktrees/refs.ts";
+import { TerminalRerun } from "./worktrees/rerun.ts";
 import { WorktreeService } from "./worktrees/service.ts";
 import { StopTool } from "./worktrees/stop.ts";
 import { ArchiveSweep, archiveAfterFrom } from "./worktrees/sweep.ts";
@@ -309,6 +310,8 @@ new BackendShare({
   runtime,
   own: (id, names, files) => worktrees.ownProcs(id, names, { by: "edit", files }),
 });
+// a terminal command is run again when the files under it change
+new TerminalRerun({ state, hub, runtime });
 // a plan's pieces across worktrees, here and in other open projects, made through the service's
 // own create
 const handoff = new HandoffService({

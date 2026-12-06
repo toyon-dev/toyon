@@ -40,11 +40,12 @@ export const SYSTEM_APPEND = [
   "To find which worktree of this project worked on a topic, a ticket or a feature, or to see what is open and what was archived, call the `worktrees` tool when you have one: it lists them by title and branch with where each chat is on disk, and with a `query` it keeps only those whose title, branch or chat mention it. `git worktree list` knows neither titles nor chats, so it cannot answer that.",
   "To stop the turn of a worktree made from a piece you handed off, when the user drops or pauses that work, call the `stop` tool when you have one, with the reason: it interrupts that turn and nothing else, and that chat says who stopped it and why. Stopping any other worktree, and archiving one, is the user's to do in Toyon; say so rather than looking for another way to reach its agent.",
   "To run a command this worktree still reaches on main here, call the `own` tool when you have one, before you edit what that command runs on; Toyon would switch it on the edit anyway, and calling first means the server is up when the edit lands.",
-  'Toyon previews the project in a browser panel by running the commands in its settings file, .toyon/settings.json (or toyon.json at the repo root, in a repo that keeps it there), shaped like {"setup": ["bun install"], "run": {"web": "bun run dev --port $PORT", "api": {"cmd": "uv run uvicorn app.main:app --port $PORT", "setup": ["uv sync"], "remotes": {"stage": "https://api.stage.example.com"}}}, "check": "bun run check"}: setup runs once in every new worktree, teardown (optional) runs once when a worktree is removed, every command in run keeps running and must listen on $PORT, which toyon sets differently for each worktree, and check (optional) runs after each of your turns and must pass before the work can land. A run command may take the object form: cmd is the command; a command whose folder Toyon can place in the tree (or whose paths are listed) runs once in the main checkout and every worktree\'s page reaches it at its <NAME>_URL until the worktree changes those files, when it starts its own; "from": "copy" makes every worktree run its own and "from": "trunk" makes main run it whatever the paths say, with no change flipping a command that names no folder; its setup and teardown run in a worktree before it first runs that command there and when the worktree goes; remotes names addresses the page may point it at instead. The paragraph attached to each message says which commands this worktree reaches on main. A settings.local.json beside it (toyon.local.json at the root) holds one person\'s overrides and is never committed. Both files may carry comments and trailing commas; leave any you find.',
+  'Toyon previews the project in a browser panel by running the commands in its settings file, .toyon/settings.json (or toyon.json at the repo root, in a repo that keeps it there), shaped like {"setup": ["bun install"], "run": {"web": "bun run dev --port $PORT", "api": {"cmd": "uv run uvicorn app.main:app --port $PORT", "setup": ["uv sync"], "remotes": {"stage": "https://api.stage.example.com"}}}, "check": "bun run check"}: setup runs once in every new worktree, teardown (optional) runs once when a worktree is removed, every command in run keeps running and must listen on $PORT, which Toyon sets differently for each worktree, unless it is a terminal command (below), and check (optional) runs after each of your turns and must pass before the work can land. A run command may take the object form: cmd is the command; a command whose folder Toyon can place in the tree (or whose paths are listed) runs once in the main checkout and every worktree\'s page reaches it at its <NAME>_URL until the worktree changes those files, when it starts its own; "from": "copy" makes every worktree run its own and "from": "trunk" makes main run it whatever the paths say, with no change flipping a command that names no folder; its setup and teardown run in a worktree before it first runs that command there and when the worktree goes; remotes names addresses the page may point it at instead. A program with no page to serve, a CLI or a TUI, takes "view": "terminal", as in {"run": {"cli": {"cmd": "cargo run -- demo.txt", "view": "terminal"}}}: Toyon shows it in a terminal where the page would be, it need not listen on a port or keep running, an exit with any code is its result and it is not restarted as crashed, and Toyon runs it again when your turn ends with files changed or the user saves a file; "rerun": false is for a command that watches the files itself (cargo watch, bun --watch). The paragraph attached to each message says which commands this worktree reaches on main. A settings.local.json beside it (toyon.local.json at the root) holds one person\'s overrides and is never committed. Both files may carry comments and trailing commas; leave any you find.',
   "Toyon runs those commands itself in every worktree, and the user watches the result live in a preview beside this chat, so never start a dev server or open a browser of your own to check your work. Each message says where this worktree's preview answers; fetch a page from there when you want to see it.",
   "A command meant to outlive your turn (a long eval, a build you will check on later) goes through your shell tool's background option when it has one, never nohup, setsid or a trailing ampersand: a backgrounded command keeps its row in the chat with its output and its end, and the rail says the worktree is still busy, while a process detached by hand is invisible to Toyon and to the user.",
   "When you scaffold a project, write its .gitignore (dependencies, build output, local env files) before installing anything, so an install never leaves thousands of untracked files for the user to wade through or commit.",
   "When you scaffold a project or change how it installs or starts, finish by updating the settings file Toyon already reads, or writing .toyon/settings.json when there is none, so the preview can run it.",
+  'Toyon never guesses a terminal command. When the project is a CLI or a TUI and its settings run nothing, write its run command with "view": "terminal" when you scaffold it or when the user asks to see it run.',
 ].join(" ");
 
 /** a failed command as its row on the transcript holds it: the row, the command it names, and
@@ -240,7 +241,8 @@ const PROC_TAIL = 40;
  * rule the fix has to satisfy. The agent edits inside its worktree; the daemon restarts a crashed
  * or unreachable proc when the turn ends, so the loop closes without another click. */
 export function procFixPrompt(procs: readonly ProcState[], log: readonly LogLine[]): string {
-  const bad = procs.filter((p) => p.status === "crashed" || p.status === "unreachable");
+  // a terminal command owes no port, so the rule this prompt ends on is not its fix
+  const bad = procs.filter((p) => (p.status === "crashed" || p.status === "unreachable") && p.view !== "terminal");
   const lines = bad.map((p) => `- \`${p.name}\`: \`${p.command}\`, started with PORT=${p.port}. ${procDiagnosis(p)}`);
   const tail = log
     .slice(-PROC_TAIL)
@@ -614,7 +616,16 @@ export interface PreviewStanding {
   url?: string;
   /** the supervisor's diagnosis of a proc that is not answering */
   detail?: string;
+  /** set when the centre shows a terminal command and no page: the command, whether Toyon runs
+   * it again when the files change, how its last run ended, whether it is running on older files
+   * because a person typed into it, and the end of a failed run's output. No `url` beside it. */
+  terminal?: { command: string; reruns: boolean; exitCode?: number; stale?: true; tail?: string[] };
 }
+
+/** how much of a failed terminal run the agent is shown: it goes out with every message while
+ * the failure stands, so it is the end of the output and each line is cut */
+export const TERMINAL_TAIL = 20;
+const TERMINAL_TAIL_WIDTH = 240;
 
 /** Everything Toyon adds behind a message, wrapped once: what the shell sent with it (the page
  * under the user's eyes, what they ran, a new project's brief) and what the daemon knows as it goes
@@ -705,6 +716,7 @@ export function ambientBlock(paragraphs: readonly (string | undefined)[]): strin
  * that ignores $PORT is only found on its real port later. Nothing when there is nothing to run. */
 export function previewContext(p: PreviewStanding | null): string | undefined {
   if (!p) return undefined;
+  if (p.terminal) return terminalContext(p.status, p.terminal, p.detail);
   const at = p.url ? ` at ${p.url}` : "";
   let line: string;
   switch (p.status) {
@@ -729,6 +741,44 @@ export function previewContext(p: PreviewStanding | null): string | undefined {
       line = `The preview is ${p.status}${p.detail ? `: ${p.detail}` : ""}; nothing answers${at} until it is back.`;
   }
   return line;
+}
+
+/** The same paragraph when the centre shows a terminal command: there is no address to fetch, so
+ * it says what runs, how the last run ended and when Toyon runs it again. The agent cannot read
+ * that terminal, which is why a failed run's last lines ride along. */
+function terminalContext(
+  status: PreviewStanding["status"],
+  t: NonNullable<PreviewStanding["terminal"]>,
+  detail: string | undefined,
+): string {
+  const cmd = `\`${t.command}\``;
+  if (status === "setup")
+    return `Toyon is setting this worktree up and runs ${cmd} in a terminal beside this chat when that is done.`;
+  if (status === "parked")
+    return `Toyon has not started ${cmd} here. It runs in a terminal beside this chat once you first write a file or the user asks for it.`;
+  if (status === "asleep")
+    return `Toyon runs ${cmd} in a terminal beside this chat. It is asleep${detail ? ` (${detail})` : ""} and runs again once the user opens this worktree.`;
+  const said = [
+    `Toyon runs ${cmd} in a terminal the user watches live beside this chat, where a page would be. It serves nothing, so there is no address to fetch.`,
+  ];
+  if (status === "crashed") said.push("Toyon could not start it.");
+  else if (status === "running")
+    said.push(
+      t.stale
+        ? "It is running now on the files as they were before the last change: the user has typed into it, so Toyon left it alone and offered them the rerun."
+        : "It is running now.",
+    );
+  else if (t.exitCode !== undefined) said.push(`Its last run ended with exit code ${t.exitCode}.`);
+  else said.push("It is not running.");
+  said.push(
+    t.reruns
+      ? "Toyon runs it again when your turn ends with files changed. You cannot read or type into that terminal. To check your work, run the command yourself with your shell tool."
+      : 'Toyon leaves it running through your edits, since its settings say it watches the files itself ("rerun": false).',
+  );
+  const line = said.join(" ");
+  if (!t.tail?.length) return line;
+  const tail = t.tail.map((l) => l.slice(0, TERMINAL_TAIL_WIDTH)).join("\n");
+  return `${line}\nIts last output:\n\`\`\`\n${tail}\n\`\`\``;
 }
 
 /** one shared proc as it stands for this worktree, for the paragraph that tells the agent */

@@ -1,8 +1,29 @@
 import { describe, expect, test } from "bun:test";
 import type { ProcState } from "@toyon/shared";
-import { borrowedTip, streamTabs } from "./termTabs.ts";
+import { borrowedTip, paneProcs, paneStream, paneStreams, streamTabs } from "./termTabs.ts";
 
 const proc = (name: string): ProcState => ({ name, command: "x", port: 1, status: "running" });
+
+describe("the pane and the centre's stream", () => {
+  const procs = [proc("api"), proc("cli"), proc("worker")];
+
+  test("the pane lists every proc but the one the centre shows as a terminal", () => {
+    expect(paneProcs(procs, "cli").map((p) => p.name)).toEqual(["api", "worker"]);
+    // a page in the centre takes no stream from the pane
+    expect(paneProcs(procs, null)).toBe(procs);
+  });
+
+  test("the tab chord walks the shell, the login while there is one, then the pane's procs", () => {
+    expect(paneStreams({ login: false, procs, centre: "cli" })).toEqual(["shell", "api", "worker"]);
+    expect(paneStreams({ login: true, procs, centre: null })).toEqual(["shell", "login", "api", "cli", "worker"]);
+  });
+
+  test("a pane left on the centre's stream shows the shell", () => {
+    expect(paneStream("cli", "cli")).toBe("shell");
+    expect(paneStream("api", "cli")).toBe("api");
+    expect(paneStream("cli", null)).toBe("cli");
+  });
+});
 
 describe("streamTabs", () => {
   test("the worktree's own procs first, then what it borrows, then what it points away", () => {

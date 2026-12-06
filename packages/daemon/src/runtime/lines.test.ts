@@ -22,6 +22,13 @@ describe("LineSplitter", () => {
     expect(lines(s, "ld\n")).toEqual(["hello world"]);
   });
 
+  test("the end of the stream gives up what was written without a newline, once", () => {
+    const s = new LineSplitter();
+    expect(lines(s, "ok\nthread 'main' panicked")).toEqual(["ok"]);
+    expect(s.end()).toEqual([{ line: "thread 'main' panicked", retract: 0 }]);
+    expect(s.end()).toEqual([]);
+  });
+
   test("keeps CRLF endings clean", () => {
     const s = new LineSplitter();
     expect(lines(s, "ready in 312 ms\r\nlocal: http://x\r\n")).toEqual(["ready in 312 ms", "local: http://x"]);

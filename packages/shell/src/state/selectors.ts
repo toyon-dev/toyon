@@ -9,8 +9,10 @@ import {
   archivedDrafts,
   archivedPageOf,
   asksSetup,
+  centreStream,
   currentTheme,
   foundPageOf,
+  hasPage,
   isBare,
   isChatCentred,
   isGreenfield,
@@ -121,6 +123,12 @@ export const useBare = (): boolean => useStore(isBare);
 
 /** the active project runs nothing: the chat is the centre's view, and the chat dock is gone */
 export const useChatCentred = (): boolean => useStore(isChatCentred);
+
+/** the centre shows a page, so what works on one (the picker, the mark, the address bar, zen) is offered */
+export const useHasPage = (): boolean => useStore(hasPage);
+
+/** the proc whose terminal the centre shows, by stream name; null for a page or a chat */
+export const useCentreStream = (): string | null => useStore(centreStream);
 
 /** the new-project view, while it is up */
 export const useNewProject = () => useStore((s) => s.newProject);

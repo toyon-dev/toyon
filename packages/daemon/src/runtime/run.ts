@@ -3,7 +3,7 @@
 // record. Pure so the registry's start path, the flip, the tool and the tests share one answer.
 
 import type { TierProc, WorktreeInfo } from "@toyon/shared";
-import { ownedBy, previewProc, remoteOf, runCmd, runRemotes } from "@toyon/shared";
+import { ownedBy, previewProc, remoteOf, runCmd, runRemotes, runRerun, runView } from "@toyon/shared";
 import { log } from "../core/log.ts";
 import type { WorktreeConfig } from "../repos/config.ts";
 
@@ -23,6 +23,10 @@ export interface ResolvedRun {
   pointed: Record<string, string>;
   /** the globs each shared proc flips on, from the tier */
   paths: Record<string, string[]>;
+  /** the terminal commands, in config order: no port to answer on, no forwarder, never shared */
+  terminal: string[];
+  /** the terminal commands Toyon runs again when the files change, in config order */
+  rerun: string[];
 }
 
 /** the run of a worktree with nothing confirmed to run */
@@ -33,6 +37,8 @@ export const EMPTY_RUN: ResolvedRun = {
   borrowed: [],
   pointed: {},
   paths: {},
+  terminal: [],
+  rerun: [],
 };
 
 /** `tier` is what main runs for everyone, settled from the repo's file and main's tree: a proc the
@@ -66,7 +72,16 @@ export function resolveRun(
     }
   }
   const borrowed = wt.kind === "main" ? [] : shared.filter((n) => !owned.has(n) && !(n in pointed));
-  return { procs, preview: previewProc(names, cfg.preview), shared, borrowed, pointed, paths };
+  return {
+    procs,
+    preview: previewProc(names, cfg.preview),
+    shared,
+    borrowed,
+    pointed,
+    paths,
+    terminal: names.filter((n) => runView(cfg.run[n]!) === "terminal"),
+    rerun: names.filter((n) => runRerun(cfg.run[n]!)),
+  };
 }
 
 /** why a take-over happens: a person pressed, the agent asked ahead of an edit, or the worktree's

@@ -330,6 +330,202 @@ describe("WorktreeProcs sleep and wake", () => {
   }, 15_000);
 });
 
+describe("WorktreeProcs terminal commands", () => {
+  const ESC = String.fromCharCode(27);
+
+  /** a supervisor that records every state and every byte it sends out */
+  function watched(pollAttempts?: number) {
+    const states: ProcState[] = [];
+    const data: string[] = [];
+    const procs = new WorktreeProcs(
+      process.cwd(),
+      (p) => states.push({ ...p }),
+      noop,
+      (_, d) => data.push(d),
+      noop,
+      pollAttempts === undefined ? {} : { pollAttempts },
+    );
+    const state = () => procs.states()[0]!;
+    return { procs, states, data, state };
+  }
+
+  test("is running from its spawn and nothing waits on its port", async () => {
+    const { procs, states, state } = watched(2);
+    await procs.start("cli", "sleep 30", {}, { view: "terminal" });
+    expect(states.map((p) => p.status)).toEqual(["running"]);
+    expect(state().view).toBe("terminal");
+    // past the deadline a page would be diagnosed at
+    await Bun.sleep(1500);
+    expect(states.map((p) => p.status)).toEqual(["running"]);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("an exit is a result whatever the code: stopped, the code kept, no restart, the output still there", async () => {
+    const { procs, states, state } = watched();
+    await procs.start("cli", "echo table; exit 3", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(state().exitCode).toBe(3);
+    await Bun.sleep(1500);
+    expect(states.map((p) => p.status)).toEqual(["running", "stopped"]);
+    expect(procs.attach("cli", 120, 30)).toEqual({ snapshot: "table\r\n", alive: false });
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a rerun starts on a reset screen with the last run's code and mark gone", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "echo one; exit 2", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    // the first run too: a tab can be open on the stream from the procs before these
+    expect(data[0]).toBe(`${ESC}c`);
+    const first = data.length;
+    expect(procs.rerun("cli")).toBe("rerun");
+    expect(await until(() => data.length > first && state().status === "stopped" && state().exitCode === 2)).toBe(true);
+    // the reset stands between the two runs, ahead of the second one's first byte
+    expect(data[first]).toBe(`${ESC}c`);
+    expect(data.slice(first + 1).join("")).toContain("one");
+    expect(data.filter((d) => d === `${ESC}c`)).toHaveLength(2);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a live run nobody typed into is run again; one a person typed into is marked stale once and left", async () => {
+    const { procs, states, state } = watched();
+    const st = await procs.start("cli", "cat", {}, { view: "terminal" });
+    const first = st.pid!;
+    await Bun.sleep(200);
+    // the terminal's own answer to a query is nobody's hand
+    procs.write("cli", `${ESC}[?1;2c`);
+    expect(procs.rerun("cli")).toBe("rerun");
+    expect(await until(() => state().pid !== undefined && state().pid !== first)).toBe(true);
+    expect(alive(first)).toBe(false);
+    const second = state().pid!;
+    await Bun.sleep(200);
+    procs.write("cli", "x");
+    expect(procs.rerun("cli")).toBe("stale");
+    expect(state().stale).toBe(true);
+    expect(procs.rerun("cli")).toBeNull();
+    expect(states.filter((p) => p.stale)).toHaveLength(1);
+    expect(alive(second)).toBe(true);
+    // a hand restart is the rerun they were offered
+    procs.restart("cli");
+    expect(await until(() => state().pid !== undefined && state().pid !== second)).toBe(true);
+    expect(state().stale).toBeUndefined();
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a run a person typed into and then ended is nobody's any more, so it is run again", async () => {
+    const { procs, state } = watched();
+    await procs.start("cli", "read -r _; exit 0", {}, { view: "terminal" });
+    await Bun.sleep(200);
+    procs.write("cli", "q\r");
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(procs.rerun("cli")).toBe("rerun");
+    expect(await until(() => state().status === "running")).toBe(true);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a page is never rerun, and neither is anything asleep", async () => {
+    const { procs } = watched();
+    await procs.start("web", "sleep 30");
+    await procs.start("cli", "sleep 30", {}, { view: "terminal" });
+    expect(procs.rerun("web")).toBeNull();
+    expect(procs.rerun("nope")).toBeNull();
+    await procs.sleep("nobody looked");
+    expect(procs.rerun("cli")).toBeNull();
+    await procs.stopAll();
+  }, 10_000);
+
+  test("two restarts on each other's heels spawn once", async () => {
+    const pids = new Set<number>();
+    const procs = new WorktreeProcs(process.cwd(), (p) => p.pid !== undefined && pids.add(p.pid), noop);
+    // start() hands back the live record, so the pid is read off it before the restart moves it
+    const first = (await procs.start("cli", "sleep 30", {}, { view: "terminal" })).pid;
+    procs.restart("cli");
+    procs.restart("cli");
+    expect(procs.rerun("cli")).toBeNull();
+    expect(await until(() => procs.states()[0]?.pid !== undefined && procs.states()[0]?.pid !== first)).toBe(true);
+    await Bun.sleep(300);
+    expect(pids.size).toBe(2);
+    await procs.stopAll();
+    for (const pid of pids) expect(alive(pid)).toBe(false);
+  }, 10_000);
+
+  test("a size asked of a finished run is the next run's size", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "stty size", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(data.join("")).toContain("30 120");
+    procs.attach("cli", 120, 30);
+    procs.resize("cli", 91, 40);
+    procs.restart("cli");
+    expect(await until(() => data.join("").includes("40 91"))).toBe(true);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("the first tab to open on a finished run at another size has it run again, and only the first", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "stty size", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(procs.attach("cli", 80, 24)).toEqual({ snapshot: "", alive: true });
+    expect(await until(() => data.join("").includes("24 80") && state().status === "stopped")).toBe(true);
+    const runs = () =>
+      data
+        .join("")
+        .split("\n")
+        .filter((l) => /^\d+ \d+/.test(l.replace(`${ESC}c`, ""))).length;
+    expect(runs()).toBe(2);
+    // a later tab at yet another size reads what is there
+    expect(procs.attach("cli", 100, 30).alive).toBe(false);
+    await Bun.sleep(300);
+    expect(runs()).toBe(2);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("started at the size a tab already has, it is drawn for that tab and not run twice", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "stty size", {}, { view: "terminal", size: { cols: 91, rows: 40 } });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(data.join("")).toContain("40 91");
+    // the tab that was open all along asks again at its size: nothing to redo
+    expect(procs.attach("cli", 91, 40).alive).toBe(false);
+    await Bun.sleep(300);
+    expect(data.join("").match(/40 91/g)).toHaveLength(1);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a tab that opens at the size the run was drawn for reads it as it is", async () => {
+    const { procs, state } = watched();
+    await procs.start("cli", "echo hi", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(procs.attach("cli", 120, 30)).toEqual({ snapshot: "hi\r\n", alive: false });
+    await procs.stopAll();
+  }, 10_000);
+
+  test("its own lines are this run's only, the last one kept without its newline", async () => {
+    const { procs, state } = watched();
+    await procs.start("cli", "printf 'one\\ntwo\\npanicked'; exit 1", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    expect(procs.runTail("cli", 2)).toEqual(["two", "panicked"]);
+    procs.restart("cli");
+    expect(await until(() => state().status === "stopped" && procs.runTail("cli", 9).length === 3)).toBe(true);
+    expect(procs.runTail("cli", 9)).toEqual(["one", "two", "panicked"]);
+    expect(procs.runTail("web", 9)).toEqual([]);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("the terminal's own answers do not hand a page over either: its crash is still a crash", async () => {
+    const states: string[] = [];
+    const procs = new WorktreeProcs(process.cwd(), (p) => states.push(p.status), noop);
+    await procs.start("web", "read -r _; exit 130");
+    await Bun.sleep(300);
+    // a cursor report, then the newline `read` is waiting for cannot come from a reply: end the
+    // run from outside instead
+    procs.write("web", `${ESC}[1;1R`);
+    process.kill(procs.states()[0]!.pid!, "SIGKILL");
+    expect(await until(() => states.includes("crashed"))).toBe(true);
+    await procs.stopAll();
+  }, 10_000);
+});
+
 describe("answerTimes", () => {
   const proc = (over: Partial<ProcState>): ProcState =>
     ({ name: "web", command: "vite", port: 4100, ...over }) as ProcState;
@@ -370,6 +566,38 @@ describe("answerTimes", () => {
     clock = 60_000;
     listen(proc({ status: "running", boundPort: 5173 }));
     expect(said).toEqual(["web answered on :5173, not the :4100 it was given, after 60.0s"]);
+  });
+});
+
+describe("answerTimes for a terminal command", () => {
+  const proc = (over: Partial<ProcState>): ProcState =>
+    ({ name: "cli", command: "cargo run", port: 4100, view: "terminal", ...over }) as ProcState;
+
+  test("says how the run ended and how long it took, and nothing when it starts", () => {
+    const said: string[] = [];
+    let clock = 0;
+    const listen = answerTimes(
+      (line) => said.push(line),
+      () => clock,
+    );
+    listen(proc({ status: "running", pid: 10 }));
+    clock = 300;
+    // the same run marked stale is not a new one
+    listen(proc({ status: "running", pid: 10, stale: true }));
+    clock = 400;
+    listen(proc({ status: "stopped", pid: 10, exitCode: 1 }));
+    expect(said).toEqual(["cli exited 1 after 0.4s"]);
+    // a run killed for the next one sends no state between the two: the next run's time is its own
+    clock = 1_000;
+    listen(proc({ status: "running", pid: 11 }));
+    clock = 1_200;
+    listen(proc({ status: "running", pid: 12 }));
+    clock = 3_200;
+    listen(proc({ status: "stopped", pid: 12, exitCode: 0 }));
+    expect(said[1]).toBe("cli exited 0 after 2.0s");
+    listen(proc({ status: "running", pid: 13 }));
+    listen(proc({ status: "asleep" }));
+    expect(said).toHaveLength(2);
   });
 });
 

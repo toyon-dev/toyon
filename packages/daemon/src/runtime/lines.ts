@@ -74,4 +74,14 @@ export class LineSplitter {
     }
     return out;
   }
+
+  /** The stream is over: what it wrote last without a newline, as a line. A program that dies
+   * mid-sentence (a panic, a prompt left open) says its last word this way. */
+  end(): LogEvent[] {
+    const raw = this.pending;
+    this.pending = "";
+    const [rest, retract] = takeUps(raw);
+    const line = clean(rest);
+    return line || retract ? [{ line, retract }] : [];
+  }
 }

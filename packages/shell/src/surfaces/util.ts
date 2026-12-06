@@ -94,6 +94,9 @@ export type DotState =
 /** proc states with a process behind them: up, coming up (its own setup counts), or up and broken */
 const UP: ReadonlySet<ProcStatus> = new Set(["running", "starting", "preparing", "crashed", "unreachable"]);
 
+/** a terminal command's run that has ended: nothing runs, and the worktree is as awake as it gets */
+const ended = (p: ProcState) => p.view === "terminal" && p.status === "stopped";
+
 export function dotClass(w: WorktreeStatus): DotState {
   // a worktree that needs you outranks one that is merely busy
   if (w.agent === "waiting") return "waiting";
@@ -103,7 +106,9 @@ export function dotClass(w: WorktreeStatus): DotState {
   // clock put to sleep is doing nothing, like any quiet row, until opening it brings its servers
   // back; the tip and the row's line still say how the last turn ended. Old and not running is
   // quiet, whatever happened there, and a person comes back to it when they want to.
-  const up = w.procs.some((p) => UP.has(p.status));
+  // A terminal command that ran to its end leaves the row as up as one still running: its output
+  // is on screen and the next change runs it again.
+  const up = w.procs.some((p) => UP.has(p.status) || ended(p));
   // a turn that stopped on an error needs a person until the next one starts. The record outlives
   // the process and the daemon, which only the status does not; without it a server still running
   // underneath paints the row green, the colour of work going fine.
@@ -164,6 +169,24 @@ const PROC_LABEL: Record<ProcStatus, string> = {
 
 export function procLabel(status: ProcStatus): string {
   return PROC_LABEL[status];
+}
+
+/** A terminal command's state in a word or two, for the bar over it, its palette row and the boot
+ * pane. It has no port to name, and an exit is its result: the code is said plainly, whatever it
+ * is, and only a start that failed reads as a failure. */
+export function runWord(p: ProcState): string {
+  switch (p.status) {
+    case "preparing":
+      return "setting up";
+    case "crashed":
+      return "could not start";
+    case "asleep":
+      return "asleep";
+    case "stopped":
+      return p.exitCode == null ? "stopped" : `exited ${p.exitCode}`;
+    default:
+      return "running";
+  }
 }
 
 /** the dot states a git op may stand in for: the row is idle, or something runs under it that

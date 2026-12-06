@@ -110,6 +110,16 @@ async function snapshotAt(
   return commit && tree && parent ? { commit, tree, parent } : null;
 }
 
+/** The working tree as it stands, as a tree object. The same files give the same answer whatever
+ * HEAD is, so a commit alone does not move it: what a caller compares to learn whether the files
+ * themselves changed. Null when it cannot be read (no commit yet, git failing). */
+export function workingTree(wtPath: string): Promise<string | null> {
+  return inTurn(wtPath, async () => {
+    const head = await git(wtPath, "rev-parse", "--verify", "HEAD");
+    return head.ok ? treeNow(wtPath, head.out) : null;
+  });
+}
+
 /** A turn is starting: keep the tree it starts from. A send over a tree the last send already
  * kept moves nothing, so a turn that wrote nothing leaves the one before it in place. */
 export function markTurn(wtPath: string, worktreeId: string): Promise<void> {

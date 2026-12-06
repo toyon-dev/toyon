@@ -1,3 +1,4 @@
+import type { ProcState } from "@toyon/shared";
 import { type ComponentProps, type ReactNode, useRef } from "react";
 import { useInstallPrompt } from "../../app/installOffer.ts";
 import { previewBus, togglePick } from "../../app/previewBus.ts";
@@ -12,7 +13,9 @@ import {
   useActive,
   useActiveWorktreeRepo,
   useBare,
+  useCentreStream,
   useChatCentred,
+  useHasPage,
   useLocalField,
   usePreviewId,
 } from "../../state/selectors.ts";
@@ -24,7 +27,7 @@ import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { grouped, useContextMenu } from "../../ui/menu.ts";
 import { tip } from "../../ui/Tooltip.tsx";
 import { ProjectPicker } from "../overlays/ProjectPicker.tsx";
-import { chord } from "../util.ts";
+import { chord, runWord } from "../util.ts";
 import "./topbar.css";
 import { Field } from "../../ui/Field.tsx";
 import { useFloatUp } from "../../ui/Float.tsx";
@@ -70,6 +73,10 @@ export function TopBar({
   // nothing to run: no page for the route cluster, the design outlines or zen to work on, and the
   // chat is the centre rather than a panel to toggle
   const chatCentred = useChatCentred();
+  // a page in the centre: what the route cluster steers and zen gives the window to. A command in
+  // a terminal has the cluster's place for its own bar, and no zen.
+  const hasPage = useHasPage();
+  const termStream = useCentreStream();
   // Zen on a file, where the strip stands: the window is the file's, so the strip is the file's
   // head, in the address's place. The address is about a page that is off screen, and the head
   // in a row of its own under the strip would be a second bar over the file. The head comes
@@ -163,8 +170,20 @@ export function TopBar({
         <span className="bar-file" ref={onFileHead} />
       ) : (
         <>
-          {!chatCentred && (
+          {hasPage ? (
             <RouteBar worktreeId={id} repoId={active?.repoId ?? null} ready={ready} left={nav.left} width={nav.width} />
+          ) : (
+            termStream !== null &&
+            id &&
+            !paged && (
+              <RunBar
+                worktreeId={id}
+                name={termStream}
+                proc={active?.procs.find((p) => p.name === termStream)}
+                left={nav.left}
+                width={nav.width}
+              />
+            )
           )}
           <span className="bar-grow" />
         </>
@@ -196,7 +215,7 @@ export function TopBar({
         {/* the one tool the installed app's zen strip keeps: the strip is the window's title bar
             and stays anyway, and with no browser chrome around it, a lit toggle at the edge is the
             standing sign that this is a mode with a way out */}
-        {!chatCentred && <ZenToggle className="bar-zen" />}
+        {hasPage && <ZenToggle className="bar-zen" />}
       </span>
     </div>
   );
@@ -349,6 +368,55 @@ function RouteBar({
         disabled={!ready || !frameId}
         onClick={() => frameId && togglePick(frameId, picking, dispatch, "code")}
       />
+    </div>
+  );
+}
+
+/** The route bar's place over a command in a terminal: the rerun where a page has its reload, the
+ * command where it has its address, and how the run stands where it has its size. A run that was
+ * left going over changed files, because a person had typed into it, says so here and offers the
+ * rerun: in the bar and not under the terminal, where a line appearing would resize the program
+ * that was just left alone. */
+function RunBar({
+  worktreeId,
+  name,
+  proc,
+  left,
+  width,
+}: {
+  worktreeId: string;
+  name: string;
+  /** absent until the command has a place among the worktree's procs */
+  proc: ProcState | undefined;
+  left: number;
+  width: number;
+}) {
+  const sock = useSock();
+  const rerun = () => sock?.send({ t: "term-restart", worktreeId, stream: name });
+  return (
+    <div className="bar-center" style={{ left, width }}>
+      <IconButton icon="reload" label={`Rerun ${name}`} hint={chord("reload")} disabled={!proc} onClick={rerun} />
+      <span className="bar-route">
+        {proc?.stale ? (
+          <span className="bar-run-offer">
+            <span className="bar-run-say">Files changed since this started.</span>
+            <Button variant="outline" onClick={rerun}>
+              rerun
+            </Button>
+          </span>
+        ) : (
+          <>
+            <Field
+              className="bar-path"
+              value={proc?.command ?? ""}
+              readOnly
+              disabled={!proc}
+              aria-label={`${name} command`}
+            />
+            {proc && <span className="bar-run-state">{runWord(proc)}</span>}
+          </>
+        )}
+      </span>
     </div>
   );
 }

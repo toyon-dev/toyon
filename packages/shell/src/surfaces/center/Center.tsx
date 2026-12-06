@@ -20,8 +20,10 @@ import {
   useActiveRow,
   useArchivedPage,
   useBare,
+  useCentreStream,
   useChatCentred,
   useGreenfield,
+  useHasPage,
   useLocalField,
   useNewProject,
   usePreviewId,
@@ -37,6 +39,8 @@ import { createAsks } from "./asks.ts";
 import { Mark } from "./Mark.tsx";
 import { outlined, shootPick } from "./pickShot.ts";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
+import { TerminalView } from "./TerminalView.tsx";
+import { terminalUp } from "./terminalView.ts";
 
 /** how long a preview sent to a path has to say it got there: a cold route compiles first */
 const ARRIVE_WAIT_MS = 8000;
@@ -176,8 +180,12 @@ export function Center({
   });
   // set up on purpose with nothing to run: no page will come, so the chat is what the centre shows
   const chatCentred = useChatCentred();
-  // the design pane outlines what it lists in the page, and a project with nothing to run has none
-  const designOpen = useStore((s) => s.layout.design) && !bare && !chatCentred;
+  // a command in a terminal where the page would be: its stream is the centre's
+  const termStream = useCentreStream();
+  // the design pane outlines what it lists in the page, and a centre that is a chat or a terminal
+  // has none
+  const hasPage = useHasPage();
+  const designOpen = useStore((s) => s.layout.design) && !bare && hasPage;
   const reloadReq = useStore((s) => s.reloadReq);
   const theme = useTheme();
   const themeRef = useRef(theme);
@@ -454,6 +462,11 @@ export function Center({
   // the frame mounts once a server answers; until then the boot pane shows what the procs are
   // doing, because the proxy's placeholder cannot tell compiling from crashed from the wrong port
   const activeReady = !!active && active.procs.some((p) => p.status === "running");
+  // a terminal's turn comes sooner and lasts longer than a frame's: it shows the command being
+  // set up, and a run that has ended is still what there is to read
+  const termUp = !!active && termStream !== null && terminalUp(active.procs, termStream);
+  // the centre has its content, whichever kind: until then the boot pane stands in
+  const shows = termStream !== null ? termUp : activeReady;
   // a draft shows its base's own preview, which is the active row's
   const previewId = usePreviewId();
   const previewReady = previewId !== null && previewId === activeId && activeReady;
@@ -575,7 +588,7 @@ export function Center({
   });
   // a frame is on screen: nothing of toyon's own stands over the centre (the setup pane, a clone
   // being watched, the release notes) and the project has something to run
-  const frameShown = shownId !== null && !setupRepo && !watching && !notesPage && !bare && !chatCentred;
+  const frameShown = shownId !== null && !setupRepo && !watching && !notesPage && !bare && hasPage;
   // the frames' box is the app's window: its size is read off it for the bar
   const [framesEl, setFramesEl] = useState<HTMLDivElement | null>(null);
   const mark = useMark(frameShown ? shownId : null, frameRefs);
@@ -664,7 +677,7 @@ export function Center({
   const designShown = designOpen && !!activeId && !archivedPage && !notesPage;
   // a pane at full height, or a file in zen, takes the preview's place: the area is not rendered,
   // and a frame in it has no size for its page to be drawn at
-  const areaHidden = zenFile || (!(zen && !chatCentred) && ((!!editor && editorFull) || (designShown && designFull)));
+  const areaHidden = zenFile || (!(zen && hasPage) && ((!!editor && editorFull) || (designShown && designFull)));
   onScreen.current = frameShown && painted && !carried && !areaHidden ? shownId : null;
   // what stands above the panes is a chat and not their app: the project's own with nothing to
   // run, a removed worktree's, or that of a worktree toyon does not run
@@ -733,8 +746,24 @@ export function Center({
               {archivedPage && !setupRepo && !watching && (
                 <ChatPanel key={archivedPage.id} placement="centre" archived={archivedPage} />
               )}
+              {/* A command in a terminal. It stays mounted while a full-height pane hides the area:
+                  closing its stream there would cut it off, and the reopen would replay it. */}
+              {termUp &&
+                active &&
+                termStream !== null &&
+                !setupRepo &&
+                !watching &&
+                !greenfield &&
+                !bare &&
+                !archivedPage && (
+                  <TerminalView
+                    key={`${active.worktree.id}:${termStream}`}
+                    worktreeId={active.worktree.id}
+                    stream={termStream}
+                  />
+                )}
               {/* a stale build is the same card wherever it is noticed: here, or a chunk that failed to load */}
-              {!activeReady &&
+              {!shows &&
                 !activeDiscovered &&
                 !archivedPage &&
                 !setupRepo &&
@@ -743,7 +772,7 @@ export function Center({
                 incompatible && (
                   <UpdatedCard foreign={machine.serving ? undefined : machines.displayName(machine.origin)} />
                 )}
-              {!activeReady &&
+              {!shows &&
                 !activeDiscovered &&
                 !archivedPage &&
                 !setupRepo &&
@@ -758,7 +787,7 @@ export function Center({
                   // nothing runs, so no server is ever ready: this slot is always the chat's
                   <ChatPanel placement="centre" />
                 ) : carried ? null : ( // the app still on screen says more than the pane would
-                  active && <Boot worktree={active} log={log} />
+                  active && <Boot worktree={active} log={log} terminal={termStream} />
                 ))}
             </>
           )}

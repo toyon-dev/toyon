@@ -11,6 +11,8 @@ import {
   runCmd,
   runFrom,
   runPaths,
+  runProcSchema,
+  runView,
   type SharedServices,
   type TierProc,
   type ToyonConfig,
@@ -193,7 +195,17 @@ function unknownKeys(raw: Record<string, unknown>): string[] {
         .filter((k) => !(k in cacheConfigSchema.shape))
         .map((k) => `cache.${k}`)
     : [];
-  return [...top, ...land, ...timeouts, ...cache];
+  // a typo of "view" inside an entry would otherwise leave a CLI waiting on a port with no word
+  const run = isObject(raw.run)
+    ? Object.entries(raw.run).flatMap(([name, entry]) =>
+        isObject(entry)
+          ? Object.keys(entry)
+              .filter((k) => !(k in runProcSchema.shape))
+              .map((k) => `run.${name}.${k}`)
+          : [],
+      )
+    : [];
+  return [...top, ...land, ...timeouts, ...cache, ...run];
 }
 
 /** RFC 7396, the local file over the shared one: objects merge key by key all the way down, null
@@ -573,6 +585,8 @@ export function tierOf(config: ToyonConfig, repoPath: string): Record<string, Ti
   for (const name of names) {
     if (name === preview) continue;
     const entry = config.run[name]!;
+    // a terminal command has no address a forwarder could hand to the copies
+    if (runView(entry) === "terminal") continue;
     const from = runFrom(entry);
     if (from === "copy") continue;
     const written = runPaths(entry);

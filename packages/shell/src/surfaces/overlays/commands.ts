@@ -24,7 +24,15 @@ import {
   useUrls,
 } from "../../state/context.tsx";
 import type { OtherMachine } from "../../state/machines.ts";
-import { type Action, isChatCentred, previewReload, repoById, type State, worktreeById } from "../../state/store.ts";
+import {
+  type Action,
+  centreStream,
+  hasPage,
+  previewReload,
+  repoById,
+  type State,
+  worktreeById,
+} from "../../state/store.ts";
 import { isItem, type MenuEntry } from "../../ui/menu.ts";
 import type { DaemonSocket } from "../../ws.ts";
 import { attachWidths } from "../center/widths.ts";
@@ -87,8 +95,9 @@ export function buildCommands(
   // the open project's own verbs (its settings, forget), each saying which project; the others
   // are listed by name below
   if (repo) addItems(projectItems(repo, repo.id, deps, state.rows), { scope: "project", name: repo.name });
-  // the page's own verbs, for a worktree that has a page: a project with nothing to run has none
-  if (id && !isChatCentred(state)) {
+  // the page's own verbs, for a worktree that has a page: a project with nothing to run has
+  // none, and neither has one whose centre is a command in a terminal
+  if (id && hasPage(state)) {
     add(
       "pick",
       state.picking === "chat" ? "cancel element picker" : "pick an element for the chat",
@@ -128,7 +137,9 @@ export function buildCommands(
       scope: "wt",
       name: rowLabel(wt, repo),
     });
-    for (const p of wt.procs) addItems(procItems(p, id, deps));
+    // the centre's command is run again by the reload chord, so its row says so
+    const centre = centreStream(state);
+    for (const p of wt.procs) addItems(procItems(p, id, deps, p.name === centre ? { key: chord("reload") } : {}));
   }
   state.visible.forEach((w, i) => {
     if (w.worktree.id === id) return;

@@ -8,6 +8,7 @@ import {
   DEFAULT_TIMEOUT_MS,
   type Owned,
   type ProcSource,
+  type ProcView,
   type RunEntry,
   type RunKind,
   type ToyonConfig,
@@ -60,6 +61,17 @@ export function runTeardown(entry: RunEntry): string[] {
 /** the addresses a copy's page may point the proc at, by name; none for the short form */
 export function runRemotes(entry: RunEntry): Record<string, string> {
   return typeof entry === "string" ? {} : (entry.remotes ?? {});
+}
+
+/** what a `run` entry shows: a page, unless the long form says a terminal */
+export function runView(entry: RunEntry): ProcView {
+  return typeof entry === "string" ? "page" : (entry.view ?? "page");
+}
+
+/** whether Toyon runs a `run` entry again when the files change: a terminal command that has not
+ * said it watches them itself */
+export function runRerun(entry: RunEntry): boolean {
+  return typeof entry !== "string" && entry.view === "terminal" && entry.rerun !== false;
 }
 
 /** the remote a copy's page points a proc at, when it does */

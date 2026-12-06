@@ -97,6 +97,14 @@
       }
     }
   }
+  /* A command's terminal where the page would be: the frame box at its full size, a column so
+     the stream's body takes the height. No ground of its own, since the terminal paints the
+     centre's. */
+  .center-term {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
   .new-project-field {
     flex: 0 1 auto;
     min-width: 0;

@@ -1,5 +1,40 @@
 import { describe, expect, test } from "bun:test";
-import { tierHint } from "./setupHints.ts";
+import { entryParts, runEntries, tierHint } from "./setupHints.ts";
+
+describe("a save writes back what the pane does not edit", () => {
+  test("a terminal command keeps its view and its rerun through the form", () => {
+    const file = {
+      web: "vite --port $PORT",
+      cli: { cmd: "cargo run -- demo.txt", view: "terminal" as const, rerun: false },
+      api: { cmd: "node server.js", from: "copy" as const, setup: ["npm ci"] },
+    };
+    const rows = Object.entries(file).map(([name, entry]) => ({ name, ...entryParts(entry) }));
+    expect(rows[1]).toEqual({
+      name: "cli",
+      cmd: "cargo run -- demo.txt",
+      from: "auto",
+      rest: { view: "terminal", rerun: false },
+    });
+    expect(runEntries(rows)).toEqual(file);
+  });
+
+  test("an entry the long form adds nothing to stays the command alone, and an empty row is dropped", () => {
+    const rows = [
+      { name: " web ", cmd: " vite ", from: "auto" as const, rest: {} },
+      { name: "", cmd: "x", from: "auto" as const, rest: {} },
+      { name: "job", cmd: "", from: "auto" as const, rest: {} },
+    ];
+    expect(runEntries(rows)).toEqual({ web: "vite" });
+  });
+
+  test("the first row is the page, which no `from` applies to", () => {
+    const rows = [
+      { name: "web", cmd: "vite", from: "copy" as const, rest: {} },
+      { name: "api", cmd: "node api.js", from: "trunk" as const, rest: {} },
+    ];
+    expect(runEntries(rows)).toEqual({ web: "vite", api: { cmd: "node api.js", from: "trunk" } });
+  });
+});
 
 describe("tierHint", () => {
   const repo = {

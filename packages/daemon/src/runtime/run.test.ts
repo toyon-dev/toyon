@@ -30,6 +30,34 @@ describe("resolveRun", () => {
   });
 });
 
+describe("resolveRun and terminal commands", () => {
+  test("names them in config order, and the ones Toyon runs again", () => {
+    const r = resolveRun(
+      {
+        ...base,
+        config: {
+          run: {
+            watch: { cmd: "cargo watch -x run", view: "terminal", rerun: false },
+            web: "w",
+            cli: { cmd: "cargo run", view: "terminal" },
+          },
+        },
+      },
+      { id: "w", kind: "worktree" },
+      NONE,
+    );
+    expect(r.terminal).toEqual(["watch", "cli"]);
+    expect(r.rerun).toEqual(["cli"]);
+    expect(r.preview).toBe("web");
+  });
+
+  test("a page in either form is neither", () => {
+    const r = resolveRun(base, { id: "w", kind: "worktree" }, NONE);
+    expect(r.terminal).toEqual([]);
+    expect(r.rerun).toEqual([]);
+  });
+});
+
 describe("resolveRun and the shared tier", () => {
   const tiered: WorktreeConfig = {
     ...base,

@@ -2,7 +2,7 @@ import { unseenJump } from "../../app/unseenJump.ts";
 import { chord } from "../../surfaces/util.ts";
 import { grouped, type MenuEntry, type MenuItem } from "../../ui/menu.ts";
 import { paneInHand } from "../../ui/Pane.tsx";
-import { changesTabShown, isChatCentred, routeTarget, type State, worktreeById } from "../store.ts";
+import { changesTabShown, hasPage, isChatCentred, routeTarget, type State, worktreeById } from "../store.ts";
 import type { Deps } from "./deps.ts";
 
 export type AppState = Pick<
@@ -175,8 +175,9 @@ export function appItems(s: AppState, { sock, dispatch }: Deps): MenuEntry[] {
     label: s.knocks.length > 0 ? `let a device in (${s.knocks.length})` : "your devices",
     onClick: () => dispatch({ a: "open", overlay: { kind: "devices" } }),
   });
-  // a project with nothing to run has the chat as its centre, so there is no chat panel to toggle,
-  // and no page for zen or the design pane's outlines to work on
-  const pageless = isChatCentred(s) ? new Set(["chat", "design", "zen"]) : null;
-  return grouped([go, pageless ? panels.filter((it) => !pageless.has(it.id)) : panels, app]);
+  // a project with nothing to run has the chat as its centre, so there is no chat panel to
+  // toggle; and without a page (a chat there, or a command in a terminal) zen and the design
+  // pane's outlines have nothing to work on
+  const off = new Set([...(isChatCentred(s) ? ["chat"] : []), ...(hasPage(s) ? [] : ["design", "zen"])]);
+  return grouped([go, off.size > 0 ? panels.filter((it) => !off.has(it.id)) : panels, app]);
 }

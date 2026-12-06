@@ -69,7 +69,8 @@ export function useTermTabs({
             dot: p.status,
             name: p.name,
             detail: p.command,
-            aside: [`:${p.port}`],
+            // a terminal command answers on no port, so there is none to give
+            ...(p.view === "terminal" ? {} : { aside: [`:${p.port}`] }),
           }),
           menu: () => procItems(p, worktreeId, deps),
           trail: trail(p.name, `Restart ${p.name}`),

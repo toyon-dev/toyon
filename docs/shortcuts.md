@@ -81,7 +81,7 @@ Each feature with how to reach it. The short list and the automatic features are
 | Feature | How |
 |---|---|
 | Go to a page | <kbd>⌘U</kbd>. Lists the app's routes, and shows the preview's width and height. |
-| Reload | <kbd>⌘R</kbd> reloads the preview only. |
+| Reload | <kbd>⌘R</kbd> reloads the preview only. With a [terminal command](settings.md#terminal-commands) in its place, it runs the command again. |
 | Back and forward | <kbd>⌘[</kbd> and <kbd>⌘]</kbd>. |
 | Full window | <kbd>⌘.</kbd> shows the preview alone. |
 | Pick an element | <kbd>⌘E</kbd> and <kbd>⌘I</kbd>. See [using.md](using.md#ask-for-a-change). |

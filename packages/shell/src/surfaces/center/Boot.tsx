@@ -5,17 +5,24 @@ import { cx } from "../../ui/cx.ts";
 import { useSecondsSince } from "../../ui/hooks.ts";
 import { View } from "../../ui/View.tsx";
 import { RUN_STATUS_TIP, runLine, runOf, runStopTip, runTicking } from "../runs.ts";
+import { runWord } from "../util.ts";
 
 /** the line before any proc exists. A spare says how far along it is, since the plus is looked at
- * while it is made and "starting dev servers" would be a lie for a row still copying deps. */
-function startingText(phase: SparePhase | undefined): string {
+ * while it is made and "starting dev servers" would be a lie for a row still copying deps. A
+ * worktree whose centre is a command in a terminal names the command: it has no dev server. */
+function startingText(phase: SparePhase | undefined, terminal: string | null): string {
   if (phase === "reserved") return "checking out a fresh worktree";
   if (phase === "warming") return "copying dependencies and running setup";
-  return "starting dev servers";
+  return terminal === null ? "starting dev servers" : `starting ${terminal}`;
 }
 
 /** the line on a worktree back from the archive or taken over, whose procs wait to be asked for */
-const PARKED_TEXT = "preview off; it starts when the agent writes a file";
+function parkedText(terminal: string | null): string {
+  return `${terminal === null ? "preview" : terminal} off; it starts when the agent writes a file`;
+}
+
+/** a proc that is up and broken, or never came up: what the pane offers a restart for */
+const down = (p: ProcState) => p.status === "crashed" || p.status === "unreachable";
 
 /** how much of the tail the pane shows: enough to read a stack trace, not a scrollback */
 const TAIL = 30;
@@ -24,12 +31,22 @@ const TAIL = 30;
  * the supervisor has worked out what is wrong, the reason and a restart, over the output tail. The
  * proxy's own placeholder could not tell compiling from crashed from listening somewhere else, and
  * that was the difference between "it is coming" and "nothing will ever come". */
-export function Boot({ worktree, log }: { worktree: OwnedWorktree; log: LogLine[] }) {
+export function Boot({
+  worktree,
+  log,
+  terminal,
+}: {
+  worktree: OwnedWorktree;
+  log: LogLine[];
+  /** the command the centre shows in a terminal, when it is one and not a page */
+  terminal: string | null;
+}) {
   const sock = useSock();
   const dispatch = useDispatch();
   const procs = worktree.procs;
   const restart = (p: ProcState) => sock?.send({ t: "term-restart", worktreeId: worktree.id, stream: p.name });
-  const bad = procs.some((p) => p.status === "crashed" || p.status === "unreachable");
+  // what the agent is asked to fix is a server that owes a port: a terminal command owes none
+  const bad = procs.some((p) => down(p) && p.view !== "terminal");
   const clientId = useStore((s) => s.clientId);
   // the setup command going now, as the wait on it: which one of the list, how long against its
   // ceiling, and whether the daemon is still watching it. A terminated one has said what it gave
@@ -54,21 +71,18 @@ export function Boot({ worktree, log }: { worktree: OwnedWorktree; log: LogLine[
               {runLine("setup", setupRun, setupSecs)}
             </span>
           ) : parked ? (
-            PARKED_TEXT
+            parkedText(terminal)
           ) : (
-            <span className="live-text">{startingText(worktree.worktree.phase)}</span>
+            <span className="live-text">{startingText(worktree.worktree.phase, terminal)}</span>
           )}
         </div>
       ) : (
         <ul className="boot-procs">
           {procs.map((p) => (
-            <li
-              key={p.name}
-              className={cx("boot-proc", (p.status === "crashed" || p.status === "unreachable") && "boot-bad")}
-            >
+            <li key={p.name} className={cx("boot-proc", down(p) && "boot-bad")}>
               <span className="boot-name">{p.name}</span>
               <span className="boot-status">{statusText(p)}</span>
-              {(p.status === "crashed" || p.status === "unreachable") && (
+              {down(p) && (
                 <Button variant="outline" onClick={() => restart(p)}>
                   restart
                 </Button>
@@ -81,7 +95,7 @@ export function Boot({ worktree, log }: { worktree: OwnedWorktree; log: LogLine[
       {parked && (
         <div className="status-actions">
           <Button variant="outline" size="lg" onClick={startPreview}>
-            start preview
+            {terminal === null ? "start preview" : `start ${terminal}`}
           </Button>
         </div>
       )}
@@ -123,6 +137,8 @@ export function Boot({ worktree, log }: { worktree: OwnedWorktree; log: LogLine[
 }
 
 function statusText(p: ProcState): string {
+  // a terminal command has no port to name; asleep reads the same for both
+  if (p.view === "terminal" && p.status !== "asleep") return runWord(p);
   switch (p.status) {
     // the step it is on is the detail line under this
     case "preparing":

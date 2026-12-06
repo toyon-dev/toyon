@@ -281,9 +281,12 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     sendTo(worktreeId, { t: "agent-commands", worktreeId, commands }),
   );
   s.hub.on("termData", (worktreeId, stream, data) => queueTerm(worktreeId, stream, data));
-  s.hub.on("termExit", (worktreeId, stream, exitCode) =>
-    sendTerm(worktreeId, stream, { t: "term-exit", worktreeId, stream, exitCode }),
-  );
+  s.hub.on("termExit", (worktreeId, stream, exitCode) => {
+    // what the stream wrote in this tick is still waiting on its flush: it goes first, so a
+    // program that prints and exits at once is not read as exiting and then printing
+    if (pending.size > 0) flushTerm();
+    sendTerm(worktreeId, stream, { t: "term-exit", worktreeId, stream, exitCode });
+  });
   // a worktree's tree-state record moved (worktrees/treeState.ts, which hears the agent's edits,
   // the editor's saves, the shell going quiet, the turn settling and main moving, and reads once
   // per real change): whoever is subscribed gets the frame, read off the record

@@ -10,6 +10,7 @@ import {
   procLabel,
   procTrouble,
   rowLabel,
+  runWord,
   shipLabel,
   shipShown,
   shownDot,
@@ -195,6 +196,46 @@ describe("stateLabel", () => {
     expect(shownLabel(running, undefined)).toBe("Running");
     expect(shownDot(status("waiting"), "land")).toBe("waiting");
     expect(shownLabel(status("waiting"), "land")).toBe("Waiting for you");
+  });
+});
+
+describe("a terminal command", () => {
+  const cli = (status: ProcState["status"], over: Partial<ProcState> = {}): ProcState => ({
+    ...proc("cli", status),
+    view: "terminal",
+    ...over,
+  });
+  const status = (...procs: ProcState[]): WorktreeStatus =>
+    ({ id: "a", repoId: "r", path: "/p", name: "a", agent: "idle", procs }) as unknown as WorktreeStatus;
+
+  test("its state is a word or two with no port, and an exit says its code plainly", () => {
+    expect(runWord(cli("preparing"))).toBe("setting up");
+    expect(runWord(cli("running"))).toBe("running");
+    expect(runWord(cli("stopped", { exitCode: 0 }))).toBe("exited 0");
+    expect(runWord(cli("stopped", { exitCode: 1 }))).toBe("exited 1");
+    expect(runWord(cli("stopped"))).toBe("stopped");
+    expect(runWord(cli("crashed"))).toBe("could not start");
+    expect(runWord(cli("asleep"))).toBe("asleep");
+  });
+
+  test("a run that ended on any code is no trouble, and its row is quiet", () => {
+    const ended = cli("stopped", { exitCode: 1 });
+    expect(procTrouble([ended])).toBeNull();
+    expect(shownDot(status(ended), undefined)).toBe("idle");
+  });
+
+  test("a run that ended leaves the row up for the colours a record gives: landed, and a failed turn", () => {
+    const ended = cli("stopped", { exitCode: 0 });
+    const landed = { ...status(ended), worktree: { kind: "worktree", landed: true } } as unknown as WorktreeStatus;
+    expect(stateLabel(landed)).toBe("Landed");
+    const failed = {
+      ...status(ended),
+      worktree: { kind: "worktree", lastTurn: { at: 1, end: "failed" } },
+    } as unknown as WorktreeStatus;
+    expect(stateLabel(failed)).toBe("Agent failed");
+    // a server that stopped is still nothing running under the row
+    const server = { ...status(proc("web", "stopped")), worktree: { kind: "worktree", landed: true } };
+    expect(stateLabel(server as unknown as WorktreeStatus)).toBe("Idle");
   });
 });
 

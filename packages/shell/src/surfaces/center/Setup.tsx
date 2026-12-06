@@ -28,13 +28,12 @@ import { Icon } from "../../ui/Icon.tsx";
 import { tip } from "../../ui/Tooltip.tsx";
 import { View } from "../../ui/View.tsx";
 import { keepApartPrompt, setupFixPrompt } from "./fixPrompt.ts";
-import { type From, SHARING, tierHint } from "./setupHints.ts";
+import { entryParts, type From, type ProcRest, runEntries, SHARING, tierHint } from "./setupHints.ts";
 
 /** `from`: who runs it, as the file says it (`auto` when the file says nothing: main runs it when
- * Toyon can place its files). `rest` is what else the file's long form carries (paths, setup,
- * teardown, remotes): the pane edits none of it, and a save writes it back as it was, since the
- * agent and the file are where a recipe is written. */
-type Proc = { id: number; name: string; cmd: string; from: From; rest: Omit<RunProc, "cmd" | "from"> };
+ * Toyon can place its files). `rest` is what else the file's long form carries, written back as
+ * it was. */
+type Proc = { id: number; name: string; cmd: string; from: From; rest: ProcRest };
 
 /** rows are added and removed while the form is open, so each carries an identity of its own */
 let nextProcId = 1;
@@ -47,9 +46,8 @@ const proc = (name: string, cmd: string, from: From = "auto", rest: Proc["rest"]
 });
 /** a row from the file's entry, whichever form it took */
 function procOf(name: string, entry: RunProc | string): Proc {
-  if (typeof entry === "string") return proc(name, entry);
-  const { cmd, from, ...rest } = entry;
-  return proc(name, cmd, from ?? "auto", rest);
+  const { cmd, from, rest } = entryParts(entry);
+  return proc(name, cmd, from, rest);
 }
 
 /** committed or kept local: the one setup answer that is about the file rather than the project.
@@ -144,20 +142,7 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
       repoId: repo.id,
       config: {
         ...edited(),
-        run: Object.fromEntries(
-          procs
-            .filter((p) => p.name.trim() && p.cmd.trim())
-            .map((p, i) => {
-              // the first row is the page, which no `from` applies to; the string form where the
-              // long one would carry nothing
-              const entry: RunProc = {
-                ...p.rest,
-                cmd: p.cmd.trim(),
-                ...(i > 0 && p.from !== "auto" ? { from: p.from } : {}),
-              };
-              return [p.name.trim(), Object.keys(entry).length === 1 ? entry.cmd : entry];
-            }),
-        ),
+        run: runEntries(procs),
       },
       kind,
     });
@@ -199,6 +184,7 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
       prompt: keepApartPrompt(repo, file, services, shared),
     });
 
+  const serves = procs.some((p) => p.rest.view !== "terminal");
   const procRow = (p: Proc, i: number) => (
     <div className="setup-proc" key={p.id}>
       {multi && (
@@ -223,7 +209,14 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
       {multi && <IconButton icon="close" label="Remove" onClick={() => setProcs(procs.filter((_, j) => j !== i))} />}
       {/* who runs it, under its line: main for everyone by default when Toyon can place its files,
           and the file's word when it has one; the hint says what the saved file comes to */}
-      {multi && i > 0 && (
+      {/* a terminal command is every worktree's own by the file's word, so there is nothing to
+          choose: the line says where it shows */}
+      {p.rest.view === "terminal" && (
+        <div className="setup-source">
+          <span className="hint">shown in a terminal</span>
+        </div>
+      )}
+      {multi && i > 0 && p.rest.view !== "terminal" && (
         <div className="setup-source">
           <ChipPicker<From>
             className="form-pick"
@@ -354,12 +347,17 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
               <Icon name="plus" className="icon-inline" /> another process
             </Button>
             <span className="hint">
-              must listen on <code {...tip("Toyon sets a different port for each worktree")}>$PORT</code>
+              {/* true of every server, and of no terminal command: said while there is a server */}
+              {serves && (
+                <>
+                  must listen on <code {...tip("Toyon sets a different port for each worktree")}>$PORT</code>
+                </>
+              )}
               {/* where the guess came from, and the way to it: the file opens in the editor pane
                   under this view, so the script the person meant is a copy and a paste away */}
               {repo.guess && trunkId && (
                 <>
-                  {" · from "}
+                  {serves ? " · from " : "from "}
                   <Button
                     variant="inline"
                     mono

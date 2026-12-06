@@ -39,6 +39,11 @@
          the field and the readout share the bar's mono, so this holds at any type size */
       padding-right: calc(13ch + 10px);
     }
+    /* a command gives up its end the same way, to the word for how its run stands ("could not
+       start" is the longest) */
+    &:has(.bar-run-state) .bar-path {
+      padding-right: calc(16ch + 10px);
+    }
     & .bar-path[data-open] {
       border-bottom-left-radius: 0;
       border-bottom-right-radius: 0;
@@ -61,7 +66,8 @@
    two read as one line and the ch above measures it, with its digits in columns so the numbers
    hold still while they tick. No pointer: a press through it still opens the route list, and a
    drag that crosses it must not break. */
-  .bar-size {
+  .bar-size,
+  .bar-run-state {
     position: absolute;
     right: 10px;
     top: 50%;
@@ -71,6 +77,26 @@
     font-variant-numeric: tabular-nums;
     color: var(--text2);
     white-space: nowrap;
+  }
+  /* The rerun offered over a run a person typed into: the sentence where the command was, in the
+   UI face since it is Toyon speaking and not the command, and the button at its end. The
+   sentence gives way before the button does. */
+  .bar-run-offer {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    padding-left: 10px;
+  }
+  .bar-run-say {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font: var(--type-ui);
+    color: var(--text0);
   }
   /* a route row: the page's name, its path a tier quieter, then what changed. The path gives way
    before the name does, since the name is what you read first */

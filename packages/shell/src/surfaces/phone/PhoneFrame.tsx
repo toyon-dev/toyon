@@ -2,7 +2,7 @@ import { type RefObject, useRef, useState } from "react";
 import { framedNow } from "../../app/phone.ts";
 import { useDispatch, useMachine, useMachines, useStore, useUrls } from "../../state/context.tsx";
 import { openPreview, previewsGated } from "../../state/previewGrant.ts";
-import { useActive, useArchivedPage, useChatCentred, useFoundPage, useTouch } from "../../state/selectors.ts";
+import { useActive, useArchivedPage, useFoundPage, useHasPage, useTouch } from "../../state/selectors.ts";
 import { backFace, type Screen } from "../../state/store.ts";
 import { IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
@@ -73,7 +73,7 @@ export function PhoneFrame() {
   const editor = useStore((s) => s.editor);
   const left = useStore((s) => s.left);
   const remote = useStore((s) => s.remote);
-  const chatCentred = useChatCentred();
+  const hasPage = useHasPage();
   const connected = useStore((s) => s.connected);
   const heard = useStore((s) => s.heard);
   // what the screen had stands through a drop: a phone in a pocket loses its socket often, and
@@ -111,9 +111,10 @@ export function PhoneFrame() {
   // the worktree the list just came from, mounted beside it for a drag back in (faces.ts): the
   // row is still the active one, so its page is the same page, on the face it was left on
   const returning = !onWorktree && aside !== null && aside !== "home";
-  // the app is the worktree's own, running: a project with nothing to run has no app, and an
-  // archived worktree's page is about work that no longer runs
-  const previewable = !chatCentred && !archivedPage ? active : null;
+  // the app is the worktree's own page, running: a project with nothing to run has none, a
+  // command in a terminal is not shown here (a phone opening it would resize the one terminal
+  // under the desk), and an archived worktree's page is about work that no longer runs
+  const previewable = hasPage && !archivedPage ? active : null;
   const previewed = onWorktree || returning ? previewable : null;
   const { host } = useUrls();
   const url = previewed ? previewUrl(previewed.worktree.id, previewed.worktree.proxyPort, remote, host) : null;

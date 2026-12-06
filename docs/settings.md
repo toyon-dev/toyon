@@ -33,7 +33,7 @@ Each copy uses the settings file from its own branch, plus your local overrides.
 | `setup` | Commands run once, in order, when a copy is created. |
 | `teardown` | Commands run once, in order, when a copy is removed or archived. A restored copy runs `setup` again. |
 | `run` | Long-running commands, each with a name and a terminal tab. See [`run`](#run). Leave it out when the project has nothing to run, such as a library. |
-| `preview` | The `run` command the preview shows. Default: `web`, or the first one. |
+| `preview` | The `run` command the preview shows. Default: `web`, or the first one. A [terminal command](#terminal-commands) is shown in a terminal. |
 | `check` | A command that must exit 0 before a copy can land. It runs after every finished turn. Its output shows in the chat. It does not run again if no file changed since it passed. A message sent while it runs does not stop it. If the agent then changes a file, it stops and runs again when the turn ends. |
 | `land` | How work lands. See [`land`](#land). |
 | `afterLand` | Commands run in the main checkout after work lands. See [`afterLand`](#afterland). |
@@ -51,8 +51,34 @@ A value is a command, or an object with these fields:
 | `paths` | Globs. If a copy changes a matching file, it runs its own instance of the command. |
 | `setup`, `teardown` | Commands run before a copy first runs this command, and when the copy is removed. |
 | `remotes` | Named addresses a copy can use instead of running the command. |
+| `view` | `"terminal"` for a command-line program. See [Terminal commands](#terminal-commands). Default: `"page"`. |
+| `rerun` | `false` for a terminal command that watches files itself. Default: Toyon runs it again when files change. |
 
 How commands are shared is in [backends.md](backends.md).
+
+### Terminal commands
+
+A command-line program has no page to serve. Give its command `"view": "terminal"`:
+
+```json
+{
+  "run": {
+    "cli": { "cmd": "cargo run -- demo.txt", "view": "terminal" }
+  }
+}
+```
+
+If it is the [`preview`](#keys) command, it is shown in a terminal where the preview would be.
+
+- The command does not have to listen on `$PORT` or keep running.
+- When it exits, its output stays on screen. The top bar shows the exit code.
+- Toyon runs it again when a turn ends with changed files, and when you save a file in the editor. Each run starts on a cleared screen.
+- If you typed into the command, Toyon leaves it running. The top bar shows "Files changed since this started." and a "rerun" button.
+- <kbd>⌘R</kbd> runs it again at any time.
+- For a command that watches files itself, such as `cargo watch -x run`, set `"rerun": false`.
+- Every copy runs its own. `"from": "trunk"`, `paths` and `remotes` are refused.
+- It is not shown on a phone, and full-window mode is off for it.
+- Toyon does not guess a terminal command. Write it yourself, or ask the agent.
 
 ### `land`
 
@@ -118,7 +144,7 @@ On APFS, btrfs and XFS a cache shares disk blocks with the copy it came from. On
 
 ## Command requirements
 
-A `run` command must stay in the foreground and listen on `$PORT`. How it reloads is up to the command.
+A `run` command must stay in the foreground and listen on `$PORT`. How it reloads is up to the command. A [terminal command](#terminal-commands) is exempt.
 
 - Each command gets its own `$PORT`.
 - Each command gets the addresses of the others: `<NAME>_URL` and `VITE_<NAME>_URL`, plus `API_URL` for a command named `api`. An address stays the same for the copy's life, whether the command runs in the copy, on main or at a remote.

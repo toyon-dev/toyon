@@ -24,7 +24,7 @@ Your first message starts a copy of the project: a branch and a git worktree, wi
 - Uncommitted changes on main can be moved into the copy.
 - The dot beside each chat shows whether its app is running or it is waiting for you. The counts show how much it changed.
 - After two hours unopened, a copy's servers stop. The chat and the agent keep running. See [settings.md](settings.md#sleep).
-- A project without a page still works. The chat is shown where the preview would be.
+- A project without a page still works. A command-line program is shown in a terminal where the preview would be. With nothing to run, the chat is shown there. See [settings.md](settings.md#terminal-commands).
 
 ## Ask for a change
 

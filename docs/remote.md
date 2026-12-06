@@ -11,9 +11,18 @@ A host needs:
 - a process that stays running,
 - a disk that survives restarts,
 - WebSockets,
-- a wildcard domain, or a range of ports it forwards.
+- a wildcard domain, or a range of ports it forwards,
+- on Linux, a kernel with user namespaces for the agents' sandbox.
 
 Serverless hosts, and hosts that scale to zero with no disk, do not work.
+
+To check a Linux kernel for user namespaces:
+
+```sh
+ls /proc/self/ns/user
+```
+
+On a kernel without them the file does not exist, and Toyon does not start the built-in agents. A container uses its host's kernel. A container on a Synology NAS fails the check: the kernel of DSM 7.2.1 has no user namespaces.
 
 ## Your own domain
 
@@ -94,20 +103,110 @@ Cost and limits:
 
 ## Another host
 
-The Dockerfile for the Fly machine is in the package under `cloud/`. It runs on any host that meets the requirements above.
+The Fly machine's image is `ghcr.io/toyon-dev/toyon`, built for x86-64. Each release is a tag, such as `v0.28.0`, and `latest` is the newest release. Its Dockerfile is in the package under `cloud/`.
+
+The image runs on a host that meets the requirements above. To check that the agents' sandbox starts in a container on the host:
+
+```sh
+docker run --rm --entrypoint sh ghcr.io/toyon-dev/toyon:latest \
+  -c 'runuser -u toyon -- bwrap --ro-bind / / true && echo ok'
+```
+
+The command prints `ok` or bubblewrap's error. After an error, Toyon starts on that host and does not start the built-in agents. On a Synology NAS the error is the same with `--security-opt seccomp=unconfined`.
 
 | Setting | What it is |
 | --- | --- |
 | `TOYON_PUBLIC_HOST` | Your host's public hostname, such as `toyon.example.com`. Required. |
 | `TOYON_PREVIEWS` | Where previews are served. `https://toyon.example.com:{port}` when the host forwards ports 10001-10008; this is the default. `https://w{id}.toyon.example.com` behind your own wildcard domain. |
-| `TOYON_TOKEN` | A long random string. The link is `https://<host>/#token=<it>`. |
+| `TOYON_TOKEN` | A random string of 32 characters or more. The link is `https://<host>/#token=<it>`. |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Keys for the agents. |
 | `GITHUB_TOKEN`, `TOYON_REPO_URL` | Optional. A repository to clone on first start, and a token with access to it. |
 | `TOYON_PROC_SLEEP_MS` | Optional. How long an unopened copy keeps its servers running, in milliseconds. Default on a deployed machine: five minutes. Set to `off` to keep them running. |
 | `/data` | A disk that survives restarts. |
-| Ports | 4141 for Toyon, over https with the host's TLS in front. 10001-10008 when previews use ports. |
+| Ports | 4141 for Toyon, over https with the host's TLS in front. When previews use ports, 10000 for rendered HTML pages and 10001-10008 for previews. |
 
 A host with one public port needs your own wildcard domain and the `w{id}` form.
+
+The host's TLS goes in front of port 4141 and of each preview port. Toyon refuses a request without the header `X-Forwarded-Proto: https`, and a request whose `Host` header names another host.
+
+The first device needs the link with the token. The address alone asks a signed-in device to let it in, and no device is signed in yet.
+
+**Your repository.** Toyon opens the git repository at `/data/repo`. If there is no git repository there when the container starts, Toyon makes one:
+
+- With `TOYON_REPO_URL`, it clones that repository.
+- Without `TOYON_REPO_URL`, it creates a Vite React starter app.
+
+To use a project of your own without cloning it, put a git repository at `/data/repo` on the disk before the first start. Toyon names the project `repo`. Each time the container starts, it sets the owner of the files under `/data` to user id 1001.
+
+### With Tailscale in front
+
+Tailscale runs in a second container and Toyon shares its network. No port is published, so Toyon is reachable only from your tailnet.
+
+1. In the Tailscale admin console, turn on MagicDNS and HTTPS certificates, and generate an auth key.
+2. Save this as `/srv/toyon/config/serve.json`. It forwards the ports that `toyon remote --tailscale` forwards. Tailscale fills in `${TS_CERT_DOMAIN}`.
+
+   ```json
+   {
+     "TCP": {
+       "443": { "HTTPS": true },
+       "10000": { "HTTPS": true },
+       "10001": { "HTTPS": true },
+       "10002": { "HTTPS": true },
+       "10003": { "HTTPS": true },
+       "10004": { "HTTPS": true },
+       "10005": { "HTTPS": true },
+       "10006": { "HTTPS": true },
+       "10007": { "HTTPS": true },
+       "10008": { "HTTPS": true }
+     },
+     "Web": {
+       "${TS_CERT_DOMAIN}:443": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:4141" } } },
+       "${TS_CERT_DOMAIN}:10000": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10000" } } },
+       "${TS_CERT_DOMAIN}:10001": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10001" } } },
+       "${TS_CERT_DOMAIN}:10002": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10002" } } },
+       "${TS_CERT_DOMAIN}:10003": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10003" } } },
+       "${TS_CERT_DOMAIN}:10004": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10004" } } },
+       "${TS_CERT_DOMAIN}:10005": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10005" } } },
+       "${TS_CERT_DOMAIN}:10006": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10006" } } },
+       "${TS_CERT_DOMAIN}:10007": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10007" } } },
+       "${TS_CERT_DOMAIN}:10008": { "Handlers": { "/": { "Proxy": "http://127.0.0.1:10008" } } }
+     }
+   }
+   ```
+
+3. Save this as `compose.yaml` with your auth key, your tailnet's name and a token. `openssl rand -hex 32` prints a token.
+
+   ```yaml
+   services:
+     tailscale:
+       image: tailscale/tailscale:stable
+       hostname: toyon
+       restart: unless-stopped
+       environment:
+         TS_AUTHKEY: your-auth-key
+         TS_STATE_DIR: /var/lib/tailscale
+         TS_SERVE_CONFIG: /config/serve.json
+         TS_USERSPACE: "true"
+       volumes:
+         - /srv/toyon/tailscale:/var/lib/tailscale
+         - /srv/toyon/config:/config
+
+     toyon:
+       image: ghcr.io/toyon-dev/toyon:latest
+       restart: unless-stopped
+       network_mode: service:tailscale
+       depends_on: [tailscale]
+       environment:
+         TOYON_PUBLIC_HOST: toyon.your-tailnet.ts.net
+         TOYON_TOKEN: your-token
+       volumes:
+         - /srv/toyon/data:/data
+   ```
+
+4. Run `docker compose up -d`. The certificate can take a minute.
+5. Open `https://toyon.your-tailnet.ts.net/#token=your-token` on a device in your tailnet.
+
+To use your own repository, put it at `/srv/toyon/data/repo` before step 4.
 
 ## Security
 
@@ -123,3 +222,4 @@ See [trust.md](trust.md) for the sandbox, the tokens and the network traffic.
 - **Fly.** A browser opened Toyon and two copies' previews. An agent's edit appeared in a preview without a reload. Requests that should be refused were tested from outside the machine.
 - **Tailscale.** A phone opened Toyon and a preview, and an agent's edit appeared without a reload.
 - **Caddy.** Checked with requests shaped like Caddy's. Not opened from a phone yet.
+- **Another host.** On a Synology NAS with DSM 7.2.1, the compose file above started Toyon, and a browser on the tailnet opened it. A repository placed at `/data/repo` before the first start was opened as it was. The sandbox check failed there, and Toyon did not start the built-in agents. Outside Fly, the image has not run on a host that passes the check.

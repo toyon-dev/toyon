@@ -1,64 +1,70 @@
-// The geometry of a mark drawn over the preview: the stroke as the pointer left it, what the
-// overlay and the picture both draw from it, and the box the page is asked about.
+// The geometry of a mark made over the preview: a press that went nowhere points at one thing, a
+// drag is a box around several. What the page is asked about, and what the picture shows of each.
+
+import type { PickedElement } from "@toyon/shared";
 
 /** a point in the frame's own viewport, in CSS pixels */
 export type Point = readonly [x: number, y: number];
+/** left, top, width and height in the frame's own viewport, in CSS pixels */
+export type Box = readonly [x: number, y: number, w: number, h: number];
 
-/** a press that travels less than this is a point at one thing and not a loop around several */
+/** a finished mark: one thing pointed at, or a box drawn around an area */
+export type Mark = { kind: "point"; at: Point } | { kind: "box"; box: Box };
+
+/** a press that travels less than this is a point and not a box */
 const DRAG_MIN = 6;
-/** the ring a point is drawn as */
+/** the ring a point is drawn as in its picture */
 const RING = 14;
-/** the stroke's width in CSS pixels, on the page and in the picture */
-export const STROKE = 3;
+/** the ring's width in CSS pixels */
+const STROKE = 3;
 
-/** `points` with `p` added, unless the pointer has barely moved: a stroke is redrawn on every move,
- * and a still hand sends a move a frame */
-export function extend(points: readonly Point[], p: Point): readonly Point[] {
-  const last = points[points.length - 1];
-  return last && Math.hypot(p[0] - last[0], p[1] - last[1]) < 2 ? points : [...points, p];
+/** the box two corners span, whichever way the drag ran */
+export function boxOf(a: Point, b: Point): Box {
+  return [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])];
 }
 
-/** left, top, width and height of what `points` span */
-export function boundsOf(points: readonly Point[]): [number, number, number, number] {
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
-  const left = Math.min(...xs);
-  const top = Math.min(...ys);
-  return [left, top, Math.max(...xs) - left, Math.max(...ys) - top];
+/** the mark a press from `start` to `end` stands for */
+export function markOf(start: Point, end: Point): Mark {
+  const box = boxOf(start, end);
+  return Math.max(box[2], box[3]) < DRAG_MIN ? { kind: "point", at: start } : { kind: "box", box };
 }
 
-/** The mark a finished press stands for. A drag is the stroke as drawn; a press that went nowhere
- * is a ring around where it landed, so pointing at one thing needs no loop. */
-export function markOf(points: readonly Point[]): readonly Point[] {
-  const first = points[0];
-  if (!first) return [];
-  const [, , w, h] = boundsOf(points);
-  if (Math.max(w, h) >= DRAG_MIN) return points;
-  const ring: Point[] = [];
-  for (let i = 0; i <= 24; i++) {
-    const a = (i / 24) * 2 * Math.PI;
-    ring.push([first[0] + RING * Math.cos(a), first[1] + RING * Math.sin(a)]);
-  }
-  return ring;
+/** The box the page is asked about. A point asks about its ring, which no element lies whole
+ * inside, so the page names the one under its middle. */
+export function askedOf(mark: Mark): [number, number, number, number] {
+  if (mark.kind === "box") return [...mark.box];
+  return [mark.at[0] - RING, mark.at[1] - RING, 2 * RING, 2 * RING];
 }
 
-const fixed = (n: number) => Math.round(n * 10) / 10;
+/** `box` as a rectangle of a picture that is `scale` picture pixels to a CSS pixel, kept inside
+ * the picture; null when none of it is */
+export function cropOf(
+  box: Box,
+  scale: number,
+  width: number,
+  height: number,
+): [x: number, y: number, w: number, h: number] | null {
+  const left = Math.max(0, Math.round(box[0] * scale));
+  const top = Math.max(0, Math.round(box[1] * scale));
+  const right = Math.min(width, Math.round((box[0] + box[2]) * scale));
+  const bottom = Math.min(height, Math.round((box[1] + box[3]) * scale));
+  return right > left && bottom > top ? [left, top, right - left, bottom - top] : null;
+}
 
-/** the stroke as an SVG path */
-export const pathOf = (points: readonly Point[]): string =>
-  points.map(([x, y], i) => `${i ? "L" : "M"}${fixed(x)} ${fixed(y)}`).join(" ");
-
-/** The stroke drawn into a picture of the frame, `scale` picture pixels to a CSS pixel. The
- * overlay's own stroke is in the capture already, a frame or two short of its end; this one is
- * drawn over it from the same path, so the picture always holds the whole mark. */
-export function drawMark(ctx: CanvasRenderingContext2D, points: readonly Point[], scale: number, color: string) {
-  if (points.length === 0) return;
+/** a ring around `at`, drawn into a picture of the frame */
+export function drawRing(ctx: CanvasRenderingContext2D, at: Point, scale: number, color: string) {
   ctx.save();
   ctx.scale(scale, scale);
   ctx.strokeStyle = color;
   ctx.lineWidth = STROKE;
-  ctx.lineCap = "round";
-  ctx.lineJoin = "round";
-  ctx.stroke(new Path2D(pathOf(points)));
+  ctx.beginPath();
+  ctx.arc(at[0], at[1], RING, 0, 2 * Math.PI);
+  ctx.stroke();
   ctx.restore();
+}
+
+/** whether the page names the same elements under a mark as it did before, in the same order: it
+ * does not when the page has moved under the mark in between */
+export function sameElements(a: readonly PickedElement[], b: readonly PickedElement[]): boolean {
+  return a.length === b.length && a.every((el, i) => el.selector === b[i]?.selector);
 }

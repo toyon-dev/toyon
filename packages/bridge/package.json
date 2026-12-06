@@ -4,10 +4,11 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "bun build src/bridge.ts --outfile dist/bridge.js --minify && bun run size",
+    "build": "bun build src/bridge.ts --outfile dist/bridge.js --minify && bun build src/shot.ts --outfile dist/shot.js --minify --format=iife && bun run size",
     "size": "bun scripts/size.ts"
   },
   "dependencies": {
-    "@toyon/shared": "workspace:*"
+    "@toyon/shared": "workspace:*",
+    "@zumer/snapdom": "3.9.0"
   }
 }

@@ -209,6 +209,97 @@ describe("preview proxy", () => {
 // A request to a sleeping worktree wakes it. The proxy tells the runtime a request came in and,
 // with no target yet, waits for one, so the page that woke the worktree is answered by the app
 // rather than by a placeholder it then has to refresh out of.
+describe("what a preview draws its own picture with", () => {
+  /** another site: an image with no CORS headers, a page, and a body far past the cap */
+  function elsewhere() {
+    return Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch(req) {
+        const path = new URL(req.url).pathname;
+        if (path === "/photo.png") return new Response("png-bytes", { headers: { "content-type": "image/png" } });
+        if (path === "/huge.png")
+          return new Response(new Uint8Array(11 * 1024 * 1024), { headers: { "content-type": "image/png" } });
+        return new Response("<p>private</p>", { headers: { "content-type": "text/html" } });
+      },
+    });
+  }
+  const page = { "sec-fetch-site": "same-origin" };
+
+  function proxyWith(shot: string | null) {
+    return startProxy({
+      port: freePort(),
+      hostname: "127.0.0.1",
+      remote: () => null,
+      gate: () => null,
+      bridgeScript: () => "",
+      shotScript: () => shot,
+      getTarget: () => null,
+    });
+  }
+
+  test("the renderer is served where the bridge asks for it, and is missing where it was not built", async () => {
+    const built = proxyWith("/* shot */");
+    const bare = proxyWith(null);
+    try {
+      const res = await fetch(`http://127.0.0.1:${built.port}/__toyon/shot.js`);
+      expect(res.headers.get("content-type")).toBe("text/javascript");
+      expect(await res.text()).toBe("/* shot */");
+      expect((await fetch(`http://127.0.0.1:${bare.port}/__toyon/shot.js`)).status).toBe(404);
+    } finally {
+      built.stop();
+      bare.stop();
+    }
+  });
+
+  test("an image from another site is fetched for the page, as an image and nothing more", async () => {
+    const other = elsewhere();
+    const proxy = proxyWith(null);
+    const ask = (target: string, headers: Record<string, string> = page) =>
+      fetch(`http://127.0.0.1:${proxy.port}/__toyon/image?u=${encodeURIComponent(target)}`, { headers });
+    try {
+      const got = await ask(`http://127.0.0.1:${other.port}/photo.png`);
+      expect(got.status).toBe(200);
+      expect(got.headers.get("content-type")).toBe("image/png");
+      expect(got.headers.get("content-security-policy")).toContain("sandbox");
+      expect(await got.text()).toBe("png-bytes");
+      // what is not an image stays where it is: this is not a way to read another site's pages
+      expect((await ask(`http://127.0.0.1:${other.port}/account`)).status).toBe(415);
+      expect((await ask(`http://127.0.0.1:${other.port}/huge.png`)).status).toBe(413);
+      expect((await ask("file:///etc/hosts")).status).toBe(400);
+      expect((await ask("not a url")).status).toBe(400);
+    } finally {
+      proxy.stop();
+      other.stop(true);
+    }
+  });
+
+  test("only the page itself may ask: another site's image tag pointed here is refused", async () => {
+    const other = elsewhere();
+    const proxy = proxyWith(null);
+    const target = encodeURIComponent(`http://127.0.0.1:${other.port}/photo.png`);
+    try {
+      const others: Record<string, string>[] = [
+        {},
+        { "sec-fetch-site": "cross-site" },
+        { "sec-fetch-site": "same-site" },
+      ];
+      for (const headers of others) {
+        const res = await fetch(`http://127.0.0.1:${proxy.port}/__toyon/image?u=${target}`, { headers });
+        expect(res.status).toBe(403);
+      }
+      const posted = await fetch(`http://127.0.0.1:${proxy.port}/__toyon/image?u=${target}`, {
+        method: "POST",
+        headers: page,
+      });
+      expect(posted.status).toBe(403);
+    } finally {
+      proxy.stop();
+      other.stop(true);
+    }
+  });
+});
+
 describe("preview proxy waking", () => {
   const plain = () =>
     Bun.serve({

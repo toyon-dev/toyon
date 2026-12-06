@@ -107,9 +107,10 @@ async function attachImages(store: Store, boxId: string | null, files: File[]) {
   else if (files.length > room) noticeIn(store, boxId, `kept ${room} of ${files.length}: ${limitMessage("image")}`);
 }
 
-/** a picture of the preview, attached as a pasted one would be */
-export function attachShot(store: Store, boxId: string, blob: Blob) {
-  void attachImages(store, boxId, [new File([blob], "preview.png", { type: blob.type })]);
+/** a picture of the preview, attached as a pasted one would be. Settles once its chip is in
+ * the box, which is when something can be said about it: attaching clears what the box said. */
+export function attachShot(store: Store, boxId: string, blob: Blob): Promise<void> {
+  return attachImages(store, boxId, [new File([blob], "preview.png", { type: blob.type })]);
 }
 
 /** the clipboard's offer, taken: the chip a paste of it would have made */

@@ -28,19 +28,29 @@ The picker draws an outline and never changes the page.
 
 ## Marking the page
 
-Press <kbd>⌘⇧S</kbd>, or the mark button in the chat box. The browser asks to share the tab. Allow it, then drag a loop around an area, or click one element. <kbd>Esc</kbd> cancels.
+Hold <kbd>⌥</kbd> over the preview. Click an element, or drag a box around an area.
 
 Your message gets:
 
-- a picture of the preview as it was on screen, with the mark drawn on it,
-- a chip for each element that is whole inside the mark, four at most. If no element is whole inside it, the chip is the element under the middle of the mark.
+- after a click, a picture of the whole preview with a ring where you clicked, and a chip for the element,
+- after a drag, a picture of the area inside the box, and a chip for each element that is whole inside it, four at most. If no element is whole inside the box, the chip is the element under its middle.
 
 A chip from a mark is the same as a chip from the picker.
 
-- The browser asks each time. It does not remember the answer.
-- The browser shows a sharing bar while the mark is armed. The preview is shorter until the mark is done.
-- Anything Toyon draws over the preview is in the picture.
-- Marking needs Chrome, Edge or another Chromium browser, at `localhost` or an `https` address.
+The mark button in the chat box works without the key. Press it, then click or drag once. <kbd>Esc</kbd> cancels.
+
+- Another key pressed while <kbd>⌥</kbd> is down cancels the mark, so <kbd>⌥↑</kbd> and the other shortcuts work as before.
+- With the preview in the full window, <kbd>⌥</kbd> is left to your app.
+
+### What the picture leaves out
+
+The page draws the picture from its own markup. The browser is not asked for permission. Some things do not come out as they are on screen:
+
+- A frame from another site is left out. Toyon says so under the chat box.
+- A WebGL canvas is blank.
+- Checkboxes and other native controls lose the system accent colour.
+- An image from another site is fetched by Toyon for the picture. If it cannot be fetched, it is left out and Toyon says so.
+- A page whose Content-Security-Policy keeps images to named origins cannot draw its picture. The element chips are still attached.
 
 ## When the page is empty
 
@@ -51,6 +61,5 @@ If the server crashed or never answered, a card replaces the page with the reaso
 
 ## Limits
 
-- No picture of the preview in Firefox or Safari. They cannot share a single tab with a page. Use the picker there.
 - No network panel. Use your browser's devtools on the frame.
 - No shared logins. Each copy has its own cookies, so a new chat's app starts signed out, and an OAuth provider cannot redirect into a preview. See [backends.md](backends.md#a-database-per-copy).

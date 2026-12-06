@@ -235,6 +235,7 @@ const runtime: RuntimeRegistry = new RuntimeRegistry({
   readiness,
   attachments,
   bridgeScript: () => bridge.get(),
+  shotScript: () => bridge.shot(),
   pageErrors: (id) => pageErrors.ambient(id),
   // asked only when a turn is sent, after the service below exists
   turnStarting: (id): Promise<void> => worktrees.turnStarted(id),

@@ -103,6 +103,8 @@ export interface RuntimeDeps {
   /** shared with the http layer that serves the images back; built from paths when absent */
   attachments?: AttachmentStore;
   bridgeScript: () => string;
+  /** the renderer a preview draws its own picture with; absent in tests */
+  shotScript?: () => string | null;
   /** the paragraph behind a message that says what the worktree's preview page has thrown since
    * it last loaded, read as the message goes out; absent in tests */
   pageErrors?: (worktreeId: string) => string | undefined;
@@ -445,6 +447,7 @@ function defaultProxy(
     remote: () => d.remote?.() ?? null,
     gate: () => d.gate?.() ?? null,
     bridgeScript: d.bridgeScript,
+    shotScript: d.shotScript,
     getTarget: () => previewTargetOf(procs, previewName),
     onRequest: wake.onRequest,
     ready: wake.ready,

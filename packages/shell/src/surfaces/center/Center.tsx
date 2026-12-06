@@ -37,6 +37,14 @@ import { hasToken } from "../../ws.ts";
 import { Mark } from "./Mark.tsx";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 
+/** how long a page has to draw its picture: the first one also fetches the renderer, and a
+ * large page takes a while to walk */
+const SHOT_WAIT_MS = 10_000;
+/** said in the chat box when no picture came */
+const NO_PICTURE = "the page did not draw its picture";
+/** and when the page's own policy is why: the renderer draws through a data: or blob: image */
+const POLICY_REFUSED = "this page's Content-Security-Policy does not let it draw its picture";
+
 /** read once at load (the token arrives in the URL fragment); calling it during render would write storage */
 const HAS_TOKEN = hasToken();
 /** How long a preview frame stays mounted after its worktree stops being the one shown. Kept a
@@ -229,6 +237,7 @@ export function Center({
   // the marks whose elements the page has yet to answer with, by the number each was asked under
   const markSeq = useRef(0);
   const markWaits = useRef(new Map<number, (elements: PickedElement[]) => void>());
+  const shotWaits = useRef(new Map<number, (shot: { blob?: Blob; warnings: string[]; error?: string }) => void>());
 
   const reopen = useRef((id: string) => renavigate(frameRefs.current.get(id)));
   useEffect(() => {
@@ -252,6 +261,22 @@ export function Center({
         // without its elements rather than not at all
         setTimeout(() => done([]), 500);
         previewBus.post(id, { type: "mark", id: seq, box });
+      });
+    previewBus.shot = (id, full = false) =>
+      new Promise((resolve, reject) => {
+        const seq = ++markSeq.current;
+        // a page that never answers: one holding an older bridge, or whose renderer did not load
+        const late = setTimeout(() => {
+          shotWaits.current.delete(seq);
+          reject(new Error(NO_PICTURE));
+        }, SHOT_WAIT_MS);
+        shotWaits.current.set(seq, (shot) => {
+          clearTimeout(late);
+          shotWaits.current.delete(seq);
+          if (shot.blob) resolve({ blob: shot.blob, warnings: shot.warnings });
+          else reject(new Error(shot.error === "policy" ? POLICY_REFUSED : NO_PICTURE));
+        });
+        previewBus.post(id, { type: "shot", id: seq, full });
       });
   }, []);
 
@@ -354,6 +379,9 @@ export function Center({
             break;
           case "marked":
             markWaits.current.get(d.id)?.(d.elements);
+            break;
+          case "shot":
+            shotWaits.current.get(d.id)?.(d);
             break;
           case "drag-files":
             // the pointer is inside a preview, which is the centre, or just left it for another
@@ -676,7 +704,7 @@ export function Center({
               style={{ display: frameShown && f.id === shownId ? "block" : "none" }}
             />
           ))}
-          {mark && <Mark ready={mark.ready} onMark={mark.finish} />}
+          {mark && <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />}
           {/* the page stands in for every pane below: it is about a project that is not one of them;
               the release notes stand for everything but it, over whatever row is underneath */}
           {newProject ? (

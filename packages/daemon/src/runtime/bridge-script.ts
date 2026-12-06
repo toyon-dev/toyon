@@ -1,4 +1,5 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
 
 /** how many framing origins one daemon will remember; a browser can only teach it the handful of
  * ports its shells are served from, so anything past this is noise */
@@ -11,6 +12,8 @@ export class BridgeScript {
   private stamp = "";
   private origins: string[] = [];
   private learned = new Set<string>();
+  private shotCache: string | null = null;
+  private shotStamp = "";
 
   constructor(private path: string) {}
 
@@ -44,6 +47,21 @@ export class BridgeScript {
     }
     this.learned.add(origin);
     this.cache = null;
+  }
+
+  /** The renderer a preview draws its own picture with (bridge/src/shot.ts), built beside the
+   * bridge and fetched by it on demand; null where it was not built. Re-read when the file
+   * changes, for the reason `get` is. */
+  shot(): string | null {
+    const path = join(dirname(this.path), "shot.js");
+    if (!existsSync(path)) return null;
+    const s = statSync(path);
+    const stamp = `${s.mtimeMs}:${s.size}`;
+    if (this.shotCache === null || stamp !== this.shotStamp) {
+      this.shotStamp = stamp;
+      this.shotCache = readFileSync(path, "utf8");
+    }
+    return this.shotCache;
   }
 
   get(): string {

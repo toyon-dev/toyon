@@ -41,21 +41,23 @@ describe("togglePick", () => {
 });
 
 describe("toggleMark", () => {
-  test("from rest it arms, and the page is told nothing: the mark is drawn over the frame", () => {
+  test("from rest the button arms it, and the page is told nothing: the mark is made over the frame", () => {
     const r = recorder();
     toggleMark("a", false, false, r.dispatch);
     expect(r.posted).toEqual([]);
-    expect(r.acts).toEqual([{ a: "set-marking", v: true }]);
+    expect(r.acts).toEqual([{ a: "set-marking", v: "armed" }]);
   });
-  test("armed, it disarms", () => {
-    const r = recorder();
-    toggleMark("a", false, true, r.dispatch);
-    expect(r.acts).toEqual([{ a: "set-marking", v: false }]);
+  test("up, it comes down, however it came up", () => {
+    for (const mode of ["armed", "held", "taking"] as const) {
+      const r = recorder();
+      toggleMark("a", false, mode, r.dispatch);
+      expect(r.acts).toEqual([{ a: "set-marking", v: false }]);
+    }
   });
   test("an armed picker is called off in the page first", () => {
     const r = recorder();
     toggleMark("a", "chat", false, r.dispatch);
     expect(r.posted).toEqual([{ type: "pick-cancel" }]);
-    expect(r.acts).toEqual([{ a: "set-marking", v: true }]);
+    expect(r.acts).toEqual([{ a: "set-marking", v: "armed" }]);
   });
 });

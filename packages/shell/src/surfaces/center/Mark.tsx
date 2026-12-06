@@ -1,67 +1,91 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { cx } from "../../ui/cx.ts";
-import { extend, markOf, type Point, pathOf, STROKE } from "./mark.ts";
+import type { MarkMode } from "../../state/store.ts";
+import { type Box, boxOf, type Mark as Made, markOf, type Point } from "./mark.ts";
+
+/** how far outside the box its outline is drawn, so it frames what the picture will hold */
+const CLEAR = 1.5;
 
 /**
- * The armed mark, over the preview: a sheet that takes the next press and draws it. A drag is a
- * loop around what is meant and a press alone is a ring where it landed. The sheet lies over the
- * frame so the page takes none of it, and holds the keyboard so Escape reaches the shell from a
- * mode armed while the page had focus.
+ * The mark's sheet over the preview: it takes the next press, so the page takes none of it. A
+ * press that goes nowhere points at one thing and a drag draws a box around an area.
  *
- * `ready` is false while the browser is still asking whether the tab may be captured: nothing
- * drawn then could be pictured. `onMark` gets the finished mark, in the frame's own viewport, and
- * the colour it was drawn in.
+ * Armed by its button the sheet holds the keyboard, so Escape reaches the shell from a mode armed
+ * while the page had focus. Up under Option it takes nothing but the press: the key is still down,
+ * and whatever had the keyboard keeps it.
+ *
+ * `onPress` says a mark has begun, and `onLapse` that the key the sheet is up under is no longer
+ * down: it was let go in another window, where this one never saw it. `onMark` gets the mark
+ * finished, in the frame's own viewport, and the colour the sheet draws in.
  */
-export function Mark({ ready, onMark }: { ready: boolean; onMark: (mark: readonly Point[], color: string) => void }) {
-  const [points, setPoints] = useState<readonly Point[]>([]);
-  // read at the release, which can come before the render that follows the last move
-  const drawn = useRef(points);
-  const drawing = useRef(false);
-  // one mark to a mode: the still is being taken under a second press
+export function Mark({
+  mode,
+  onPress,
+  onLapse,
+  onMark,
+}: {
+  mode: MarkMode;
+  onPress: () => void;
+  onLapse: () => void;
+  onMark: (mark: Made, color: string) => void;
+}) {
+  const [box, setBox] = useState<Box | null>(null);
+  const start = useRef<Point | null>(null);
+  // one mark to a sheet: the picture is being taken under a second press
   const done = useRef(false);
   const sheet = useRef<HTMLDivElement>(null);
-  const ink = useRef<SVGPathElement>(null);
+  const ink = useRef<SVGRectElement>(null);
 
-  useEffect(() => sheet.current?.focus(), []);
+  // on arming alone: a sheet that came up under the key never takes the keyboard, and one that
+  // began there is `taking` by now
+  // biome-ignore lint/correctness/useExhaustiveDependencies: read once, as the sheet comes up
+  useEffect(() => {
+    if (mode === "armed") sheet.current?.focus();
+  }, []);
 
-  const set = (next: readonly Point[]) => {
-    drawn.current = next;
-    setPoints(next);
-  };
+  const lapsed = (e: PointerEvent<HTMLDivElement>) => mode === "held" && !e.altKey;
   const at = (e: PointerEvent<HTMLDivElement>): Point => {
-    const box = e.currentTarget.getBoundingClientRect();
-    return [e.clientX - box.left, e.clientY - box.top];
+    const frame = e.currentTarget.getBoundingClientRect();
+    return [e.clientX - frame.left, e.clientY - frame.top];
   };
 
   return (
     <div
       ref={sheet}
-      className={cx("center-mark", ready && "center-mark-ready")}
+      className="center-mark"
       tabIndex={-1}
       onPointerDown={(e) => {
-        if (!ready || done.current || e.button !== 0) return;
+        if (lapsed(e)) return onLapse();
+        if (done.current || e.button !== 0) return;
         e.currentTarget.setPointerCapture(e.pointerId);
-        drawing.current = true;
-        set([at(e)]);
+        start.current = at(e);
+        onPress();
       }}
       onPointerMove={(e) => {
-        if (drawing.current) set(extend(drawn.current, at(e)));
+        if (start.current) setBox(boxOf(start.current, at(e)));
+        else if (lapsed(e)) onLapse();
       }}
-      onPointerUp={() => {
-        if (!drawing.current) return;
-        drawing.current = false;
+      onPointerUp={(e) => {
+        if (!start.current) return;
+        const made = markOf(start.current, at(e));
+        start.current = null;
         done.current = true;
-        const mark = markOf(drawn.current);
-        set(mark);
-        onMark(mark, ink.current ? getComputedStyle(ink.current).stroke : "");
+        setBox(null);
+        onMark(made, ink.current ? getComputedStyle(ink.current).stroke : "");
       }}
       onPointerCancel={() => {
-        drawing.current = false;
-        set([]);
+        start.current = null;
+        setBox(null);
       }}
     >
       <svg className="center-mark-ink" aria-hidden="true">
-        <path ref={ink} d={pathOf(points)} strokeWidth={STROKE} />
+        {/* kept in the tree with no box to draw: the colour is read off it */}
+        <rect
+          ref={ink}
+          x={(box?.[0] ?? 0) - CLEAR}
+          y={(box?.[1] ?? 0) - CLEAR}
+          width={box ? box[2] + 2 * CLEAR : 0}
+          height={box ? box[3] + 2 * CLEAR : 0}
+        />
       </svg>
     </div>
   );

@@ -51,3 +51,15 @@ describe("bridge script origins", () => {
     expect(got.at(-1)).toBe("http://127.0.0.1:5009");
   });
 });
+
+describe("the renderer beside the bridge", () => {
+  test("it is read from beside the bundle, and again once it is rebuilt", () => {
+    const b = new BridgeScript(bundle);
+    expect(b.shot()).toBeNull();
+    const shot = join(dir, "shot.js");
+    writeFileSync(shot, "/* shot */");
+    expect(b.shot()).toBe("/* shot */");
+    writeFileSync(shot, "/* a longer shot */");
+    expect(b.shot()).toBe("/* a longer shot */");
+  });
+});

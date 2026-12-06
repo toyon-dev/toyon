@@ -37,6 +37,9 @@ export type ShellToBridgeMsg =
   /** what a mark drawn over the page took in. `box` is the mark's bounds in the frame's own
    * viewport, as left, top, width and height; the answer is a `marked` carrying the same `id`. */
   | { type: "mark"; id: number; box: [number, number, number, number] }
+  /** A picture of the page, drawn by the page from its own DOM: what is on screen, or with `full`
+   * the whole document. The answer is a `shot` carrying the same `id`. */
+  | { type: "shot"; id: number; full?: boolean }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }
@@ -127,6 +130,16 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     type: z.literal("marked"),
     id: z.number(),
     elements: z.array(pickedElementSchema).max(ATTACHMENT_LIMITS.pick),
+  }),
+  /** the answer to `shot`: the picture as a PNG, and what the renderer could not draw as it stands
+   * on screen, by its own codes (a frame from another site, an image it could not read). With
+   * `error`, there is no picture. Bounded, since the page is untrusted. */
+  z.object({
+    type: z.literal("shot"),
+    id: z.number(),
+    blob: z.instanceof(Blob).optional(),
+    warnings: z.array(z.string().max(60)).max(24),
+    error: z.string().max(200).optional(),
   }),
   z.object({
     type: z.literal("highlight-miss"),

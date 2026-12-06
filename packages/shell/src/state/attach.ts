@@ -300,18 +300,14 @@ export function attachPick(store: Store, frameId: string, picked: PickedElement)
   store.dispatch({ a: "focus-chat" });
 }
 
-/** A mark drawn over a preview. The elements it took in join the box written in for that frame,
- * each as a pick would, and `picture` is handed that box for the still that goes with them. */
-export function attachMark(
-  store: Store,
-  frameId: string,
-  elements: readonly PickedElement[],
-  picture: (boxId: string) => void,
-) {
+/** A mark made over a preview. The elements it took in join the box written in for that frame,
+ * each as a pick would. Answers with that box, for the picture that goes with them and anything
+ * said about it, or null when the frame has none. */
+export function attachMark(store: Store, frameId: string, elements: readonly PickedElement[]): string | null {
   store.dispatch({ a: "set-marking", v: false });
   const boxId = pickBox(store.getState(), frameId);
-  if (!boxId) return;
-  picture(boxId);
+  if (!boxId) return null;
   for (const el of elements) addPick(store, boxId, frameId, el);
   store.dispatch({ a: "focus-chat" });
+  return boxId;
 }

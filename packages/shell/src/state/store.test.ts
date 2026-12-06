@@ -4257,14 +4257,12 @@ describe("attach a pick", () => {
     expect(store.getState().local.sp?.attachments).toHaveLength(1);
     expect(store.getState().local["gone-1"]?.attachments ?? []).toHaveLength(0);
   });
-  test("a mark's elements join the box its picture is handed, each once, and marking ends", () => {
-    const store = createStore(run([hello(wt("a")), { a: "set-marking", v: true }]));
+  test("a mark's elements join the frame's box, each once, and marking ends", () => {
+    const store = createStore(run([hello(wt("a")), { a: "set-marking", v: "armed" }]));
     const asked = store.getState().focusChat;
-    const boxes: string[] = [];
-    attachMark(store, "a", [picked, { ...picked, selector: "nav" }, picked], (boxId) => boxes.push(boxId));
+    expect(attachMark(store, "a", [picked, { ...picked, selector: "nav" }, picked])).toBe("a");
     const s = store.getState();
     expect(s.marking).toBe(false);
-    expect(boxes).toEqual(["a"]);
     expect(s.local.a?.attachments.map((x) => (x.kind === "pick" ? x.selector : x.kind))).toEqual([
       "main > button",
       "nav",
@@ -4272,24 +4270,26 @@ describe("attach a pick", () => {
     // one mark, one hand back to the box, however many elements it took in
     expect(s.focusChat).toBe(asked + 1);
   });
-  test("a mark over a frame nobody lists ends the mode and attaches nothing", () => {
-    const store = createStore(run([hello(wt("a")), { a: "set-marking", v: true }]));
-    const boxes: string[] = [];
-    attachMark(store, "gone-1", [picked], (boxId) => boxes.push(boxId));
+  test("a mark over a frame nobody lists ends the mode and has no box", () => {
+    const store = createStore(run([hello(wt("a")), { a: "set-marking", v: "armed" }]));
+    expect(attachMark(store, "gone-1", [picked])).toBeNull();
     expect(store.getState().marking).toBe(false);
-    expect(boxes).toEqual([]);
   });
   test("the picker and the mark are never armed together: both take the next press on the page", () => {
-    expect(run([hello(wt("a")), { a: "set-picking", v: "chat" }, { a: "set-marking", v: true }])).toMatchObject({
+    expect(run([hello(wt("a")), { a: "set-picking", v: "chat" }, { a: "set-marking", v: "armed" }])).toMatchObject({
       picking: false,
-      marking: true,
+      marking: "armed",
     });
-    expect(run([hello(wt("a")), { a: "set-marking", v: true }, { a: "set-picking", v: "code" }])).toMatchObject({
+    expect(run([hello(wt("a")), { a: "set-marking", v: "armed" }, { a: "set-picking", v: "code" }])).toMatchObject({
       picking: "code",
       marking: false,
     });
+    // the key's hold gives way to the picker like any other mark
+    expect(run([hello(wt("a")), { a: "set-marking", v: "held" }, { a: "set-picking", v: "chat" }]).marking).toBe(false);
     // letting one go leaves the other as it was
-    expect(run([hello(wt("a")), { a: "set-marking", v: true }, { a: "set-picking", v: false }]).marking).toBe(true);
+    expect(run([hello(wt("a")), { a: "set-marking", v: "armed" }, { a: "set-picking", v: false }]).marking).toBe(
+      "armed",
+    );
   });
 });
 

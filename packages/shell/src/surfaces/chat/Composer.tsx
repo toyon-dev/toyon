@@ -66,7 +66,6 @@ import { ghostOf, useListNav } from "../../ui/listNav.ts";
 import { useContextMenu, useMenu } from "../../ui/menu.ts";
 import { Ring } from "../../ui/Ring.tsx";
 import { tip } from "../../ui/Tooltip.tsx";
-import { canCapture } from "../center/capture.ts";
 import { greenfieldContext } from "../center/greenfield.ts";
 import { canPull, originNote } from "../chips/baseNote.ts";
 import { EffortChip } from "../chips/EffortChip.tsx";
@@ -2241,14 +2240,13 @@ export function Composer({
                 onClick={() => frameId && togglePick(frameId, picking, dispatch, "chat")}
               />
             )}
-            {/* only where the browser can take the picture: a button that could only say no is
-              worse than none, and the key says it in the box for anyone who presses it */}
-            {!greenfield && !chatCentred && !outside && !onScreen && !project && canCapture() && (
+            {/* the key beside it is the other way in: held over the page, with no button pressed */}
+            {!greenfield && !chatCentred && !outside && !onScreen && !project && (
               <IconButton
                 icon="mark"
-                label="Mark the page to attach a picture of it"
-                hint={chord("mark")}
-                on={marking}
+                label="Attach a picture of the page: click a thing, or drag a box"
+                hint="⌥"
+                on={marking === "armed"}
                 disabled={!frameId}
                 onClick={() => frameId && toggleMark(frameId, picking, marking, dispatch)}
               />

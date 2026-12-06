@@ -2,7 +2,9 @@
 // - forwards HTTP to the worktree's preview proc
 // - bridges WebSocket upgrades both ways (Vite HMR, app sockets)
 // - injects the bridge script into text/html responses
-// - serves the bridge script itself at /__toyon/bridge.js
+// - serves the bridge script itself at /__toyon/bridge.js, the renderer it loads to draw the
+//   page's picture at /__toyon/shot.js, and the images that picture needs from other sites at
+//   /__toyon/image
 //
 // The handler does all of that and owns no listener. Each worktree's own port wraps it
 // (`startProxy`), and in remote mode the daemon's listener routes `w<id>.<remote host>` to the same
@@ -51,6 +53,8 @@ export interface ProxyTarget {
 
 export interface PreviewOpts {
   bridgeScript: () => string;
+  /** the renderer the bridge loads to draw the page's own picture, or null where there is none */
+  shotScript?: () => string | null;
   /** returns current upstream for the preview proc, or null if not ready */
   getTarget: () => ProxyTarget | null;
   /** an http request came in: a page load, a fetch from the app, a curl. Never a websocket
@@ -95,6 +99,15 @@ export function previewHandler(opts: PreviewOpts): PreviewHandler {
           headers: { "content-type": "text/javascript", "cache-control": "no-store" },
         });
       }
+
+      if (url.pathname === "/__toyon/shot.js") {
+        const script = opts.shotScript?.() ?? null;
+        if (script === null) return new Response("not built", { status: 404 });
+        return new Response(script, {
+          headers: { "content-type": "text/javascript", "cache-control": "no-store" },
+        });
+      }
+      if (url.pathname === "/__toyon/image") return fetchImage(req, url);
 
       const isUpgrade = req.headers.get("upgrade")?.toLowerCase() === "websocket";
       const machine = isUpgrade || req.headers.get("accept") === VITE_PING;
@@ -280,6 +293,63 @@ async function dial(
     // refused before there was anything to close
   }
   return null;
+}
+
+/** the largest image the proxy carries for a picture, and how long it waits for one */
+const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+const IMAGE_WAIT_MS = 10_000;
+
+/**
+ * An image another site serves, fetched here for the page's picture of itself (bridge/src/shot.ts).
+ * A page cannot read an image served without CORS, and the renderer has to inline every image it
+ * draws.
+ *
+ * This is a fetch made from where the daemon stands on a page's say-so, and the page is not
+ * trusted, so it carries only what a picture needs. The page itself has to be the one asking: the
+ * browser says so in a header no script can set, which leaves out another site pointing an image
+ * tag here. Nothing of the asker's rides along, cookies least of all. And there is an answer only
+ * when what comes back calls itself an image and is the size of one. A loopback address is not
+ * refused: an app's uploads on another local port are the common case in development.
+ */
+async function fetchImage(req: Request, url: URL): Promise<Response> {
+  const refuse = (status: number, why: string) => new Response(why, { status });
+  if (req.method !== "GET" || req.headers.get("sec-fetch-site") !== "same-origin") return refuse(403, "refused");
+  let target: URL;
+  try {
+    target = new URL(url.searchParams.get("u") ?? "");
+  } catch {
+    return refuse(400, "not a url");
+  }
+  if (target.protocol !== "http:" && target.protocol !== "https:") return refuse(400, "not a url");
+  try {
+    const res = await fetch(target, { headers: { accept: "image/*" }, signal: AbortSignal.timeout(IMAGE_WAIT_MS) });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !type.toLowerCase().startsWith("image/")) return refuse(415, "not an image");
+    if (Number(res.headers.get("content-length") ?? 0) > IMAGE_MAX_BYTES) return refuse(413, "too large");
+    // read under the cap whatever length was claimed
+    const parts: Uint8Array[] = [];
+    let size = 0;
+    const reader = res.body?.getReader();
+    for (let next = await reader?.read(); next && !next.done; next = await reader?.read()) {
+      size += next.value.byteLength;
+      if (size > IMAGE_MAX_BYTES) {
+        await reader?.cancel();
+        return refuse(413, "too large");
+      }
+      parts.push(next.value);
+    }
+    return new Response(new Blob(parts as BlobPart[]), {
+      headers: {
+        "content-type": type,
+        "cache-control": "no-store",
+        "x-content-type-options": "nosniff",
+        // an SVG opened as a page of its own runs nothing here
+        "content-security-policy": "default-src 'none'; sandbox",
+      },
+    });
+  } catch {
+    return refuse(502, "could not fetch");
+  }
 }
 
 function injectBridge(html: string): string {

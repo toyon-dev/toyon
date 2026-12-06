@@ -42,6 +42,8 @@ async function bundle(entry: string, name: string, external: string[] = []) {
 await bundle(join(pkgs, "daemon", "src", "index.ts"), "daemon.js", ["bun-pty", "@vscode/ripgrep"]);
 await bundle(join(pkgs, "cli", "src", "cli.ts"), "cli.js");
 cpSync(join(pkgs, "bridge", "dist", "bridge.js"), join(out, "bridge.js"));
+// the renderer the bridge loads on demand, found beside it (runtime/bridge-script.ts)
+cpSync(join(pkgs, "bridge", "dist", "shot.js"), join(out, "shot.js"));
 // the Dock helper's executable, built on a Mac only: the package is published from one, and the
 // Linux pack (the machine image) has no Dock to help
 await $`bun scripts/stub.ts`;
@@ -59,6 +61,7 @@ for (const f of [
   "daemon.js",
   "cli.js",
   "bridge.js",
+  "shot.js",
   "shell/index.html",
   "CHANGELOG.md",
   ...(hasStub ? ["helper-stub"] : []),

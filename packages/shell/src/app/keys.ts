@@ -11,7 +11,6 @@ import {
 } from "@toyon/shared";
 import { useEffect } from "react";
 import { markUnread, worktreeActions } from "../state/actions/worktree.ts";
-import { noticeAtFrame } from "../state/attach.ts";
 import { useSock, useStoreInstance } from "../state/context.tsx";
 import {
   type Action,
@@ -30,10 +29,9 @@ import {
   zenShowsFile,
 } from "../state/store.ts";
 import { viewedStep } from "../state/viewed.ts";
-import { canCapture, NO_CAPTURE } from "../surfaces/center/capture.ts";
 import { isInstalledApp } from "../surfaces/util.ts";
 import { type PaneKind, paneInHand } from "../ui/Pane.tsx";
-import { previewBus, toggleMark, togglePick } from "./previewBus.ts";
+import { previewBus, togglePick } from "./previewBus.ts";
 import { createHeldRun, createWalkPeek } from "./railPeek.ts";
 import { railWalk } from "./railWalk.ts";
 import { unseenJump } from "./unseenJump.ts";
@@ -259,14 +257,6 @@ export function useChords() {
             if (id) togglePick(id, s.picking, dispatch, chord.id === "pick" ? "chat" : "code");
             break;
           }
-          case "mark": {
-            const id = previewIdOf(s);
-            if (!id) break;
-            // said where the hand is, in the box the picture would have gone to
-            if (canCapture()) toggleMark(id, s.picking, s.marking, dispatch);
-            else noticeAtFrame(store, id, NO_CAPTURE);
-            break;
-          }
           case "search":
             if (s.activeId) dispatch({ a: "toggle", overlay: { kind: "search" } });
             break;
@@ -406,13 +396,29 @@ export function useChords() {
   // armed the picker left focus in the shell: the frame sees no key at all until something is
   // clicked inside it. Mirror them in for the same reason Escape is mirrored above, keyup included,
   // or the fill outlives the hold.
+  //
+  // With no picker up, Option on its own holds the mark over the preview: down, the sheet is up
+  // and the next press there is a picture; up, it is gone. Any other key under it is a chord or
+  // an accent, and the hold was never for the page. Zen leaves the key to the app. A key let go
+  // in another window never comes up in this one, and the sheet finds that out itself, from the
+  // next pointer event over it: a blur says less, since focus going into the frame is one too.
   useEffect(() => {
+    const off = () => {
+      if (store.getState().marking === "held") store.dispatch({ a: "set-marking", v: false });
+    };
     const onMod = (e: KeyboardEvent) => {
-      if (e.key !== "Alt" && e.key !== "Shift") return;
       const s = store.getState();
-      if (s.picking && s.activeId) {
-        previewBus.post(s.activeId, { type: "pick-mods", alt: e.altKey, shift: e.shiftKey });
+      if (e.type === "keydown" && e.key !== "Alt") off();
+      if (e.key !== "Alt" && e.key !== "Shift") return;
+      if (s.picking) {
+        if (s.activeId) previewBus.post(s.activeId, { type: "pick-mods", alt: e.altKey, shift: e.shiftKey });
+        return;
       }
+      if (e.key !== "Alt") return;
+      if (e.type === "keyup") return off();
+      if (e.repeat || e.metaKey || e.ctrlKey || e.shiftKey || s.marking || s.overlay) return;
+      const inZen = s.zen && !isChatCentred(s) && !zenShowsFile(s);
+      if (!inZen && previewIdOf(s)) store.dispatch({ a: "set-marking", v: "held" });
     };
     window.addEventListener("keydown", onMod);
     window.addEventListener("keyup", onMod);

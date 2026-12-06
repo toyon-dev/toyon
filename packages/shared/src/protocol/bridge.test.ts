@@ -58,4 +58,24 @@ describe("bridge messages", () => {
     expect(marked([{ ...element, selector: 7 }])).toBeNull();
     expect(parseBridgeMsg({ __toyon: true, type: "marked", elements: [element] })).toBeNull();
   });
+
+  test("a picture's answer is a blob with what it left out, or the reason there is none", () => {
+    const blob = new Blob(["png"], { type: "image/png" });
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, warnings: ["iframe-cross-origin"] })).toEqual({
+      type: "shot",
+      id: 4,
+      blob,
+      warnings: ["iframe-cross-origin"],
+    });
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, warnings: [], error: "policy" })).toEqual({
+      type: "shot",
+      id: 4,
+      warnings: [],
+      error: "policy",
+    });
+    // bounded: the page is untrusted
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob: "png", warnings: [] })).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, warnings: Array(25).fill("x") })).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, warnings: [], error: "x".repeat(201) })).toBeNull();
+  });
 });

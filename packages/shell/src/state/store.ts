@@ -793,6 +793,12 @@ function placeLine(s: State, worktreeId: string, path: string, line: EditorLine)
   return offset === undefined ? line : { n: line.n - offset };
 }
 
+/** How the mark over the preview came up, which is what takes it down again. `armed` by its
+ * button: the browser is asked first, and it stays until one mark is made. `held` under Option:
+ * up for as long as the key is down, and nothing is asked. `taking` is a press begun under the
+ * key: the mark is being made, and letting go of the key no longer ends it. */
+export type MarkMode = "armed" | "held" | "taking";
+
 export interface State {
   connected: boolean;
   /** why the socket is down, once the shell has worked it out; null while connected or still probing */
@@ -921,9 +927,9 @@ export interface State {
   sharing: string | null;
   /** the armed element picker's verb: ⌘E's chat, ⌘I's code */
   picking: PickVerb | false;
-  /** the mark is armed: the next press over the preview draws on it, and what is drawn goes to the
-   * chat as a picture. Never armed beside the picker, since both take the same press. */
-  marking: boolean;
+  /** the mark over the preview: the next press there goes to the chat as a picture. Never up
+   * beside the picker, since both take the same press. */
+  marking: MarkMode | false;
   overlay: Overlay | null;
   /** a sub-picker (theme, appearance) was opened from a palette: esc goes back there with the query restored */
   paletteReturn: { mode: "commands" | "quick-open" | "keys"; q: string } | null;
@@ -1934,7 +1940,7 @@ export type Action =
   | { a: "drag-files"; v: DropZone | null }
   | { a: "sharing"; v: string | null }
   | { a: "set-picking"; v: PickVerb | false }
-  | { a: "set-marking"; v: boolean }
+  | { a: "set-marking"; v: MarkMode | false }
   | { a: "preview-size"; text: string | null }
   /** open an overlay (closes any other); palettes forget a pending return, sub-pickers keep it */
   | { a: "open"; overlay: Overlay }

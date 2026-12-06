@@ -127,6 +127,14 @@ window.addEventListener(
     // a shell framed as a preview keeps its own keyboard: forwarding from here would leave the
     // inner shell dead to every chord and act on keys meant for it
     if (window.__toyonShell) return;
+    // Option on its own arms the shell's mark over this page for as long as it is down, and the
+    // page keeps the key. `rode` sends its release after it.
+    if (e.key === "Alt") {
+      if (zen || e.repeat) return;
+      rode = "Alt";
+      post({ type: "key", key: "Alt", meta: false, alt: true });
+      return;
+    }
     // ⌘S is the browser's Save Page As for the shell around this frame. Only the default is
     // cancelled, so the key still reaches a page that binds it (an editor under test), in zen or out
     if (isBrowserSave(e)) e.preventDefault();
@@ -656,6 +664,20 @@ window.addEventListener("message", (e) => {
     case "pick-cancel":
       stopPicking();
       break;
+    case "shot": {
+      // The renderer is a bundle of its own (shot.ts), fetched the first time it is asked for.
+      // One that never arrives is not reported: the shell stops waiting on its own, and the
+      // words for it would cost this bundle more than the case is worth.
+      const draw = () => window.__toyonShot?.(d, post);
+      if (window.__toyonShot) draw();
+      else {
+        const s = document.createElement("script");
+        s.src = "/__toyon/shot.js";
+        s.onload = draw;
+        document.head.append(s);
+      }
+      break;
+    }
     case "mark":
       post({
         type: "marked",

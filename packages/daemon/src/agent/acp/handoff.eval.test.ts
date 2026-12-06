@@ -29,7 +29,7 @@ import { spawnAcp } from "./transport.ts";
 // exist, does a piece name it as a new one. Rates per arm are printed at the
 // end and written as JSON when TOYON_EVAL_OUT names a file; nothing is asserted about them, since
 // a run is a sample and the report is the point. Opt-in: it spends tokens on every run; a run
-// takes ten to thirty seconds, so the default three runs over seven cases is a few minutes an arm.
+// takes ten to thirty seconds, so the default three runs over eight cases is a few minutes an arm.
 //
 //   TOYON_TEST_HANDOFF_EVAL=1 bun test handoff.eval
 //   TOYON_EVAL_APPEND=/path/to/candidate.txt   a second arm, the whole SYSTEM_APPEND as it would read

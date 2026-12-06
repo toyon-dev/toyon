@@ -1794,7 +1794,7 @@ describe("a new project", () => {
       archivedTitle: () => undefined,
       project: {
         plan: (opts) => w.repos.planNew(opts),
-        make: (opts) => w.repos.create({ ...opts, mode: "create" }),
+        make: (opts) => w.repos.create({ ...opts, mode: "create", forPiece: true }),
         unmake: (id) => w.repos.unmake(id),
       },
     });
@@ -1816,7 +1816,7 @@ describe("a new project", () => {
     expect(w.state.repos).toHaveLength(1);
     await w.handoff.answer(a.id, proposed.id, true, "keep it one file");
     const repo = w.state.repos.find((x) => x.name === "site-builder")!;
-    expect(repo).toMatchObject({ path: join(parent, "site-builder"), made: "folder" });
+    expect(repo).toMatchObject({ path: join(parent, "site-builder"), made: "folder", forPiece: true });
     expect(sh(repo.path, GIT, "rev-list", "--count", "HEAD")).toBe("1");
     const b = w.state.worktrees.find((x) => x.repoId === repo.id && x.kind === "worktree")!;
     expect(b).toMatchObject({
@@ -1882,6 +1882,8 @@ describe("a new project", () => {
     expect(await said(builder({ project: "claude-agent-acp" }))).toBe(
       'Piece 1 ("Site builder") names both `project` and `newProject`; one or the other.',
     );
+    // the same name in both, which no open project has: still told it named both
+    expect(await said(builder({ project: "site-builder" }))).toContain("names both `project` and `newProject`");
     expect(await said(builder({ where: "here" }))).toContain(
       "names a new project, which only a `worktree` piece takes.",
     );
@@ -1893,6 +1895,12 @@ describe("a new project", () => {
       'Piece 1 ("Site builder") names a new project, but a project name cannot contain spaces.',
     );
     expect(await said(builder({ newProject: "../up" }))).toContain("cannot contain a slash");
+    // a name that would read as another on the card: a filler, a blank cell, a direction override
+    for (const cp of [0x3164, 0x2800, 0x200b, 0x202e, 0xfe0f]) {
+      expect(await said(builder({ newProject: `site${String.fromCodePoint(cp)}builder` }))).toBe(
+        'Piece 1 ("Site builder") names a new project, but a name you propose cannot contain invisible characters.',
+      );
+    }
     expect(await said(builder({ newProject: "Claude-Agent-ACP" }))).toContain(
       "which is already open in Toyon; name it in `project`.",
     );
@@ -1903,10 +1911,6 @@ describe("a new project", () => {
     mkdirSync(join(parent, "taken"));
     expect(await said(builder({ newProject: "taken" }))).toBe(
       `Piece 1 ("Site builder") names a new project that cannot be made: ${join(parent, "taken")} already exists. If that folder is the project, the person opens it in Toyon and you name it in \`project\`; else pick another name.`,
-    );
-    gitConfig("[commit]\n\tgpgsign = false\n");
-    expect(await said(builder())).toBe(
-      'Piece 1 ("Site builder") names a new project that cannot be made: git needs your name and email before it can commit: set user.name and user.email in your git config.',
     );
     // nothing was proposed, and nothing was made by asking
     expect(recorded(a.id, "handoff-proposed")).toHaveLength(0);
@@ -1940,6 +1944,25 @@ describe("a new project", () => {
       { pieceId: "p2", fate: "worktree", worktreeId: theirs.id, title: "Theirs" },
     ]);
     expect(w.state.repos).toHaveLength(1);
+  });
+
+  test("git with no name and email is found when the project is made: that piece fails and nothing is left", async () => {
+    const repoId = await registered();
+    const parent = parentOf(repoId);
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    gitConfig("[commit]\n\tgpgsign = false\n");
+    // proposed all the same: a folder that is not a repository cannot say what git would use in one
+    expect((await call(a.id, builder())).isError).toBeUndefined();
+    await w.handoff.answer(a.id, lastProposal(a.id).id, true);
+    expect(outcomesOf(a.id)).toEqual([
+      {
+        pieceId: "p1",
+        fate: "worktree",
+        error: "git needs your name and email before it can commit: set user.name and user.email in your git config",
+      },
+    ]);
+    expect(w.state.repos).toHaveLength(1);
+    expect(existsSync(join(parent, "site-builder"))).toBe(false);
   });
 
   test("a project made for a worktree that could not be made is taken back", async () => {

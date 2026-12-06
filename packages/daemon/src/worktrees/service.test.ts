@@ -1029,6 +1029,19 @@ describe("redetect at turn end", () => {
     expect(w.state.requireRepo(repo.id).config.run).toEqual({ web: "true" });
   });
 
+  test("a library's settings, written in the worktree its first turn ran in, set the project up with nothing to run", async () => {
+    const repo = await w.repos.register(w.repo);
+    expect(repo.needsSetup).toBe(true);
+    const wt = await w.worktrees.create(repo.id, "make the library");
+    mkdirSync(join(wt.path, ".toyon"), { recursive: true });
+    writeFileSync(join(wt.path, ".toyon/settings.json"), JSON.stringify({ setup: ["bun install"], check: "bun test" }));
+    turnEnd(wt.id);
+    expect(w.state.requireRepo(repo.id)).toMatchObject({
+      needsSetup: false,
+      config: { setup: ["bun install"], check: "bun test", run: {} },
+    });
+  });
+
   test("a confirmed repo keeps its config whatever lands in the tree", async () => {
     const repoId = await registered();
     const main = w.state.worktrees.find((x) => x.repoId === repoId && x.kind === "main")!;

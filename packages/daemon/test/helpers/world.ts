@@ -123,7 +123,7 @@ export function world() {
     archivedTitle: (id) => worktrees.archivedTitle(id),
     project: {
       plan: (opts) => repos.planNew(opts),
-      make: (opts) => repos.create({ ...opts, mode: "create" }),
+      make: (opts) => repos.create({ ...opts, mode: "create", forPiece: true }),
       unmake: (id) => repos.unmake(id),
     },
   });

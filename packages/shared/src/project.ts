@@ -66,9 +66,6 @@ export function projectNameError(raw: string): string | null {
   if (name.includes("/") || name.includes("\\")) return "a project name cannot contain a slash";
   if (/\s/.test(name)) return "a project name cannot contain spaces";
   if (hasControlChar(name)) return "a project name cannot contain control characters";
-  // Format characters draw nothing: a zero-width joiner or a direction override makes a name
-  // read as another one, on a card where the name is what the person is agreeing to
-  if (/\p{Cf}/u.test(name)) return "a project name cannot contain invisible characters";
   if (name === "." || name === "..") return `"${name}" is not a project name`;
   // a leading dash reads as a flag to git, and a leading dot hides the folder from the person who made it
   if (name.startsWith("-") || name.startsWith(".")) return "a project name cannot start with a dot or a dash";

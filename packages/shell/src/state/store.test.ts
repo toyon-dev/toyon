@@ -2985,6 +2985,17 @@ describe("projects", () => {
     expect(reducer(s, repos(repo("r1"), repo("r2"), repo("r3"), repo("r4"))).activeRepoId).toBe("r3");
   });
 
+  test("a project made for a piece takes no tab's view: one waiting for its own goes on waiting", () => {
+    const made = { ...repo("r3"), forPiece: true as const };
+    let s = reducer(run([two(), { a: "open-repo" }]), repos(repo("r1"), repo("r2"), made));
+    expect(s.activeRepoId).toBe("r1");
+    expect(s.repos.map((r) => r.id)).toEqual(["r1", "r2", "r3"]);
+    // the project the tab did ask for still lands
+    expect(s.pendingOpen).toBe(true);
+    s = reducer(s, repos(repo("r1"), repo("r2"), made, repo("r4")));
+    expect(s.activeRepoId).toBe("r4");
+  });
+
   test("a project arriving from this tab leaves the last one's draft behind", () => {
     let s = run([two(), { a: "open-draft" }, { a: "open-repo" }]);
     expect(s.draft).not.toBeNull();

@@ -105,13 +105,22 @@ export interface HandoffDeps {
   /** the title of an archived worktree, by its id: how a wait names a worktree that has gone */
   archivedTitle: (worktreeId: string) => string | undefined;
   /** RepoRegistry, as closures: the folder a new project would be (throws a UserError saying why
-   * it cannot be made), the making, and taking back one made and never used */
+   * it cannot be there), the making, which is also where git says whether it can commit, and
+   * taking back one made and never used */
   project: {
     plan: (opts: { parent: string; name: string }) => Promise<string>;
     make: (opts: { parent: string; name: string }) => Promise<RepoInfo>;
     unmake: (repoId: string) => Promise<void>;
   };
 }
+
+/** A character that draws nothing, or changes how its neighbours draw: format characters (a
+ * direction override, a zero-width space), the code points Unicode marks as ignorable (the Hangul
+ * fillers, the variation selectors) and the blank Braille cell. A name an agent proposes is read
+ * by the person on a card before the folder exists, and one of these makes it read as another
+ * name. Only asked of a proposed name: one the person types is theirs, and some scripts need a
+ * joiner between letters. */
+const DRAWS_NOTHING = /[\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 /** the open project a piece names, by its id: nothing for the origin's own, or for one still to
  * be made, which has no worktrees to send to and no id until its piece is acted on */
@@ -525,16 +534,16 @@ export class HandoffService implements ToolProvider {
         attachments,
         fate: p.where,
       };
-      if (p.project !== undefined) {
+      if (p.newProject !== undefined) {
+        // first, so a piece naming both hears that, and not that no open project has the name
+        const made = await this.newProject(wt, raw, i, p);
+        if ("refused" in made) return refused(`Piece ${i + 1} ("${title}") ${made.refused}`);
+        piece.project = made.project;
+      } else if (p.project !== undefined) {
         if (p.where === "here") return refused(`Piece ${i + 1} ("${title}") is \`here\` and names a project.`);
         const found = this.resolveProject(wt, p.project);
         if ("refused" in found) return refused(`Piece ${i + 1} ("${title}"): ${found.refused}`);
         piece.project = { id: found.repo.id, name: found.repo.name };
-      }
-      if (p.newProject !== undefined) {
-        const made = await this.newProject(wt, raw, i, p);
-        if ("refused" in made) return refused(`Piece ${i + 1} ("${title}") ${made.refused}`);
-        piece.project = made.project;
       }
       if (p.where === "send" && p.after !== undefined) {
         return refused(`Piece ${i + 1} ("${title}") has \`after\`, which a \`send\` piece does not take.`);
@@ -661,6 +670,9 @@ export class HandoffService implements ToolProvider {
     const name = (p.newProject ?? "").trim();
     const nameError = projectNameError(name);
     if (nameError) return { refused: `names a new project, but ${nameError}.` };
+    if (DRAWS_NOTHING.test(name)) {
+      return { refused: "names a new project, but a name you propose cannot contain invisible characters." };
+    }
     const same = (other: string) => other.trim().toLowerCase() === name.toLowerCase();
     const open = this.d.state.repos.find((r) => same(r.name));
     if (open) {
@@ -682,12 +694,10 @@ export class HandoffService implements ToolProvider {
     } catch (e) {
       if (!(e instanceof UserError)) throw e;
       // a folder in the way is the agent's to answer, with another name or the project that is
-      // there; git's identity is the person's; anything else is the place, which only Toyon picks
+      // there; anything else is the place, which only Toyon picks
       const then = e.message.endsWith("already exists")
         ? " If that folder is the project, the person opens it in Toyon and you name it in `project`; else pick another name."
-        : e.message.startsWith("git needs")
-          ? ""
-          : " Toyon picks the folder a new project goes in and cannot use that one. Tell the person; they can make the project from the new-project page.";
+        : " Toyon picks the folder a new project goes in and cannot use that one. Tell the person; they can make the project from the new-project page.";
       return { refused: `names a new project that cannot be made: ${e.message}.${then}` };
     }
     return { project: { name, parent } };

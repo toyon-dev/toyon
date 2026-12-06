@@ -320,6 +320,19 @@ describe("settings files", () => {
     expect(detectConfig(both).needsSetup).toBe(true);
   });
 
+  test("a file that names nothing to run is a project with nothing to run, confirmed as written", () => {
+    const lib = folder({ setup: ["bun install"], check: "bun test" });
+    expect(readConfigFile(lib)).toEqual({
+      ok: true,
+      config: { setup: ["bun install"], check: "bun test", run: {} },
+    });
+    expect(detectConfig(lib)).toMatchObject({ needsSetup: false, config: { run: {} } });
+    // a `run` that is there and wrong is still refused
+    const wrong = readConfigFile(folder({ run: "bun dev" }));
+    expect(wrong?.ok).toBe(false);
+    if (wrong && !wrong.ok) expect(wrong.reason).toMatch(/run/);
+  });
+
   test("an unknown key is ignored rather than refused, so a file for a newer toyon still runs", () => {
     const r = readConfigFile(folder({ $schema: "./schema.json", run: { web: "w" }, someday: 1, land: { later: 1 } }));
     expect(r).toEqual({

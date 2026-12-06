@@ -324,7 +324,7 @@ const handoff = new HandoffService({
   // read per call, like the closures above: the registry is made further down
   project: {
     plan: (opts) => repos.planNew(opts),
-    make: (opts) => repos.create({ ...opts, mode: "create" }),
+    make: (opts) => repos.create({ ...opts, mode: "create", forPiece: true }),
     unmake: (id) => repos.unmake(id),
   },
 });

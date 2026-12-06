@@ -108,8 +108,11 @@ function readFiles(root: string, rels: string[]): RawFiles {
   return { ok: true, raw: merged, ignored };
 }
 
+/** A settings file that names nothing to run says there is nothing to run: a library or a
+ * command-line tool has a `setup` and a `check` and no server. Read here and not in the schema,
+ * which is also the shape of what the setup pane sends, where a missing `run` is a bug. */
 function validate(raw: unknown, files: string[], ignored: string[]): Exclude<ConfigFile, null> {
-  const r = toyonConfigSchema.safeParse(raw);
+  const r = toyonConfigSchema.safeParse(isObject(raw) && raw.run === undefined ? { ...raw, run: {} } : raw);
   if (r.success) return { ok: true, config: r.data, ...(ignored.length > 0 ? { ignored } : {}) };
   return { ok: false, reason: `${files.join(" + ")}: ${issueReason(r.error, "invalid")}` };
 }

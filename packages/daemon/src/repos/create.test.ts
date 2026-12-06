@@ -5,15 +5,7 @@ import { join } from "node:path";
 import { sh, tmpRepo } from "../../test/helpers/tmp-repo.ts";
 import { UserError } from "../core/errors.ts";
 import { GIT, git } from "../git/exec.ts";
-import {
-  checkProject,
-  cloneInto,
-  createRepoDir,
-  initRepoInPlace,
-  isInside,
-  planInPlace,
-  planProject,
-} from "./create.ts";
+import { cloneInto, createRepoDir, initRepoInPlace, isInside, planInPlace, planProject } from "./create.ts";
 
 // Identity comes from global git config, which the daemon reads and must not invent. Point git at
 // a config of our own so these tests neither depend on the developer's nor write to it.
@@ -137,26 +129,26 @@ describe("createRepoDir: create", () => {
     const file = join(configHome, "gitconfig");
     writeFileSync(file, "[commit]\n\tgpgsign = false\n"); // no user.name or user.email
     await expect(createRepoDir({ parent, name: "fresh" })).rejects.toBeInstanceOf(UserError);
-    // checked before mkdir, so there is nothing half-made to find
+    // asked inside the new repository, and the folder is taken back when git has none
     expect(existsSync(join(parent, "fresh"))).toBe(false);
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
     cleanup();
   });
 
-  test("what would stop it can be asked on its own, with nothing made either way", async () => {
+  test("a name and email git gives by where the repository is count, since that is where the commit is made", async () => {
     const { parent, cleanup } = parentDir();
-    expect(await checkProject({ parent, name: "fresh" })).toEqual({
-      parent,
-      dir: join(parent, "fresh"),
-      makeParent: false,
-    });
-    expect(existsSync(join(parent, "fresh"))).toBe(false);
-    await expect(checkProject({ parent, name: "my project" })).rejects.toThrow("cannot contain spaces");
-    mkdirSync(join(parent, "taken"));
-    await expect(checkProject({ parent, name: "taken" })).rejects.toThrow("already exists");
     const file = join(configHome, "gitconfig");
-    writeFileSync(file, "[commit]\n\tgpgsign = false\n");
-    await expect(checkProject({ parent, name: "fresh" })).rejects.toThrow("git needs your name and email");
+    const inc = join(configHome, "work.inc");
+    writeFileSync(inc, "[user]\n\tname = w\n\temail = w@w\n");
+    // no identity of its own: only repositories under the parent have one
+    writeFileSync(file, `[commit]\n\tgpgsign = false\n[includeIf "gitdir:${parent}/"]\n\tpath = ${inc}\n`);
+    expect((await git(parent, "config", "--get", "user.email")).out).toBe("");
+    const dir = await createRepoDir({ parent, name: "fresh" });
+    expect(sh(dir, GIT, "log", "-1", "--format=%ae")).toBe("w@w");
+    // and an init in place, the same
+    mkdirSync(join(parent, "mine"));
+    const mine = await initRepoInPlace({ parent, name: "mine" });
+    expect(sh(mine, GIT, "log", "-1", "--format=%ae")).toBe("w@w");
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
     cleanup();
   });

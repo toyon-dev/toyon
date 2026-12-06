@@ -8,7 +8,7 @@
 // syscall is the guarantee, and it also closes the gap between checking and creating.
 
 import { existsSync, realpathSync, statSync } from "node:fs";
-import { appendFile, mkdir, rm } from "node:fs/promises";
+import { appendFile, mkdir, rm, rmdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { PROJECTS_FOLDER, projectNameError } from "@toyon/shared";
@@ -95,15 +95,6 @@ function resolveParent(raw: string): string {
   return realpathSync(typed);
 }
 
-/** Everything that can be known to stop a new project before anything is made: where it would go,
- * and that git will commit there. What `createRepoDir` starts from, and what is asked on its own
- * when a project is only proposed, so the refusal comes before anyone is asked to agree to it. */
-export async function checkProject(opts: { parent: string; name: string }, home = homedir()): Promise<Plan> {
-  const plan = planProject(opts, home);
-  await requireGitIdentity(plan.makeParent ? home : plan.parent);
-  return plan;
-}
-
 /**
  * Make the project and hand back its path, ready for `register`.
  *
@@ -114,8 +105,7 @@ export async function checkProject(opts: { parent: string; name: string }, home 
  * first thing the person does here is not blocked by a README we left them.
  */
 export async function createRepoDir(opts: { parent: string; name: string }, home = homedir()): Promise<string> {
-  // checked before anything is made, so the commonest failure has nothing to roll back
-  const { parent, dir, makeParent } = await checkProject(opts, home);
+  const { parent, dir, makeParent } = planProject(opts, home);
   // NOT recursive, either of them: these two calls are the one-new-leaf rule and its one exception
   if (makeParent) await mkdir(parent);
   await mkdir(dir);
@@ -123,6 +113,8 @@ export async function createRepoDir(opts: { parent: string; name: string }, home
     await initWithFirstCommit(dir);
   } catch (e) {
     await undoCreate(dir);
+    // the parent was made for this project alone; rmdir, so one that holds anything else stays
+    if (makeParent) await rmdir(parent).catch((gone) => log.warn(parent, "could not take back the folder made", gone));
     throw e;
   }
   return dir;
@@ -138,7 +130,6 @@ export async function createRepoDir(opts: { parent: string; name: string }, home
  */
 export async function initRepoInPlace(opts: { parent: string; name: string }): Promise<string> {
   const { dir } = planInPlace(opts);
-  await requireGitIdentity(dir);
   try {
     await initWithFirstCommit(dir);
   } catch (e) {
@@ -166,6 +157,10 @@ const LOCAL_EXCLUDES = [
 async function initWithFirstCommit(dir: string): Promise<void> {
   // no `-b`: the person's own init.defaultBranch decides, rather than "main" being imposed here
   await ok(git(dir, "init", "-q"), "git init");
+  // Asked inside the repository and not of the folder it sits in: git config can set a name and
+  // email by where the repository is (`includeIf "gitdir:~/work/"`), which a folder that is not
+  // one never matches. The callers take back what was made when this refuses.
+  await requireGitIdentity(dir);
   const exclude = await git(dir, "rev-parse", "--git-path", "info/exclude");
   if (!exclude.ok) throw new UserError(`git rev-parse failed: ${exclude.err}`);
   const excludePath = resolve(dir, exclude.out);

@@ -39,10 +39,8 @@ describe("projectNameError", () => {
     bad(`a${String.fromCharCode(127)}b`);
   });
 
-  test("refuses characters that draw nothing, which would make one name read as another", () => {
-    bad(`site${String.fromCharCode(0x200b)}builder`); // zero-width space
-    bad(`${String.fromCharCode(0x202e)}redliub`); // right-to-left override
-    bad(`a${String.fromCharCode(0xfeff)}b`); // byte order mark
+  test("takes a joiner a script needs between its letters: the name is the person's own", () => {
+    ok(`\u0645\u06cc${String.fromCharCode(0x200c)}\u062e\u0648\u0627\u0647\u0645`); // Persian, zero-width non-joiner
   });
 });
 

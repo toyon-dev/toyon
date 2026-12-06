@@ -200,6 +200,9 @@ export interface RepoInfo {
    * person already had. What going back from the first-run screen may take away again, and only
    * while the project is still exactly as it was made. Absent on a repo that was opened. */
   made?: "folder" | "git";
+  /** Made when a piece of another project's work was started, with no tab asking to open it: a
+   * tab waiting for the project it asked for (a create, a clone) does not take this one as its. */
+  forPiece?: true;
   /** an `origin` remote exists, read at register and boot: what decides whether a PR is offered */
   remote?: boolean;
   /** the ref this repo's worktrees are measured against, born from, synced onto and landed onto,

@@ -37,7 +37,6 @@ import { expandTilde } from "./browse.ts";
 import { configFor, configTarget, configText, detectConfig, detectServices, readConfigFile, tierOf } from "./config.ts";
 import {
   type CreateOpts,
-  checkProject,
   cloneInto,
   createRepoDir,
   type GitIdentity,
@@ -138,7 +137,7 @@ export class RepoRegistry {
 
   /** Make a project and open it. The containment check lives here rather than in `create.ts`
    * because it is the only part that needs daemon state: see `refuseIfManaged`. */
-  async create(opts: CreateOpts & { identity?: GitIdentity }): Promise<RepoInfo> {
+  async create(opts: CreateOpts & { identity?: GitIdentity; forPiece?: true }): Promise<RepoInfo> {
     const inPlace = opts.mode === "init";
     const { dir } = inPlace ? planInPlace(opts) : planProject(opts);
     this.refuseIfManaged(dir);
@@ -146,16 +145,18 @@ export class RepoRegistry {
       // after the plan, so a refused name or place writes nothing to the person's git config
       if (opts.identity) await setGitIdentity(opts.identity);
       const path = await (inPlace ? initRepoInPlace(opts) : createRepoDir(opts));
-      return await this.register(path, inPlace ? "git" : "folder");
+      return await this.register(path, inPlace ? "git" : "folder", opts.forPiece);
     } finally {
       this.identity = null;
     }
   }
 
   /** The folder a new project would be, with nothing made: every refusal `create` would give for
-   * the same name and place, in the same words. For a project that is proposed before it is made. */
+   * the same name and place, in the same words. For a project that is proposed before it is made.
+   * Not whether git has a name and email to commit with: that is only knowable inside the
+   * repository, so it is `create`'s to find. */
   async planNew(opts: { parent: string; name: string }): Promise<string> {
-    const { dir } = await checkProject(opts);
+    const { dir } = planProject(opts);
     this.refuseIfManaged(dir);
     return dir;
   }
@@ -287,7 +288,7 @@ export class RepoRegistry {
     }
   }
 
-  async register(rawPath: string, made?: RepoInfo["made"]): Promise<RepoInfo> {
+  async register(rawPath: string, made?: RepoInfo["made"], forPiece?: true): Promise<RepoInfo> {
     // typed into the project picker: "~/x" is how people write paths, and a shell never expanded it
     const path = expandTilde(rawPath);
     if (!existsSync(path)) throw new UserError(`${path} does not exist`);
@@ -314,6 +315,7 @@ export class RepoRegistry {
       services: detectServices(root),
       tier: tierOf(detected.config, root),
       ...(made ? { made } : {}),
+      ...(forPiece ? { forPiece } : {}),
       remote: await hasOrigin(root),
     };
     await this.settleBase(repo);

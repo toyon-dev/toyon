@@ -3443,7 +3443,8 @@ function onServer(s: State, msg: StoreServerMsg): State {
       return withLocal(s, msg.boxId, (l) => ({ ...l, attachments: fromInputs(msg.items, l.attachments) }));
     case "repos": {
       const known = new Set(s.repos.map((r) => r.id));
-      const added = msg.repos.find((r) => !known.has(r.id));
+      // one made for a piece was asked for by no tab: it joins the list and takes nobody's view
+      const added = msg.repos.find((r) => !known.has(r.id) && !r.forPiece);
       let activeRepoId = s.activeRepoId;
       let pendingOpen = s.pendingOpen;
       let newProject = s.newProject;

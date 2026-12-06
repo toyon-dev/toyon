@@ -2161,8 +2161,13 @@ describe("handlers", () => {
         "is inside a project Toyon already manages",
       );
     });
+    // whether git can commit there is not the plan's to say: only the made repository knows
     await withGitConfig("[commit]\n\tgpgsign = false\n", async () => {
-      await expect(services.repos.planNew({ parent, name: "fresh" })).rejects.toThrow("git needs your name and email");
+      expect(await services.repos.planNew({ parent, name: "fresh" })).toBe(join(parent, "fresh"));
+      await expect(services.repos.create({ parent, name: "fresh", mode: "create" })).rejects.toThrow(
+        "git needs your name and email",
+      );
+      expect(existsSync(join(parent, "fresh"))).toBe(false);
     });
   });
 

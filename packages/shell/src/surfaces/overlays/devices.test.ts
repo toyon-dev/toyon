@@ -1,6 +1,23 @@
 import { describe, expect, test } from "bun:test";
-import { machineAddress, type TailscaleReadiness } from "@toyon/shared";
-import { DEVICES, hostOf, knockFailureLine, machineRank, machineState, selfState } from "./devices.ts";
+import { machineAddress, PHONE_NEEDS_TAILNET, type TailscaleReadiness } from "@toyon/shared";
+import {
+  addressState,
+  DEVICES,
+  hostOf,
+  knockFailureLine,
+  machineRank,
+  machineState,
+  type PublicName,
+  selfState,
+} from "./devices.ts";
+
+/** a name `tailscale serve` on this machine holds */
+const MAC: PublicName = { host: "mac.tail1234.ts.net", front: "local" };
+/** a container whose name a Tailscale beside it serves, and a Fly machine: neither runs the front */
+const VAULT: PublicName = { host: "vault.tail1234.ts.net", front: "edge" };
+const FLY: PublicName = { host: "toyon-box.fly.dev", front: "edge" };
+const NOT_INSTALLED: TailscaleReadiness = { state: "not-installed", name: null, line: "the daemon's line" };
+const PHONE = { name: "pixel", host: "", kind: "phone" as const, reached: true, toyon: null };
 
 describe("the add-machine lines", () => {
   test("each failure says what to do next, naming the machine where that helps", () => {
@@ -53,7 +70,7 @@ describe("the add-machine lines", () => {
   });
   test("this machine's row says which way Tailscale here is off, and offers the way back where the CLI can", () => {
     const at = (state: TailscaleReadiness["state"]) =>
-      selfState(null, { state, name: null, line: "the daemon's line" }, "mac.tail1234.ts.net");
+      selfState(null, { state, name: null, line: "the daemon's line" }, MAC);
     expect(at("not-running")).toEqual({
       word: "Tailscale not running",
       note: "Tailscale is not running on this machine, so nothing on your tailnet can reach it.",
@@ -70,18 +87,18 @@ describe("the add-machine lines", () => {
   });
   test("readiness is read before the view: a switched-off Tailscale still lists the tailnet, and is not 'not connected'", () => {
     const off = { state: "disconnected" as const, name: null, line: "" };
-    expect(selfState({ here: false, devices: [] }, off, "mac.tail1234.ts.net")).toMatchObject({
+    expect(selfState({ here: false, devices: [] }, off, MAC)).toMatchObject({
       offer: "connect",
     });
   });
   test("a link that is down is said so; on the tailnet with nothing in the way is no word at all", () => {
     const ready = { state: "ready" as const, name: "mac.tail1234.ts.net", line: "" };
-    expect(selfState({ here: false, devices: [] }, ready, "mac.tail1234.ts.net")).toEqual({
+    expect(selfState({ here: false, devices: [] }, ready, MAC)).toEqual({
       word: "not connected",
       note: DEVICES.hereOff,
       offer: null,
     });
-    expect(selfState({ here: true, devices: [] }, ready, "mac.tail1234.ts.net")).toEqual({
+    expect(selfState({ here: true, devices: [] }, ready, MAC)).toEqual({
       word: null,
       note: null,
       offer: null,
@@ -93,10 +110,44 @@ describe("the add-machine lines", () => {
       word: "MagicDNS off",
       note: dns.line,
     });
-    expect(selfState({ here: true, devices: [] }, dns, "mac.tail1234.ts.net")).toMatchObject({
+    expect(selfState({ here: true, devices: [] }, dns, MAC)).toMatchObject({
       word: null,
       note: null,
     });
+  });
+  test("behind an edge the row blames no Tailscale: the name answers without one on this machine", () => {
+    const nothing = { word: null, note: null, offer: null };
+    // the container and the Fly machine as they boot: no CLI, so no readiness and no view
+    expect(selfState(null, NOT_INSTALLED, VAULT)).toEqual(nothing);
+    expect(selfState(null, NOT_INSTALLED, FLY)).toEqual(nothing);
+    expect(selfState(undefined, NOT_INSTALLED, FLY)).toEqual(nothing);
+    // a Tailscale that is installed there and off says nothing about the name either
+    for (const state of ["not-running", "disconnected", "signed-out", "needs-approval"] as const) {
+      expect(selfState({ here: false, devices: [] }, { state, name: null, line: "" }, FLY)).toEqual(nothing);
+    }
+    // the same readings on a name Tailscale here serves still say what is off
+    expect(selfState(null, NOT_INSTALLED, MAC).word).toBe("no Tailscale");
+  });
+  test("the code for a phone shows behind an edge with no Tailscale, and on a tailnet only while connected", () => {
+    // no name, no code
+    expect(addressState(undefined, null, null)).toEqual({ live: false, note: null });
+    // a public name opens on any phone
+    expect(addressState(null, NOT_INSTALLED, FLY)).toEqual({ live: true, note: null });
+    // a tailnet name opens on a phone on that tailnet, said from the first paint, before the view
+    expect(addressState(undefined, NOT_INSTALLED, VAULT)).toEqual({ live: true, note: PHONE_NEEDS_TAILNET });
+    expect(addressState(null, NOT_INSTALLED, VAULT)).toEqual({ live: true, note: PHONE_NEEDS_TAILNET });
+    // with a Tailscale there to ask, the list says whether a phone has joined
+    const ready = { state: "ready" as const, name: VAULT.host, line: "" };
+    expect(addressState({ here: true, devices: [] }, ready, VAULT)).toEqual({ live: true, note: DEVICES.noPhone });
+    expect(addressState({ here: true, devices: [PHONE] }, ready, VAULT)).toEqual({ live: true, note: null });
+    expect(addressState({ here: true, devices: [] }, ready, FLY)).toEqual({ live: true, note: null });
+
+    // a name Tailscale here serves: live before the answer and while connected, gone otherwise
+    expect(addressState(undefined, ready, MAC)).toEqual({ live: true, note: null });
+    expect(addressState({ here: true, devices: [] }, ready, MAC)).toEqual({ live: true, note: DEVICES.noPhone });
+    expect(addressState({ here: true, devices: [PHONE] }, ready, MAC)).toEqual({ live: true, note: null });
+    expect(addressState({ here: false, devices: [] }, ready, MAC)).toEqual({ live: false, note: null });
+    expect(addressState(null, NOT_INSTALLED, MAC)).toEqual({ live: false, note: null });
   });
   test("hostOf keeps a port and survives something that is not an origin", () => {
     expect(hostOf("http://127.0.0.1:4242")).toBe("127.0.0.1:4242");

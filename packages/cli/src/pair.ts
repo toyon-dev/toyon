@@ -3,7 +3,7 @@
 // box with no Toyon window open on it (a server reached over ssh) pairs its first device from
 // here; after that the window anywhere does it.
 
-import { isTailnetName, type Knock, machineLink, type TailnetView } from "@toyon/shared";
+import { isTailnetName, type Knock, machineLink, PHONE_NEEDS_TAILNET, type TailnetView } from "@toyon/shared";
 import { daemonFetch, health } from "./daemon.ts";
 import { confirm } from "./prompt.ts";
 import { HOW_TO_OPEN, switchRemote } from "./remote.ts";
@@ -15,7 +15,7 @@ const POLL_MS = 2000;
  * and whether it answers from here, so a phone that cannot open the address is named before
  * the wait begins */
 export function tailnetLines(view: TailnetView | null): string[] {
-  if (view === null) return ["Your phone needs Tailscale on, signed in to the same tailnet."];
+  if (view === null) return [PHONE_NEEDS_TAILNET];
   const lines = [`  this machine: ${view.here ? "connected" : "not connected"}`];
   for (const d of view.devices) {
     lines.push(`  ${d.toyon?.machine ?? d.name}: ${d.reached ? "on your tailnet" : "not answering"}`);

@@ -117,6 +117,10 @@ const KNOCK_SECOND = [
  * off gets the browser's "address not found" and never reaches a page of ours that could say why */
 export const isTailnetName = (host: string): boolean => host.endsWith(".ts.net");
 
+/** what stands in for the list of phones where a tailnet name is handed out and Tailscale on the
+ * machine cannot be asked who has joined */
+export const PHONE_NEEDS_TAILNET = "Your phone needs Tailscale on, signed in to the same tailnet.";
+
 /** One device on this machine's tailnet, as reached from here. Both cards draw the same row:
  * a dot for `reached`, the name, and on the add-machine card the Toyon there. */
 export interface TailnetDevice {

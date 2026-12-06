@@ -19,7 +19,16 @@ import {
   turnOffRemote,
   turnOnRemote,
 } from "../../ws.ts";
-import { DEVICES, hostOf, knockFailureLine, machineRank, machineState, selfState } from "./devices.ts";
+import {
+  addressState,
+  behindEdge,
+  DEVICES,
+  hostOf,
+  knockFailureLine,
+  machineRank,
+  machineState,
+  selfState,
+} from "./devices.ts";
 import { deviceRow, type TailnetRow, TailnetRows } from "./TailnetRows.tsx";
 import "./devices.css";
 
@@ -102,11 +111,11 @@ function KnockRow({
   );
 }
 
-/** The address for a phone's camera beside what it is for. Only while it would work: a desk
- * with a name and this machine on the tailnet. Off the tailnet the code is a picture of nothing,
- * so it goes, and this machine's row says why. A phone never shows it: it would be asking
- * itself to scan. */
-function Address({ host, noPhone }: { host: string; noPhone: boolean }) {
+/** The address for a phone's camera beside what it is for. Only while it would work
+ * (`addressState`): a desk with a name, and this machine on the tailnet when Tailscale here is
+ * what serves the name. Off the tailnet that code is a picture of nothing, so it goes, and this
+ * machine's row says why. A phone never shows it: it would be asking itself to scan. */
+function Address({ host, note }: { host: string; note: string | null }) {
   return (
     <div className="devices-address">
       <div className="devices-frame">
@@ -114,7 +123,7 @@ function Address({ host, noPhone }: { host: string; noPhone: boolean }) {
       </div>
       <div className="devices-about">
         <p className="devices-line">{DEVICES.scan}</p>
-        {noPhone && <p className="devices-note">{DEVICES.noPhone}</p>}
+        {note && <p className="devices-note">{note}</p>}
       </div>
     </div>
   );
@@ -147,7 +156,9 @@ export function DevicesCard() {
   const machines = useMachines();
   const urls = useUrls();
   const desk = useStore((s) => s.frame === "desk");
-  const host = useStore((s) => s.remote?.host ?? null);
+  const remote = useStore((s) => s.remote);
+  const host = remote?.host ?? null;
+  const connected = useStore((s) => s.connected);
   const machine = useStore((s) => s.machine);
   const tailscale = useStore((s) => s.tailscale);
   const knocks = useStore((s) => s.knocks);
@@ -222,13 +233,18 @@ export function DevicesCard() {
   // on that connection; with the connection down there is nothing to switch, the address on the
   // row already says the name is on, and a switch beside a grey dot read as two answers to one
   // question. A phone never shows the switch: it would be cutting itself off.
+  //
+  // Behind an edge the name is the platform's: the daemon refuses to switch it, and Tailscale
+  // here does not carry it. The row is then the name with no switch, and its dot is this page's
+  // own socket, which there runs through that name and nothing else.
+  const edge = behindEdge(remote);
   const here = view?.here === true;
-  const self = selfState(view, tailscale, host);
+  const self = selfState(view, tailscale, remote);
   const named = host !== null;
   // the switch shows while Tailscale here is up, and before the first answer, so a card that
   // opens does not grow a switch a moment later
   const toggle =
-    desk && (here || view === undefined) ? (
+    desk && !edge && (here || view === undefined) ? (
       <Button
         variant="outline"
         size="sm"
@@ -298,13 +314,16 @@ export function DevicesCard() {
       key: "self",
       name: machine ?? "This machine",
       host: host ?? undefined,
-      reached: view === undefined ? null : here,
+      reached: edge ? connected : view === undefined ? null : here,
       icon: "laptop",
       right: selfRight,
     },
   ];
-  const rows: TailnetRow[] = view
-    ? ordered(view).map((d) => {
+  // Behind an edge nothing above the list says Tailscale here is off, so a list where nothing
+  // was asked would read as every device being offline; it goes until Tailscale here is up.
+  const tailnet = edge && view && !view.here ? null : view;
+  const rows: TailnetRow[] = tailnet
+    ? ordered(tailnet).map((d) => {
         if (d.kind === "phone" || d.host === "") return deviceRow(d, d.reached ? undefined : "not answering");
         const origin = `https://${d.host}`;
         const state = machineState(d, machines.get(origin) !== null);
@@ -318,11 +337,9 @@ export function DevicesCard() {
         );
       })
     : [];
-  // the code only while a phone could scan it to any effect: a name, and this machine on the
-  // tailnet (or not yet asked, so the card does not flash)
-  const live = desk && host !== null && view !== null && (view === undefined || view.here);
-  const noToyon = view?.devices.some((d) => d.kind === "machine" && d.host !== "" && d.reached && d.toyon === null);
-  const noPhone = live && view !== undefined && !view.devices.some((d) => d.kind === "phone");
+  // the code only while a phone could scan it to any effect
+  const address = addressState(view, tailscale, remote);
+  const noToyon = tailnet?.devices.some((d) => d.kind === "machine" && d.host !== "" && d.reached && d.toyon === null);
   const line = (() => {
     switch (step.kind) {
       case "asking":
@@ -345,17 +362,17 @@ export function DevicesCard() {
       {self.note && self.offer === null && <p className="devices-note">{self.note}</p>}
       {refused && <p className="devices-note">{refused}</p>}
       {desk && !named && tailscale?.state === "ready" && <p className="devices-note">{DEVICES.turnOn}</p>}
-      {live && host !== null && <Address host={host} noPhone={noPhone} />}
+      {desk && address.live && host !== null && <Address host={host} note={address.note} />}
       {step.kind === "waiting" && <div className="knock-word devices-word">{step.word}</div>}
       {line && <p className={cx("devices-line", step.kind === "failed" && "devices-failed")}>{line}</p>}
-      {view !== undefined && (
+      {tailnet !== undefined && (
         <>
           {rows.length > 0 && (
             <div className="devices-others">
               <TailnetRows rows={rows} />
             </div>
           )}
-          {view?.devices.length === 0 && <p className="devices-note">{DEVICES.noneOnTailnet}</p>}
+          {tailnet?.devices.length === 0 && <p className="devices-note">{DEVICES.noneOnTailnet}</p>}
           {noToyon && <p className="devices-note">{DEVICES.missing}</p>}
         </>
       )}

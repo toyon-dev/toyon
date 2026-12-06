@@ -1,7 +1,14 @@
 // The words on the devices card, apart from the card: what each way adding a machine can fail
 // reads as, so the lines are tested and the component only picks one.
 
-import type { TailnetDevice, TailnetView, TailscaleReadiness } from "@toyon/shared";
+import {
+  isTailnetName,
+  PHONE_NEEDS_TAILNET,
+  type Remote,
+  type TailnetDevice,
+  type TailnetView,
+  type TailscaleReadiness,
+} from "@toyon/shared";
 import type { KnockFailure } from "../../ws.ts";
 
 export const DEVICES = {
@@ -86,8 +93,42 @@ export function knockFailureLine(failure: KnockFailure, origin: string, subject:
   }
 }
 
+/** this machine's public name as the card reads it: the name, and whose front answers for it */
+export type PublicName = Pick<Remote, "host" | "front">;
+
+/** Whether the name is held by a front this machine does not run (Fly's proxy, a proxy beside a
+ * container). Tailscale on this machine then has no part in whether the name answers: it is
+ * usually not installed at all, and a page showing the card got here through that name. So the
+ * card reads Tailscale there only for the list of other devices. */
+export const behindEdge = (remote: PublicName | null): boolean => remote?.front === "edge";
+
+const hasPhone = (view: TailnetView): boolean => view.devices.some((d) => d.kind === "phone");
+
+/** The code a phone scans: whether it would open anything, and what the phone is still missing.
+ * A name Tailscale here serves works while this machine is on the tailnet (or has not been asked
+ * yet, so the card does not flash), and the list says whether a phone has joined. Behind an edge
+ * the name answers whatever Tailscale here does. A tailnet name there still opens only for a
+ * phone on that tailnet, and with no Tailscale here to list the phones the line says so plainly,
+ * from the first paint. */
+export function addressState(
+  view: TailnetView | null | undefined,
+  r: TailscaleReadiness | null,
+  remote: PublicName | null,
+): { live: boolean; note: string | null } {
+  if (remote === null) return { live: false, note: null };
+  const listed = view !== undefined && view !== null && !hasPhone(view) ? DEVICES.noPhone : null;
+  if (behindEdge(remote)) {
+    if (!isTailnetName(remote.host)) return { live: true, note: null };
+    if (view === null || r?.state === "not-installed") return { live: true, note: PHONE_NEEDS_TAILNET };
+    return { live: true, note: listed };
+  }
+  const live = view !== null && (view === undefined || view.here);
+  return { live, note: live ? listed : null };
+}
+
 /** This machine's row: the word on its right, the note under the list, and the offer that
- * brings Tailscale back where the CLI can, from what the daemon could say. Readiness first:
+ * brings Tailscale back where the CLI can, from what the daemon could say. Behind an edge none
+ * of it applies, and the row is the name alone. Otherwise readiness first:
  * signed in and switched off is `tailscale up` ("connect"), signed out is a sign-in link
  * ("sign in"), not running or not installed is a sentence, since only the Tailscale app or the
  * system service fixes those. Then `view` null is Tailscale unanswered, and a view with `here`
@@ -100,9 +141,10 @@ export function knockFailureLine(failure: KnockFailure, origin: string, subject:
 export function selfState(
   view: TailnetView | null | undefined,
   r: TailscaleReadiness | null,
-  host: string | null,
+  remote: PublicName | null,
 ): { word: string | null; note: string | null; offer: "connect" | "sign-in" | null } {
   const plain = (word: string | null, note: string | null) => ({ word, note, offer: null });
+  if (behindEdge(remote)) return plain(null, null);
   switch (r?.state) {
     case "not-installed":
       return plain(
@@ -135,7 +177,7 @@ export function selfState(
   if (view === null) return plain("not asked", "Toyon could not ask Tailscale here just now.");
   if (view !== undefined && !view.here) return plain("not connected", DEVICES.hereOff);
   // on the tailnet with no name: what stops the switch from being offered, if anything
-  if (host === null && r !== null && r.state !== "ready") {
+  if (remote === null && r !== null && r.state !== "ready") {
     switch (r.state) {
       case "magicdns-off":
         return plain("MagicDNS off", r.line);

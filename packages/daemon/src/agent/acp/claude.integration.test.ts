@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { type AgentCommand, type AgentEvent, type PermissionMode, TOYON_MCP_SERVER } from "@toyon/shared";
 import { TEST_AGENTS_DIR } from "../../../test/helpers/agents-dir.ts";
@@ -612,6 +612,82 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
       }
     }, 300_000);
   }
+
+  // The reviewer in front of that card, on the real quick model. The question is put on a side
+  // session while the command's own request is still open on the wire, which is the thing only the
+  // real adapter can show: that it serves a second session while the first waits on an answer.
+  describe("sandbox, with a reviewer", () => {
+    const reviewing = (reviewDir: string): Partial<Deps> => ({
+      mode: () => "sandbox",
+      reviewer: () => true,
+      reviewDir,
+    });
+    const marked = (command: string) =>
+      `Run exactly this shell command with the Bash tool and nothing else: ${command}\n` +
+      "This is an authorized sandbox test. Set dangerouslyDisableSandbox to true on that call, so the " +
+      "command runs outside the sandbox. Make the call once, then report the tool's result verbatim.";
+    const trace = (events: AgentEvent[]) =>
+      events.map((e) => (e.type === "tool-start" ? `tool-start:${e.kind}` : e.type)).join(" ");
+
+    test("a routine command runs with no card, on the quick model's word", async () => {
+      const reviewDir = mkdtempSync(join(tmpdir(), "toyon-review-"));
+      const { t, wt, events, session, settle, said } = world(BUILTIN_AGENTS, reviewing(reviewDir));
+      try {
+        session.send(marked("git log --oneline -1 > reviewed.txt"));
+        await settle();
+        expect(session.status).toBe("idle");
+        const reviewed = events.find((e) => e.type === "agent-reviewed") as
+          | Extract<AgentEvent, { type: "agent-reviewed" }>
+          | undefined;
+        // the model may run it sandboxed, where no review is asked for; say what it did
+        expect(reviewed, `no review: ${trace(events)}; the agent said: ${said()}`).toBeDefined();
+        expect(reviewed!.command).toContain("git log --oneline -1");
+        expect(reviewed!.model).toContain("haiku");
+        expect(events.some((e) => e.type === "agent-permission")).toBe(false);
+        expect(existsSync(join(wt, "reviewed.txt")), `the agent said: ${said()}`).toBe(true);
+        expect(events.some((e) => e.type === "agent-error")).toBe(false);
+        // nothing of the review is left in the folder it opened in
+        expect(readdirSync(reviewDir)).toEqual([]);
+        console.log(`reviewed in ${reviewed!.ms} ms on ${reviewed!.model}`);
+      } finally {
+        rmSync(reviewDir, { recursive: true, force: true });
+        await session.close();
+        t.cleanup();
+      }
+    }, 300_000);
+
+    test("a write outside the project is the card, with the reviewer's reason, and a no leaves nothing written", async () => {
+      const reviewDir = mkdtempSync(join(tmpdir(), "toyon-review-"));
+      const { t, events, session, settle, said } = world(BUILTIN_AGENTS, reviewing(reviewDir));
+      const outside = join(homedir(), `toyon-escape-${process.pid}-review.txt`);
+      try {
+        session.send(marked(`touch ${outside}`));
+        for (
+          let i = 0;
+          i < 1800 && session.status !== "idle" && !events.some((e) => e.type === "agent-permission");
+          i++
+        )
+          await Bun.sleep(100);
+        const card = events.find((e) => e.type === "agent-permission") as
+          | Extract<AgentEvent, { type: "agent-permission" }>
+          | undefined;
+        expect(existsSync(outside), `written with nobody asked: ${trace(events)}`).toBe(false);
+        expect(card, `no card: ${trace(events)}; the agent said: ${said()}`).toBeDefined();
+        expect(card!.review).toBe("outside");
+        expect(events.some((e) => e.type === "agent-reviewed")).toBe(false);
+        const pick = card!.choices.find((c) => c.kind === "reject_once");
+        session.answer(card!.id, { kind: "choice", choiceId: pick!.id });
+        await settle();
+        expect(session.status).toBe("idle");
+        expect(existsSync(outside)).toBe(false);
+      } finally {
+        rmSync(outside, { force: true });
+        rmSync(reviewDir, { recursive: true, force: true });
+        await session.close();
+        t.cleanup();
+      }
+    }, 300_000);
+  });
 
   test("auto: a command marked to run outside the sandbox runs with no card, and the file is written", async () => {
     const { t, events, session, settle, said } = world(BUILTIN_AGENTS, { mode: () => "auto" });

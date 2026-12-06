@@ -81,6 +81,12 @@ export interface AgentSpec {
   /** `_meta` on session/new for a side session (a question toyon asks for itself): whatever this
    * adapter needs to run one bare, without the chat's tools or a saved conversation */
   sideMeta?: Record<string, unknown>;
+  /** This agent's quick model may read a command that would leave the sandbox and pass it without
+   * a card (agent/review.ts). `meta` is that side session's `_meta` in place of `sideMeta`: it
+   * must open with nothing the reviewed agent can write, so no project or local settings, and no
+   * MCP server but what the question names, which is none. Set on a builtin and never read from
+   * agents.json: which model may stand in for a person is not a custom agent's to say. */
+  review?: { meta: Record<string, unknown> };
   /** the person's own `_meta` on the chat's session/new and resume, from agents.json: ACP's
    * extension channel, which is where an adapter takes what its terminal takes as flags. Claude's
    * reads every SDK option under `claudeCode.options`: a plugin loaded from a folder, extra agents,
@@ -133,6 +139,15 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     // tool preset's definitions, and without `persistSession` each one is saved under
     // ~/.claude/projects and listed by `claude --resume` in the worktree
     sideMeta: { claudeCode: { options: { tools: [], persistSession: false } } },
+    // `settingSources` is the adapter's ["user", "project", "local"] cut to the person's own: the
+    // project's CLAUDE.md, rules and skills are the reviewed agent's to write
+    review: {
+      meta: {
+        claudeCode: {
+          options: { tools: [], persistSession: false, settingSources: ["user"], strictMcpConfig: true },
+        },
+      },
+    },
     quickModel: quickModelNamed("haiku"),
     loginHint: "Claude is not logged in",
   },

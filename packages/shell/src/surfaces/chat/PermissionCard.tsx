@@ -10,7 +10,7 @@
 // takes an option id and nothing else. The field is the box's ask draft, so switching worktrees
 // and parking keep it.
 
-import type { AskAnswer } from "@toyon/shared";
+import { type AskAnswer, REVIEW_NOTES } from "@toyon/shared";
 import { useMemo, useRef, useState } from "react";
 import { openFile } from "../../state/actions/file.ts";
 import { useDispatch, useSock, useStore } from "../../state/context.tsx";
@@ -182,6 +182,8 @@ export function PermissionCard({
               </Button>
               .
             </>
+          ) : ask.review ? (
+            `Reviewer: ${REVIEW_NOTES[ask.review]}`
           ) : undefined
         }
       >

@@ -52,7 +52,7 @@ const CACHE_DIRS = [".bun", ".npm", ".cache", ".yarn", ".pnpm-store", "Library/C
  * agent's directory (skills, commands, prompts and the scripts they ship with) is instructions, the
  * same class as CLAUDE.md, and stays an ordinary edit. Named file by file rather than as the whole
  * directory because Claude's sandbox cannot carve a writable path out of a denied one. */
-const AGENT_SETTINGS = [
+export const AGENT_SETTINGS = [
   ".claude/settings.json",
   ".claude/settings.local.json",
   ".claude/hooks",

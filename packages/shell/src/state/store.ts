@@ -54,6 +54,7 @@ import type {
   Remote,
   ReplyPicture,
   RepoInfo,
+  ReviewFlag,
   SearchHit,
   SelfState,
   ServerMsg,
@@ -173,6 +174,8 @@ export type ChatItem =
       owed?: true;
       /** the call never ran: a steered message cut the agent off writing it (no row; group.ts) */
       cut?: true;
+      /** the command left the sandbox on a reviewer model's word, with no card */
+      reviewed?: true;
     }
   /** `seq` on the agent's own failure, the one the box offers to go on from; absent on a line the
    * daemon answered with, which is about a press and not the turn */
@@ -241,6 +244,8 @@ export type ChatItem =
             plan?: string;
             /** the pieces list this plan card carries beside it, whose yes is the plan's */
             handoff?: string;
+            /** why the reviewer did not pass the command this card asks about */
+            review?: ReviewFlag;
             choices: AskChoice[];
           };
       /** the row of the call a permission gates, which stays in the log to show what the call did */
@@ -4019,6 +4024,12 @@ function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatIte
       return [...items, { kind: "error", text: event.message, ...stamp }];
     case "agent-blocked":
       return [...items, { kind: "blocked", tool: event.tool, path: event.path, reason: event.reason }];
+    case "agent-reviewed": {
+      // the mark is the row's: the agent names its call before it asks to run it, so the row is there
+      const idx = items.findLastIndex((i) => i.kind === "tool" && i.id === event.toolId);
+      if (idx === -1) return items;
+      return items.with(idx, { ...(items[idx] as Extract<ChatItem, { kind: "tool" }>), reviewed: true });
+    }
     case "grafted":
       return [...items, { kind: "grafted", title: event.title, branch: event.branch }];
     case "model-switched":
@@ -4241,6 +4252,7 @@ function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatIte
           ...(event.detail ? { detail: event.detail } : {}),
           ...(event.plan ? { plan: event.plan } : {}),
           ...(event.handoff ? { handoff: event.handoff } : {}),
+          ...(event.review ? { review: event.review } : {}),
           choices: event.choices,
         },
       };

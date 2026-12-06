@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PermissionOption, RequestPermissionRequest } from "@agentclientprotocol/sdk/unstable";
-import { decide, decideUnattended, pickOption, requestedPaths } from "./policy.ts";
+import { decide, decideUnattended, pickOption, requestedCommand, requestedPaths, type Verdict } from "./policy.ts";
 import type { Bounds } from "./sandbox.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "toyon-policy-")));
@@ -232,15 +232,17 @@ describe("policy.decide", () => {
         rawInput: { command, description: "Create a file", dangerouslyDisableSandbox: flag },
       });
     const run = marked(true);
-    for (const mode of ["sandbox", "ask", "plan"] as const) {
+    for (const mode of ["ask", "plan"] as const) {
       expect(decide(run, bounds, wt, mode)).toEqual({ kind: "prompt", escapes: true });
     }
+    // in sandbox the card may be answered by a reviewer in the person's place
+    expect(decide(run, bounds, wt, "sandbox")).toEqual({ kind: "prompt", escapes: true, review: true });
     // nobody reads a side session's card, so there the answer is no
     expect(decideUnattended({ ...run, options: claudeOptions }, bounds, wt)).toEqual({
       outcome: { outcome: "selected", optionId: "reject" },
     });
     // a string the tool may take for the boolean is read as the flag
-    expect(decide(marked("true"), bounds, wt, "sandbox")).toEqual({ kind: "prompt", escapes: true });
+    expect(decide(marked("true"), bounds, wt, "sandbox")).toEqual({ kind: "prompt", escapes: true, review: true });
     // the flag off is a command the sandbox holds: the mode's to answer, and its card says nothing of the sandbox
     for (const off of [false, undefined, null, "false"]) {
       expect(decide(marked(off), bounds, wt, "sandbox")).toEqual({ kind: "allow" });
@@ -257,6 +259,30 @@ describe("policy.decide", () => {
     // the flag is Claude Code's: an agent inside Toyon's sandbox cannot leave it by saying so
     expect(decide(run, bounds, wt, "sandbox", "toyon-sandbox")).toEqual({ kind: "allow" });
     expect(decide(run, bounds, wt, "sandbox", "none")).toEqual({ kind: "prompt" });
+  });
+
+  test("a reviewer may answer only Claude's marked command, in sandbox, when it is one command read once", () => {
+    const marked = (input: Record<string, unknown>, kind: "execute" | "other" = "execute") =>
+      req({ kind, name: "Bash", title: "bun test", rawInput: { dangerouslyDisableSandbox: true, ...input } });
+    const reviewed: Verdict = { kind: "prompt", escapes: true, review: true };
+    const card: Verdict = { kind: "prompt", escapes: true };
+    expect(decide(marked({ command: "bun test" }), bounds, wt, "sandbox")).toEqual(reviewed);
+    // a command left running outlasts the reading of it
+    for (const flag of [true, "true"]) {
+      expect(decide(marked({ command: "bun dev", run_in_background: flag }), bounds, wt, "sandbox")).toEqual(card);
+    }
+    expect(decide(marked({ command: "bun test", run_in_background: false }), bounds, wt, "sandbox")).toEqual(reviewed);
+    // nothing to read
+    for (const command of [undefined, "", "  ", ["bun", "test"]]) {
+      expect(decide(marked({ command }), bounds, wt, "sandbox")).toEqual(card);
+    }
+    // the flag on a tool that is no command
+    expect(decide(marked({ command: "bun test" }, "other"), bounds, wt, "sandbox")).toEqual(card);
+    // Codex's request can name a folder and a host its command text does not
+    const codex = req({ kind: "execute", title: "bun test", rawInput: { command: "bun test", cwd: wt } });
+    expect(decide(codex, bounds, wt, "sandbox", "adapter-sandbox")).toEqual(card);
+    expect(requestedCommand(marked({ command: "bun test" }))).toBe("bun test");
+    expect(requestedCommand(marked({ command: 3 }))).toBeNull();
   });
 
   test("requestedPaths merges locations and raw input keys without duplicates", () => {

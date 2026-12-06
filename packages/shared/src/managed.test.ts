@@ -30,9 +30,12 @@ describe("resolveManaged", () => {
 
   test("two sources: the stricter value of each key wins, whichever file it came from", () => {
     const r = resolveManaged([
-      json('{ "updates": false, "remote": "any", "agents": ["claude", "codex"], "planSignIn": true }', "/a.json"),
       json(
-        '{ "updates": true, "remote": "tailscale", "agents": ["codex", "opencode"], "planSignIn": false }',
+        '{ "updates": false, "remote": "any", "agents": ["claude", "codex"], "planSignIn": true, "reviewer": false }',
+        "/a.json",
+      ),
+      json(
+        '{ "updates": true, "remote": "tailscale", "agents": ["codex", "opencode"], "planSignIn": false, "reviewer": true }',
         "/b.json",
       ),
     ]);
@@ -42,6 +45,7 @@ describe("resolveManaged", () => {
       remote: "tailscale",
       agents: ["codex"],
       planSignIn: false,
+      reviewer: false,
     });
     // the first applied path is the one named
     expect(r.source).toBe("/a.json");
@@ -133,6 +137,7 @@ describe("describeManaged", () => {
       "custom agents off",
       "toyon.localhost listener off",
       "plan sign-in off",
+      "reviewer off",
     ]);
   });
 });

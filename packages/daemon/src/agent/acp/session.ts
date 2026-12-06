@@ -27,7 +27,7 @@ import type {
   StoppedBy,
   ToolOutput,
 } from "@toyon/shared";
-import { DEFAULT_PERMISSION_MODE, isWriteTool, nextNumbers, relistChoice } from "@toyon/shared";
+import { DEFAULT_PERMISSION_MODE, isWriteTool, nextNumbers, type ReviewFlag, relistChoice } from "@toyon/shared";
 import { UserError } from "../../core/errors.ts";
 import { fireAndForget, log } from "../../core/log.ts";
 import type { AgentAdapter, AskOpts, AskReply, AuthOutcome, FollowUp, Handed, SendOpts } from "../adapter.ts";
@@ -48,9 +48,11 @@ import { carried, isNews, newsToSend, sentence } from "../news.ts";
 import { markOrigins } from "../origins.ts";
 import { formatOutput } from "../output.ts";
 import { adoptPicture, PICTURES_MAX, pictureLinks } from "../pictures.ts";
-import { decide, decideUnattended, inputPaths, pickOption } from "../policy.ts";
+import { decide, decideUnattended, inputPaths, pickOption, requestedCommand, type Verdict } from "../policy.ts";
 import { ambientBlock, buildPrompt, SYSTEM_APPEND } from "../prompt.ts";
+import { quickModelFor } from "../quick.ts";
 import type { AgentSpec, Confinement } from "../registry.ts";
+import { type Review, reviewCommand } from "../review.ts";
 import { type Bounds, type Prepared, prepareLaunch } from "../sandbox.ts";
 import { sealOpenTurn, Transcript, type TranscriptEntry, transcriptPathFor } from "../transcript.ts";
 import { uploadIds } from "../uploads.ts";
@@ -107,6 +109,14 @@ export interface AcpSessionDeps {
   /** whether a sign-in with a consumer plan may be offered: a managed policy says no on company
    * code, so the card leaves it out and a request for it is refused. Yes when absent. */
   planSignIn?: () => boolean;
+  /** whether a reviewer model may read a command that would leave the sandbox and pass it with no
+   * card (agent/review.ts): a managed policy says no. Off when absent, so a session nobody gave a
+   * reviewer never asks one. */
+  reviewer?: () => boolean;
+  /** the empty folder the reviewer's side session opens in; no reviewer without one */
+  reviewDir?: string;
+  /** how long a command waits for the reviewer, shortened by tests */
+  reviewTimeoutMs?: number;
   transcriptsDir: string;
   /** where attached images are written before the prompt carries them */
   attachments: AttachmentStore;
@@ -276,6 +286,11 @@ const SWAP_WAIT_MS = 15_000;
 /** the choice Toyon adds to the card for a command leaving the sandbox: an id of its own, never one
  * an agent sends, and never sent to one */
 const SWITCH_TO_AUTO = "toyon-switch-to-auto";
+/** Reviews one session runs at once. Each is a side session, which for Claude is a process, and
+ * an agent that asks for a third command while two are being read gets the card for it. */
+const REVIEWS_AT_ONCE = 2;
+/** reviews in a row with no answer before the reviewer is left alone for the rest of the turn */
+const REVIEW_MISSES = 2;
 
 /** a turn the drain loop is on (see `turn` on the session) */
 interface Turn {
@@ -462,6 +477,15 @@ export class AcpSession implements AgentAdapter {
   private wakeups: Wakeups;
   /** questions in flight on side sessions; the reaper waits for them */
   private asking = 0;
+  /** Commands that would leave the sandbox, being read by the reviewer before any card. The
+   * agent's request is open on the wire as it is under a card, but nothing in `asks` stands for
+   * it, so what closes a card (a stop, a message from the person, the process dying) aborts
+   * these here and the request is answered cancelled. */
+  private reviews = new Set<AbortController>();
+  /** the reviewer is left alone until the next turn: the person refused a command it flagged, or
+   * it gave no answer `REVIEW_MISSES` times running */
+  private reviewOff = false;
+  private reviewMisses = 0;
   /** ask cards waiting on a person, by ask id. The agent's request stays open on the wire until
    * one of these settles, and that is what blocks its turn. */
   private asks = new Map<string, PendingAsk>();
@@ -871,7 +895,11 @@ export class AcpSession implements AgentAdapter {
    * message waits behind it. */
   send(text: string, opts: SendOpts = {}) {
     if (this.stopped) return log.warn(this.d.worktreeId, "send after close dropped");
-    if (!opts.asked && !opts.keepCards) for (const ask of [...this.asks.values()]) ask.settle("skipped");
+    if (!opts.asked && !opts.keepCards) {
+      for (const ask of [...this.asks.values()]) ask.settle("skipped");
+      // a command still with the reviewer is passed over the same way: the message may be "don't"
+      this.abortReviews();
+    }
     // a list held for a plan card while the mode chip has since left plan mode: no card is coming
     // for it, so it is Toyon's own card before the message goes
     this.showHeld();
@@ -1130,6 +1158,7 @@ export class AcpSession implements AgentAdapter {
         this.queueChanged();
         const turn = freshTurn();
         this.turn = turn;
+        this.reviewerBack();
         try {
           await this.runTurn(item);
         } catch (e) {
@@ -1981,16 +2010,22 @@ export class AcpSession implements AgentAdapter {
     const mode = this.mode();
     const verdict = decide(params, bounds, this.d.cwd, mode, confinement);
     if (verdict.kind === "prompt") {
-      // the card for a command leaving the sandbox is also where `sandbox` becomes `auto`, the
-      // mode that would not have asked; never for a request `auto` would put to a person as well,
-      // and never where the mode is not this session's to set
-      const toAuto =
-        !!this.d.setMode &&
-        !!verdict.escapes &&
-        mode === "sandbox" &&
-        decide(params, bounds, this.d.cwd, "auto", confinement).kind === "allow";
-      return this.askPermission(params, verdict.escapes, toAuto);
+      // a reviewer reads the command before the person is asked, where there is one to read it
+      const command = verdict.review ? requestedCommand(params) : null;
+      const reviewDir = this.d.reviewDir;
+      if (command !== null && reviewDir && this.reviewsFor(live)) {
+        return this.reviewEscape(params, bounds, confinement, live, command, reviewDir);
+      }
+      return this.askPermission(params, verdict.escapes, this.offersAuto(params, bounds, confinement, mode, verdict));
     }
+    return this.answerVerdict(params, verdict);
+  }
+
+  /** the policy's own answer, with no person in it: a refusal is written for them to read */
+  private answerVerdict(
+    params: acp.RequestPermissionRequest,
+    verdict: Exclude<Verdict, { kind: "prompt" }>,
+  ): acp.RequestPermissionResponse {
     if (verdict.kind === "reject") {
       this.emit({
         type: "agent-blocked",
@@ -2003,14 +2038,128 @@ export class AcpSession implements AgentAdapter {
     return pickOption(params.options, verdict);
   }
 
+  /** The card for a command leaving the sandbox is also where `sandbox` becomes `auto`, the mode
+   * that would not have asked; never for a request `auto` would put to a person as well, and
+   * never where the mode is not this session's to set. */
+  private offersAuto(
+    params: acp.RequestPermissionRequest,
+    bounds: Bounds,
+    confinement: Confinement,
+    mode: PermissionMode,
+    verdict: Extract<Verdict, { kind: "prompt" }>,
+  ): boolean {
+    return (
+      !!this.d.setMode &&
+      !!verdict.escapes &&
+      mode === "sandbox" &&
+      decide(params, bounds, this.d.cwd, "auto", confinement).kind === "allow"
+    );
+  }
+
+  /** Whether a command the policy marked for review has a reviewer here and now: the agent is one
+   * whose quick model may stand in for the person, nobody turned it off, the session offers that
+   * model, and it has not been left alone for this turn. Otherwise the command is the card. */
+  private reviewsFor(live: Live): boolean {
+    const spec = live.conn.spec;
+    if (!spec.review || this.d.reviewer?.() !== true) return false;
+    // a turn the person stopped is answered cancelled where the card would open, at once: a
+    // review would hold the request past the grace the stop gives the agent to let go
+    if (this.turn?.stopping || this.reviewOff || this.reviews.size >= REVIEWS_AT_ONCE) return false;
+    const model = live.options.get("model");
+    return !!model && quickModelFor(spec, model.ids, model.current) !== undefined;
+  }
+
+  /** A command that would leave the sandbox, in `sandbox` mode: the reviewer reads it, and the
+   * person is asked only when it does not come back safe.
+   *
+   * The wait is not a card. Nothing that closes cards knows of it but through its abort, and it
+   * holds the agent's request open, so on the way out everything it started under is checked
+   * again: a stop, a message, a process that died, a session that closed all answer the request
+   * cancelled, and a mode the person moved meanwhile is the mode that decides. The question goes
+   * down the connection the request came up, never through `ask`, which would start a process to
+   * review a request from one that is gone. */
+  private async reviewEscape(
+    params: acp.RequestPermissionRequest,
+    bounds: Bounds,
+    confinement: Confinement,
+    live: Live,
+    command: string,
+    reviewDir: string,
+  ): Promise<acp.RequestPermissionResponse> {
+    const conn = live.conn;
+    const model = live.options.get("model");
+    const quick = model && quickModelFor(conn.spec, model.ids, model.current);
+    const started = Date.now();
+    const { turn, own } = this;
+    const abort = new AbortController();
+    this.reviews.add(abort);
+    this.asking++;
+    let review: Review;
+    try {
+      review = await reviewCommand(conn.ctx, {
+        cwd: this.d.cwd,
+        reviewDir,
+        command,
+        spec: conn.spec,
+        ...(this.d.reviewTimeoutMs !== undefined ? { timeoutMs: this.d.reviewTimeoutMs } : {}),
+        signal: abort.signal,
+        route: (id, onText) => {
+          conn.side.set(id, onText);
+          return () => {
+            conn.side.delete(id);
+            conn.commands.delete(id);
+          };
+        },
+        caps: { close: conn.closeSupported, delete: conn.deleteSupported },
+        tag: this.d.worktreeId,
+      });
+    } finally {
+      this.asking--;
+      this.reviews.delete(abort);
+    }
+    const moved = this.live !== live || this.turn !== turn || this.own !== own;
+    if (abort.signal.aborted || this.stopped || moved || turn?.stopping) {
+      return { outcome: { outcome: "cancelled" } };
+    }
+    const missed = !review.safe && review.flag === "unavailable";
+    this.reviewMisses = missed ? this.reviewMisses + 1 : 0;
+    if (this.reviewMisses >= REVIEW_MISSES) this.reviewOff = true;
+    const mode = this.mode();
+    const verdict = decide(params, bounds, this.d.cwd, mode, confinement);
+    if (verdict.kind !== "prompt") return this.answerVerdict(params, verdict);
+    // the person refused a flagged command while this one was being read: this one is theirs too
+    const passed = review.safe && !this.reviewOff;
+    if (passed && verdict.review) {
+      this.emit({
+        type: "agent-reviewed",
+        ...(params.toolCall.toolCallId ? { toolId: params.toolCall.toolCallId } : {}),
+        command,
+        ...(quick ? { model: quick } : {}),
+        ms: Date.now() - started,
+        ts: Date.now(),
+      });
+      return this.answerVerdict(params, { kind: "allow" });
+    }
+    // a mode that never reviews (the person moved to `ask`) draws its card with nothing of the review on it
+    const flag = !review.safe && verdict.review ? review.flag : undefined;
+    return this.askPermission(
+      params,
+      verdict.escapes,
+      this.offersAuto(params, bounds, confinement, mode, verdict),
+      flag,
+    );
+  }
+
   /** a decision toyon will not make for the person: draw the agent's own options as a card and
    * hold its request open until one is clicked. `escapes` is the policy's word that a yes lets the
    * command out of the agent's sandbox, which is why the card is there in `sandbox`. `toAuto` adds
-   * Toyon's own yes to it: this command, and the chat in `auto` from here on. */
+   * Toyon's own yes to it: this command, and the chat in `auto` from here on. `review` is why the
+   * reviewer did not pass the command, which the card says. */
   private async askPermission(
     params: acp.RequestPermissionRequest,
     escapes = false,
     toAuto = false,
+    review?: ReviewFlag,
   ): Promise<acp.RequestPermissionResponse> {
     const plan = params.toolCall.kind === "switch_mode";
     const parts = permissionParts(params, escapes);
@@ -2052,6 +2201,7 @@ export class AcpSession implements AgentAdapter {
         ...(detail ? { detail } : {}),
         ...(planPath ? { plan: planPath } : {}),
         ...(handoff ? { handoff } : {}),
+        ...(review ? { review } : {}),
         choices,
         ...(params.toolCall.toolCallId ? { toolId: params.toolCall.toolCallId } : {}),
         ts: Date.now(),
@@ -2065,6 +2215,9 @@ export class AcpSession implements AgentAdapter {
           if (plan) this.releasePlanHold();
           return { outcome: { outcome: "cancelled" } };
         }
+        // a no to a command the reviewer flagged: the agent is not to try its way past the
+        // reviewer for the rest of the turn, so what it asks next is the person's to read
+        if (review && choice.kind !== "allow_once" && choice.kind !== "allow_always") this.reviewOff = true;
         // Toyon's own yes: the mode changes on the record, and the agent hears its one-time yes
         const switched = once && choice.id === SWITCH_TO_AUTO;
         if (switched) this.d.setMode?.("auto");
@@ -2270,6 +2423,17 @@ export class AcpSession implements AgentAdapter {
    * it folded, and an expired one as a question still owed, so it brings it back open. */
   private cancelAsks(outcome: AskOutcome = "cancelled") {
     for (const ask of [...this.asks.values()]) ask.settle(outcome);
+    this.abortReviews();
+  }
+
+  private abortReviews() {
+    for (const review of [...this.reviews]) review.abort();
+  }
+
+  /** a turn begins, the person's or the agent's own: what left the reviewer alone was the last one's */
+  private reviewerBack() {
+    this.reviewOff = false;
+    this.reviewMisses = 0;
   }
 
   /** a card is opened inside a running turn, so the turn's own status would say "working" while
@@ -2299,6 +2463,7 @@ export class AcpSession implements AgentAdapter {
     if (!this.own) {
       if (!events.some(starts)) return;
       this.own = { open: new Set(), over: !marked, settle: null };
+      this.reviewerBack();
       this.clearReaper();
       // the agent back on its own is the wakeup it booked: its row ends ahead of the turn
       this.wakeups.wake("woke");

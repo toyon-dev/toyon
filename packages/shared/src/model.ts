@@ -351,10 +351,12 @@ export type SparePhase = "reserved" | "warming" | "ready";
 /** How much the agent may do in a worktree without a person in the loop. Agent-neutral: the
  * daemon maps each onto the agent's own session mode and its permission policy.
  * - `sandbox`: the default. Every write inside the worktree and every sandboxed command runs; a
- *   write outside is refused; a plan waits for approval, and so does a command that would run
- *   outside the agent's sandbox.
- * - `auto`: as `sandbox`, and a command that leaves the agent's sandbox runs with nobody asked.
- *   Never the default: a person picks it, on the chip, by its typed command or with a plan's yes.
+ *   write outside is refused; a plan waits for approval. A command that would run outside the
+ *   agent's sandbox is read by a reviewer model where the agent has one, and waits for approval
+ *   unless the reviewer finds it safe.
+ * - `auto`: as `sandbox`, and a command that leaves the agent's sandbox runs with no review and
+ *   nobody asked. Never the default: a person picks it, on the chip, by its typed command or with
+ *   a plan's yes.
  * - `ask`: every write and every shell command is a card in the chat before it runs.
  * - `plan`: the agent reads and proposes only; the plan is a card, and approving it decides the
  *   mode the work is done in. */
@@ -363,9 +365,10 @@ export const PERMISSION_MODES: ReadonlyArray<{ id: PermissionMode; name: string;
   {
     id: "sandbox",
     name: "sandbox",
-    description: "edits and sandboxed commands run; a plan asks, and so does a command leaving the sandbox",
+    description:
+      "edits and sandboxed commands run; a plan asks; a command leaving the sandbox is reviewed, and asks unless it reads as safe",
   },
-  { id: "auto", name: "auto", description: "as sandbox, and a command can leave the sandbox without asking" },
+  { id: "auto", name: "auto", description: "as sandbox, but a command leaves the sandbox with no review and no card" },
   { id: "ask", name: "ask", description: "every edit and command is a card before it runs" },
   { id: "plan", name: "plan", description: "read and propose only; approving the plan starts the work" },
 ];
@@ -377,6 +380,43 @@ export const DEFAULT_PERMISSION_MODE: PermissionMode = "sandbox";
 export function modeForHandoff(origin: PermissionMode | undefined): PermissionMode {
   return origin === "plan" ? "auto" : (origin ?? DEFAULT_PERMISSION_MODE);
 }
+
+/** Why the reviewer did not pass a command that would leave the sandbox. A closed list: the
+ * reviewer model answers with one of these words and the card prints Toyon's own sentence for it,
+ * so nothing the model wrote, and nothing a command talked it into writing, reaches the person.
+ * `long` and `unavailable` are Toyon's own: a command too long to put to the model, and a model
+ * that gave no answer in time. */
+export const REVIEW_FLAGS = [
+  "secrets",
+  "outside",
+  "config",
+  "publish",
+  "worktree",
+  "download",
+  "system",
+  "sends",
+  "hidden",
+  "long",
+  "unclear",
+  "unavailable",
+] as const;
+export type ReviewFlag = (typeof REVIEW_FLAGS)[number];
+
+/** the card's words for each flag, read after "Reviewer:" */
+export const REVIEW_NOTES: Record<ReviewFlag, string> = {
+  secrets: "may read a secret",
+  outside: "may write outside this project",
+  config: "may change agent, shell or git settings",
+  publish: "may push, publish or deploy",
+  worktree: "may change worktrees or branches",
+  download: "may download code and run it",
+  system: "may change the system",
+  sends: "may send data to a host",
+  hidden: "hides what it runs",
+  long: "too long to review",
+  unclear: "could not tell what it does",
+  unavailable: "did not answer",
+};
 
 /** One landing: the commits `base..tip`, where `tip` is the branch as it landed and `base` is where
  * it sat on the default branch. */

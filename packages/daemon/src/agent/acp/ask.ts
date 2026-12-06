@@ -27,6 +27,12 @@ export interface Ask {
   /** the answer is null once this has passed, and the side session is told to stop; absent waits
    * as long as the adapter takes */
   timeoutMs?: number;
+  /** the asker no longer wants the answer: null at once, and the side session is told to stop, as
+   * at the deadline */
+  signal?: AbortSignal;
+  /** the side session's `_meta` in place of the spec's `sideMeta`, for a question that must open
+   * with less than every other side question does */
+  meta?: Record<string, unknown>;
   tag: string;
 }
 
@@ -35,34 +41,57 @@ const LATE = Symbol("late");
 
 /** what the run hands over once its side session is open; whether to go on with the question */
 type Opened = (sessionId: string, unroute: () => void) => boolean;
+/** whether the question is still wanted, asked again once the session is ready for it */
+type Wanted = () => boolean;
 
 export async function askOnce(ctx: acp.ClientContext, a: Ask): Promise<string | null> {
-  if (a.timeoutMs === undefined) return askRun(ctx, a, () => true);
+  if (a.timeoutMs === undefined && !a.signal)
+    return askRun(
+      ctx,
+      a,
+      () => true,
+      () => true,
+    );
+  if (a.signal?.aborted) return null;
   // The run is not stopped at the deadline: its own finally closes the side session, whenever it
   // gets there. The caller is let go, the session's updates stop being read, and the adapter is
   // asked to stop the session. A session that only opens after the deadline is closed unasked.
+  // An abort is the deadline come early.
   let late = false;
   let open: { sessionId: string; unroute: () => void } | undefined;
   const cancel = (sessionId: string) =>
     fireAndForget(a.tag, ctx.notify(acp.methods.agent.session.cancel, { sessionId }), "ask: cancel side session");
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let aborted: (() => void) | undefined;
   const deadline = new Promise<typeof LATE>((r) => {
-    timer = setTimeout(() => r(LATE), a.timeoutMs);
-    // a deadline on a question nobody is waiting for must not keep a shutdown (or a test) alive
-    timer.unref?.();
+    if (a.timeoutMs !== undefined) {
+      timer = setTimeout(() => r(LATE), a.timeoutMs);
+      // a deadline on a question nobody is waiting for must not keep a shutdown (or a test) alive
+      timer.unref?.();
+    }
+    aborted = () => r(LATE);
+    a.signal?.addEventListener("abort", aborted, { once: true });
   });
-  const run = askRun(ctx, a, (sessionId, unroute) => {
-    if (!late) open = { sessionId, unroute };
-    return !late;
-  });
+  const run = askRun(
+    ctx,
+    a,
+    (sessionId, unroute) => {
+      if (!late) open = { sessionId, unroute };
+      return !late;
+    },
+    () => !late,
+  );
   try {
     const out = await Promise.race([run, deadline]);
     if (out !== LATE) return out;
   } finally {
     clearTimeout(timer);
+    if (aborted) a.signal?.removeEventListener("abort", aborted);
   }
   late = true;
-  log.warn(a.tag, `ask: no answer in ${Math.round(a.timeoutMs / 1000)} s; given up`);
+  if (!a.signal?.aborted && a.timeoutMs !== undefined) {
+    log.warn(a.tag, `ask: no answer in ${Math.round(a.timeoutMs / 1000)} s; given up`);
+  }
   // the run's own failures are logged inside it; the one before its try, session/new, is not,
   // and a run nobody awaits any more must not reject into the void
   run.catch((e) => log.warn(a.tag, "ask failed after the deadline", e));
@@ -75,9 +104,9 @@ export async function askOnce(ctx: acp.ClientContext, a: Ask): Promise<string | 
 
 /** the question, start to finish: `opened` gets the side session as soon as there is one, and
  * says whether the question is still wanted */
-async function askRun(ctx: acp.ClientContext, a: Ask, opened: Opened): Promise<string | null> {
+async function askRun(ctx: acp.ClientContext, a: Ask, opened: Opened, wanted: Wanted): Promise<string | null> {
   const meta = a.spec.systemPrompt === "meta-append";
-  const _meta = { ...a.spec.sideMeta, ...(meta ? { systemPrompt: a.system } : {}) };
+  const _meta = { ...(a.meta ?? a.spec.sideMeta), ...(meta ? { systemPrompt: a.system } : {}) };
   const s = await ctx.request(acp.methods.agent.session.new, {
     cwd: a.cwd,
     mcpServers: [],
@@ -135,6 +164,9 @@ async function askRun(ctx: acp.ClientContext, a: Ask, opened: Opened): Promise<s
         });
       }
     }
+    // The deadline or an abort came while the model and the mode were being set. The cancel it
+    // sent had no prompt to stop, so the prompt must not go out behind it.
+    if (!wanted()) return null;
     const body = meta ? a.prompt : `${a.system}\n\n${a.prompt}`;
     const r = await ctx.request(acp.methods.agent.session.prompt, {
       sessionId: s.sessionId,

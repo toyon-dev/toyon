@@ -9,9 +9,15 @@
 // included. An agent that sandboxes its own commands runs them without asking, so the command it
 // does ask about is one its sandbox would not take, and a yes runs it with nothing under it. So
 // does the command Claude Code marks to run without its sandbox. Either is a card in `sandbox`,
-// `ask` and `plan`. `auto` is the one mode that answers it yes, which is all that sets it apart
-// from `sandbox`, and why only a person puts a chat in it. A request to widen the sandbox itself
-// outlasts the command that asked, so it is a card in `auto` too.
+// `ask` and `plan`. `auto` is the one mode that answers it yes, which is why only a person puts a
+// chat in it. A request to widen the sandbox itself outlasts the command that asked, so it is a
+// card in `auto` too.
+// In `sandbox` the card for Claude's marked command says `review`: the session may put the command
+// to a reviewer model first and draw the card only when that does not find it safe. The verdict
+// here stays a card, so a session with no reviewer needs to know nothing about it. Never in `ask`
+// or `plan`, where the person asked to read every command; never for a command left running in the
+// background, which outlasts the one reading; never for Codex, whose request can name a folder and
+// a host the command text does not.
 // Toyon's own MCP tools pass in every mode: their arguments are routes and project names, not
 // files, and the daemon checks them when the call lands.
 
@@ -30,8 +36,9 @@ import type { Bounds } from "./sandbox.ts";
 export type Verdict =
   | { kind: "allow" }
   | { kind: "reject"; tool: string; path: string; reason: string }
-  /** `escapes`: the yes would let a command out of the agent's own sandbox, which the card says */
-  | { kind: "prompt"; escapes?: true };
+  /** `escapes`: the yes would let a command out of the agent's own sandbox, which the card says.
+   * `review`: a reviewer model may give that yes in the person's place. */
+  | { kind: "prompt"; escapes?: true; review?: true };
 
 /** tool kinds that never write through the file tools; their side effects are the sandbox's job */
 const NON_WRITE_KINDS = new Set(["execute", "read", "search", "fetch", "think"]);
@@ -78,6 +85,22 @@ function leavesSandbox(req: RequestPermissionRequest): boolean {
   return flag !== undefined && flag !== null && flag !== false && flag !== "false";
 }
 
+/** Claude's Bash input for a command it leaves running; read as loosely as the sandbox flag */
+function backgrounded(req: RequestPermissionRequest): boolean {
+  const input = req.toolCall.rawInput;
+  if (!input || typeof input !== "object") return false;
+  const flag = (input as Record<string, unknown>).run_in_background;
+  return flag !== undefined && flag !== null && flag !== false && flag !== "false";
+}
+
+/** the shell command a request would run, when it names one as text */
+export function requestedCommand(req: RequestPermissionRequest): string | null {
+  const input = req.toolCall.rawInput;
+  if (!input || typeof input !== "object") return null;
+  const command = (input as Record<string, unknown>).command;
+  return typeof command === "string" && command.trim() ? command : null;
+}
+
 export function decide(
   req: RequestPermissionRequest,
   bounds: Bounds,
@@ -103,7 +126,16 @@ export function decide(
   // sandbox is every later command's too, so that request is still theirs to read.
   const held = escapes && (mode !== "auto" || widens);
   const commandAsks = held || (kind === "execute" && confinement === "none");
-  const card: Verdict = held ? { kind: "prompt", escapes: true } : { kind: "prompt" };
+  const review =
+    held &&
+    mode === "sandbox" &&
+    confinement === "claude-settings" &&
+    kind === "execute" &&
+    requestedCommand(req) !== null &&
+    !backgrounded(req);
+  const card: Verdict = held
+    ? { kind: "prompt", escapes: true, ...(review ? { review: true } : {}) }
+    : { kind: "prompt" };
   // Claude's ExitPlanMode arrives here: a plan to read and a set of "yes, and…" options. Allowing
   // it would approve the plan and start the edits without anyone having seen it, so it is the one
   // request a person answers in every mode.

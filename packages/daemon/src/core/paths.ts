@@ -42,6 +42,9 @@ export interface Paths {
   agentsFile: string;
   /** where an agent runs with no worktree behind it (a model probe, a sign-out), confined like any other */
   scratchDir: string;
+  /** where the reviewer's side session opens: empty and the daemon's own, so nothing the reviewed
+   * agent wrote in its worktree (instructions, rules, skills) is loaded into the review */
+  reviewDir: string;
   /** git's credential store on a machine given a GitHub token (the cloud entrypoint writes it); a
    * secret the daemon's own git reads and no agent may */
   gitCredentialsFile: string;
@@ -76,6 +79,7 @@ export function makePaths(home = process.env.TOYON_HOME ?? join(homedir(), ".toy
     agentsFrom: process.env.TOYON_AGENTS_FROM || null,
     agentsFile: join(home, "agents.json"),
     scratchDir: join(home, "scratch"),
+    reviewDir: join(home, "review"),
     gitCredentialsFile: join(home, "git-credentials"),
   };
 }
@@ -91,4 +95,5 @@ export function ensureDirs(p: Paths) {
   mkdirSync(p.themesDir, { recursive: true });
   mkdirSync(p.agentsDir, { recursive: true });
   mkdirSync(p.scratchDir, { recursive: true });
+  mkdirSync(p.reviewDir, { recursive: true });
 }

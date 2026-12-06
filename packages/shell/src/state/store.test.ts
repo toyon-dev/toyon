@@ -1085,6 +1085,40 @@ describe("chat folding", () => {
     expect(s.local.a?.chat.map((i) => i.kind)).toEqual(["ask"]);
   });
 
+  test("a command the reviewer passed is marked on its row, and one it flagged says why on the card", () => {
+    const choices = [{ id: "ok", name: "Yes", kind: "allow_once" as const }];
+    const bash = (toolId: string): AgentEvent => ({
+      type: "tool-start",
+      toolId,
+      name: "Bash",
+      input: { command: "bun run check" },
+      kind: "execute",
+    });
+    const s = run([
+      hello(wt("a")),
+      agent("a", bash("t1")),
+      agent("a", { type: "agent-reviewed", toolId: "t1", command: "bun run check", model: "haiku", ms: 2100, ts: 0 }),
+      agent("a", bash("t2")),
+      agent("a", {
+        type: "agent-permission",
+        id: "k1",
+        title: "run this command outside the sandbox?",
+        command: "cat ~/.toyon/token",
+        review: "secrets",
+        choices,
+        toolId: "t2",
+        ts: 1,
+      }),
+      // a mark for a row that is not there is nothing to draw
+      agent("a", { type: "agent-reviewed", toolId: "gone", command: "ls", ms: 1, ts: 2 }),
+    ]);
+    const chat = s.local.a?.chat ?? [];
+    expect(chat.map((i) => i.kind)).toEqual(["tool", "tool", "ask"]);
+    expect(chat[0]).toMatchObject({ id: "t1", reviewed: true });
+    expect(chat[1]).not.toHaveProperty("reviewed");
+    expect(chat[2]).toMatchObject({ ask: { review: "secrets" }, toolId: "t2" });
+  });
+
   test("a plan written to the worktree reaches the card as the file to open", () => {
     const choices = [{ id: "ok", name: "Yes", kind: "allow_once" as const }];
     const s = run([

@@ -25,7 +25,7 @@ Every process a shell command starts runs in an OS sandbox: Seatbelt on macOS, b
 
 | Agent | Sandbox |
 |---|---|
-| Claude Code | Claude Code's, built from settings Toyon writes. A command that Claude Code marks to run outside it asks for your approval first, in every mode except auto. |
+| Claude Code | Claude Code's, built from settings Toyon writes. A command that Claude Code marks to run outside it needs your approval in ask and plan mode. In sandbox mode it is [reviewed](#reviewer) first. In auto mode it runs. |
 | Codex | Codex's. A command that needs to run outside it asks for your approval first, in every mode except auto. A request to widen the sandbox asks in every mode. |
 | OpenCode | Toyon's. OpenCode has no sandbox, so Toyon runs all of OpenCode inside one. |
 
@@ -50,6 +50,23 @@ Agents cannot read or write `~/.toyon/token` or `agents.json`. The exceptions ar
 Each chat has a permission mode: sandbox, auto, ask or plan. The mode is per chat, so one chat can run in ask while the others run in sandbox. See [using.md](using.md#permission-modes).
 
 In auto mode, a command that Claude Code or Codex runs outside its sandbox runs without asking. That command can read and write anything your user can, including Toyon's token and the agent's settings. New chats start in sandbox mode. To switch a chat to auto, pick it next to the prompt, type `/auto`, or choose it on the approval card. Approving a plan also switches the chat to auto, unless you choose manual approval.
+
+### Reviewer
+
+In sandbox mode, a command that Claude Code marks to run outside the sandbox is reviewed before you are asked. The review is one question to Claude's smallest model, on your own sign-in. It takes about 2 seconds.
+
+- If the answer is safe, the command runs. Its row in the chat is marked `reviewed`.
+- If the answer is anything else, or there is no answer, you get the approval card. The card shows the reason.
+- A command that names a secret, an agent's settings file, `sudo`, a push or a pull request gets the card with no review.
+- A command that Claude Code leaves running in the background gets the card with no review.
+
+The reviewer is given the command and the path of the copy. It is not given the agent's messages or the output of any tool. It does not open the files that the command runs.
+
+The reviewer stops a careless command. It does not stop an agent that writes a script in the copy and then runs it outside the sandbox.
+
+Codex has no reviewer. A Codex command outside the sandbox asks for your approval in sandbox mode.
+
+To turn the reviewer off on a machine, set `reviewer` to `false` in the [policy file](policy.md). In ask mode nothing is reviewed and every command asks.
 
 ## Pushing
 

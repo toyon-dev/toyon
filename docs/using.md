@@ -55,8 +55,8 @@ Each chat has a mode, shown next to the prompt. Type `/sandbox`, `/auto`, `/ask`
 
 | Mode | What the agent can do |
 |---|---|
-| sandbox | The default. Edits and sandboxed commands run. A plan needs your approval. A command that would run outside the sandbox needs your approval. |
-| auto | The same as sandbox, but a command that would run outside the sandbox runs without asking. |
+| sandbox | The default. Edits and sandboxed commands run. A plan needs your approval. A command that would run outside the sandbox is reviewed first. It needs your approval unless the reviewer finds it safe. |
+| auto | The same as sandbox, but a command that would run outside the sandbox runs with no review and no approval. |
 | ask | Every edit and every command needs your approval first. |
 | plan | The agent can read but not change anything. It proposes a plan, and approving it starts the work in auto or ask. |
 

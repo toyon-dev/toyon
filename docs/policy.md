@@ -29,6 +29,7 @@ Every key is optional. A missing key means the feature is allowed. Unknown keys 
 | `customAgents` | boolean | `false`: `~/.toyon/agents.json` is ignored. Users cannot add an agent, replace a built-in agent, or change a built-in agent's environment and session options. |
 | `brandedListener` | boolean | `false`: Toyon does not listen on port 80 for `http://toyon.localhost`. It is available at `http://toyon.localhost:4141` only. |
 | `planSignIn` | boolean | `false`: signing in with a personal Claude plan is not offered in the chat, and is refused if requested. API keys and gateways still work. |
+| `reviewer` | boolean | `false`: no command that would run outside the sandbox is reviewed. In sandbox mode each one asks for approval. See [trust.md](trust.md#reviewer). |
 
 This example keeps company laptops off the public internet and on company accounts:
 
@@ -98,5 +99,5 @@ If the running Toyon started before the file changed, `toyon doctor` reports a f
 ## Limits
 
 - The policy applies to this install of Toyon only. It does not stop a user from running another copy of Toyon, an older version, or the agents directly.
-- The sandbox and the permission modes are the same with or without a policy. See [trust.md](trust.md).
+- The sandbox and the permission modes are the same with or without a policy, except for the `reviewer` key. See [trust.md](trust.md).
 - What the policy guarantees: on this machine, this Toyon has the listed features turned off for every user. Run `toyon doctor` to confirm it.

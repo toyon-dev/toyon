@@ -97,7 +97,7 @@ export interface RuntimeDeps {
   /** a worktree's agent is about to be sent a turn; awaited before the prompt goes. Absent in tests */
   turnStarting?: (worktreeId: string) => Promise<void>;
   /** what the managed policy lets an agent session offer; everything when absent (tests) */
-  managed?: Pick<ManagedPolicy, "planSignIn">;
+  managed?: Pick<ManagedPolicy, "planSignIn" | "reviewer">;
   /** told what each agent session learns about its agent's credentials; absent in tests */
   readiness?: AgentReadiness;
   /** shared with the http layer that serves the images back; built from paths when absent */
@@ -317,6 +317,8 @@ function defaultAgent(
     connect: (app, spec, prepared) => spawnAcp(app, d.agents.launch(spec, prepared), wt.path, wt.id),
     launch: (spec) => d.agents.command(spec),
     planSignIn: () => d.managed?.planSignIn ?? true,
+    reviewer: () => d.managed?.reviewer ?? true,
+    reviewDir: d.paths.reviewDir,
     transcriptsDir: d.paths.transcriptsDir,
     attachments: d.attachments ?? new AttachmentStore(d.paths.attachmentsDir, new UploadStore(d.paths.uploadsDir)),
     getSessionId: () => d.state.session(wt.id),

@@ -984,6 +984,14 @@ export const ToolRow = memo(
               )
             )}
             {status && <span className="tool-status">{status}</span>}
+            {tools.some((t) => t.reviewed) && (
+              <span
+                className="tool-status"
+                data-tip="Ran outside the sandbox. A reviewer model read the command first."
+              >
+                reviewed
+              </span>
+            )}
             {/* the row is faint and still (chat.css), and the word says what the faintness means */}
             {waits && <span className="tool-status">queued</span>}
             {/* the mark is drawn, so the fold's label carries the word for it */}

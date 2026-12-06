@@ -30,6 +30,8 @@ export interface ManagedPolicy {
   brandedListener: boolean;
   /** false: a sign-in with a consumer Claude plan is not offered, and refused if asked for */
   planSignIn: boolean;
+  /** false: no model reviews a command that would leave the sandbox; it is always a card */
+  reviewer: boolean;
 }
 
 export const MANAGED_DEFAULTS: ManagedPolicy = {
@@ -40,6 +42,7 @@ export const MANAGED_DEFAULTS: ManagedPolicy = {
   customAgents: true,
   brandedListener: true,
   planSignIn: true,
+  reviewer: true,
 };
 
 /** what a file that cannot be read safely means. `agents` stays open: an empty allowlist would
@@ -52,6 +55,7 @@ export const MANAGED_STRICTEST: ManagedPolicy = {
   customAgents: false,
   brandedListener: false,
   planSignIn: false,
+  reviewer: false,
 };
 
 const managedFileSchema = z.object({
@@ -62,6 +66,7 @@ const managedFileSchema = z.object({
   customAgents: z.boolean().optional(),
   brandedListener: z.boolean().optional(),
   planSignIn: z.boolean().optional(),
+  reviewer: z.boolean().optional(),
 });
 
 /** what the shell is told: the policy, where it came from, and what went wrong when it did */
@@ -121,7 +126,16 @@ export interface ManagedResolved {
 }
 
 /** an applied policy's keys, ordered by how they are printed */
-const KEYS = ["updates", "deploy", "remote", "agents", "customAgents", "brandedListener", "planSignIn"] as const;
+const KEYS = [
+  "updates",
+  "deploy",
+  "remote",
+  "agents",
+  "customAgents",
+  "brandedListener",
+  "planSignIn",
+  "reviewer",
+] as const;
 
 /** the stricter of two values of one key */
 function stricter<K extends keyof ManagedPolicy>(key: K, a: ManagedPolicy[K], b: ManagedPolicy[K]): ManagedPolicy[K] {
@@ -234,5 +248,6 @@ export function describeManaged(p: ManagedPolicy): string[] {
   if (!p.customAgents) out.push("custom agents off");
   if (!p.brandedListener) out.push("toyon.localhost listener off");
   if (!p.planSignIn) out.push("plan sign-in off");
+  if (!p.reviewer) out.push("reviewer off");
   return out;
 }

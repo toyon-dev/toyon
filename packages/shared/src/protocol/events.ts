@@ -1,7 +1,7 @@
 // Agent stream events: the daemon's ACP session maps session/update notifications onto these, and
 // the transcript JSONL stores them, so the shape is the ACP one with the fields the shell renders.
 
-import type { LandMark, PermissionMode } from "../model.ts";
+import type { LandMark, PermissionMode, ReviewFlag } from "../model.ts";
 
 /** the tool name on a command the person ran from the composer (`!ls`): the daemon records it on
  * the transcript as a tool call so it renders where the agent's own commands do, and the shell
@@ -636,10 +636,15 @@ export type AgentEvent =
       plan?: string;
       /** the `handoff-proposed` this plan card carries beside it: the list the yes also answers */
       handoff?: string;
+      /** a command leaving the sandbox that the reviewer did not pass: why, as one of its flags */
+      review?: ReviewFlag;
       choices: AskChoice[];
       toolId?: string;
       ts: number;
     }
+  /** A command left the sandbox on the reviewer's word and no card was drawn. The record of it:
+   * `toolId` is the call's row, `model` the model that answered, `ms` how long the command waited. */
+  | { type: "agent-reviewed"; toolId?: string; command: string; model?: string; ms: number; ts: number }
   /** the card closed. "cancelled": the turn was stopped, or the agent's process went away.
    * "expired": nothing is listening for an answer any more, because the daemon restarted under
    * the open card or nobody answered it for the idle window and the agent was put to sleep */

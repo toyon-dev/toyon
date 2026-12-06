@@ -46,6 +46,11 @@ describe("tool row opens", () => {
     expect(opens).toEqual(["open preview", "open file"]);
     expect(toolRowOpens([handoff], roots, wt, deps)).toEqual([]);
   });
+
+  test("a screenshot's path is a page of the preview, so its row has no file to open", () => {
+    const shot: ToolItem = { kind: "tool", id: "t", name: "screenshot", input: { path: "/packed" }, done: true };
+    expect(toolRowOpens([shot], roots, wt, deps)).toEqual([]);
+  });
 });
 
 describe("tool row items", () => {
@@ -59,5 +64,22 @@ describe("tool row items", () => {
         .map((e) => e.id);
     expect(ids("https://x.dev/issues/1").slice(0, 2)).toEqual(["open-out", "copy-link"]);
     expect(ids()).toEqual(["copy-output", "fold"]);
+  });
+
+  test("a screenshot's row offers nothing of a file's: no open, no reveal, no path to copy", async () => {
+    const { toolRowItems } = await import("./toolRowItems.ts");
+    const fold = { open: true, leaf: false, toggle: () => {} };
+    const shot: ToolItem = {
+      kind: "tool",
+      id: "t",
+      name: "screenshot",
+      input: { path: "/packed" },
+      done: true,
+      output: "The part on screen of the preview at /packed, 1388 by 1740 pixels.",
+    };
+    const ids = toolRowItems([shot], roots, wt, deps, fold)
+      .filter(isItem)
+      .map((e) => e.id);
+    expect(ids).toEqual(["copy-output", "fold"]);
   });
 });

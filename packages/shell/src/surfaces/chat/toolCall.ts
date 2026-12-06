@@ -593,8 +593,11 @@ export function toolBlocks(call: ToolCall, output: string): OutputBlock[] {
 }
 
 /** the file the call names, where it names one. Unlike the row's hint this stays absolute and keeps
- * its extension, which is what says the language a diff under it is written in. */
+ * its extension, which is what says the language a diff under it is written in. The screenshot
+ * tool names none: its `path` is a page of the preview (`/settings`), and the daemon's disk has
+ * no file there for the row to open or reveal. */
 export function callPath(call: ToolCall): string {
+  if (call.name === SHOT_TOOL) return "";
   return filePathOf(call) || field(call, "path");
 }
 

@@ -480,6 +480,65 @@ describe("WorktreeProcs terminal commands", () => {
     await procs.stopAll();
   }, 10_000);
 
+  test("the run a first tab asks for is drawn at the size the tab settles on", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "stty size", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    // the view's first measure, then the one after its layout landed
+    procs.attach("cli", 80, 24);
+    procs.resize("cli", 137, 52);
+    expect(await until(() => data.join("").includes("52 137") && state().status === "stopped")).toBe(true);
+    expect(data.join("")).not.toContain("24 80");
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a run that started while the first tab's size settled is not run again", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "stty size", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    procs.attach("cli", 80, 24);
+    // a press, or a turn ending, inside the wait: this run is already at the tab's size
+    procs.restart("cli");
+    expect(await until(() => data.join("").includes("24 80") && state().status === "stopped")).toBe(true);
+    await Bun.sleep(500);
+    expect(data.join("").match(/24 80/g)).toHaveLength(1);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a size that keeps moving holds the first run back until it rests", async () => {
+    const { procs, data, state } = watched();
+    await procs.start("cli", "stty size", {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    procs.attach("cli", 80, 24);
+    await Bun.sleep(150);
+    procs.resize("cli", 100, 30);
+    await Bun.sleep(150);
+    procs.resize("cli", 137, 52);
+    expect(await until(() => data.join("").includes("52 137") && state().status === "stopped")).toBe(true);
+    expect(data.join("")).not.toContain("24 80");
+    expect(data.join("")).not.toContain("30 100");
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a run left going over changed files is run again the moment the person ends it", async () => {
+    const { procs, states, state } = watched();
+    await procs.start("cli", "read -r _; exit 0", {}, { view: "terminal" });
+    await Bun.sleep(200);
+    const first = state().pid;
+    procs.write("cli", "x");
+    expect(procs.rerun("cli")).toBe("stale");
+    procs.write("cli", "\r");
+    expect(await until(() => state().pid !== undefined && state().pid !== first && state().status === "running")).toBe(
+      true,
+    );
+    expect(state().stale).toBeUndefined();
+    // the ended run said its code without the mark, then the new one began
+    const ended = states.find((p) => p.status === "stopped");
+    expect(ended).toMatchObject({ exitCode: 0 });
+    expect(ended?.stale).toBeUndefined();
+    await procs.stopAll();
+  }, 10_000);
+
   test("started at the size a tab already has, it is drawn for that tab and not run twice", async () => {
     const { procs, data, state } = watched();
     await procs.start("cli", "stty size", {}, { view: "terminal", size: { cols: 91, rows: 40 } });

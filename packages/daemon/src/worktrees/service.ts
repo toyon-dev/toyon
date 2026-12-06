@@ -1977,7 +1977,12 @@ export class WorktreeService {
     const procs = this.d.runtime.get(worktreeId)?.procs;
     const down =
       procs && !procs.asleep
-        ? procs.states().filter((p) => p.status === "crashed" || p.status === "unreachable" || p.status === "stopped")
+        ? procs.states().filter(
+            // a terminal command that ran to its end is stopped too, and nobody asking for the
+            // page back asked for it again
+            (p) =>
+              p.status === "crashed" || p.status === "unreachable" || (p.status === "stopped" && p.view !== "terminal"),
+          )
         : [];
     if (down.length === 0) {
       fireAndForget(worktreeId, this.d.runtime.wake(worktreeId), "preview asked for");

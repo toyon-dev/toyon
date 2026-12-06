@@ -76,6 +76,7 @@ If it is the [`preview`](#keys) command, it is shown in a terminal where the pre
 - If you typed into the command, Toyon leaves it running. The top bar shows "Files changed since this started." and a "rerun" button.
 - <kbd>⌘R</kbd> runs it again at any time.
 - For a command that watches files itself, such as `cargo watch -x run`, set `"rerun": false`.
+- A file the command writes into the project counts as a change. Add it to `.gitignore`, or the command runs again after every turn.
 - Every copy runs its own. `"from": "trunk"`, `paths` and `remotes` are refused.
 - It is not shown on a phone, and full-window mode is off for it.
 - Toyon does not guess a terminal command. Write it yourself, or ask the agent.

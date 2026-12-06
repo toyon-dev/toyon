@@ -29,7 +29,15 @@ describe("TerminalRerun", () => {
     cleanup = t.cleanup;
     const state = new StateStore(t.paths, { repos: [], worktrees: [row("a")], sessions: {} });
     const hub = new Hub();
-    const at = { tree: "t1" as string | null, reads: 0, pid: 100, typed: false, agent: "idle" as AgentStatus };
+    const at = {
+      tree: "t1" as string | null,
+      reads: 0,
+      pid: 100,
+      typed: false,
+      agent: "idle" as AgentStatus,
+      /** what happens to the files as a rerun's process starts */
+      asItStarts: null as (() => void) | null,
+    };
     const proc: ProcState = {
       name: "cli",
       command: "cargo run",
@@ -60,7 +68,11 @@ describe("TerminalRerun", () => {
           }
           reruns.push(name);
           // the supervisor's respawn, a moment later
-          queueMicrotask(spawn);
+          queueMicrotask(() => {
+            at.asItStarts?.();
+            at.asItStarts = null;
+            spawn();
+          });
           return "rerun";
         },
         agentFor: () => ({ status: at.agent }) as never,
@@ -97,15 +109,38 @@ describe("TerminalRerun", () => {
     expect(reruns).toEqual([]);
   });
 
-  test("a turn that failed or is asking leaves the command alone", async () => {
+  test("a turn that stops to ask leaves the command alone; one that failed after writing runs it", async () => {
     const { hub, at, reruns, spawn } = make();
     spawn();
     await tick();
     at.tree = "t2";
-    hub.emit("turnSettled", "a", turn("failed"));
     hub.emit("turnSettled", "a", turn("asking"));
     await tick();
     expect(reruns).toEqual([]);
+    hub.emit("turnSettled", "a", turn("failed"));
+    await tick();
+    expect(reruns).toEqual(["cli"]);
+  });
+
+  test("a write that lands as the rerun starts is not taken for part of it", async () => {
+    const { hub, at, reruns, spawn } = make();
+    spawn();
+    await tick();
+    at.tree = "t2";
+    // the second save of a burst, between the check's read and the new process reading its files
+    at.asItStarts = () => {
+      at.tree = "t3";
+    };
+    hub.emit("filesChanged", "a");
+    await tick(RERUN_SAVE_MS + 50);
+    expect(reruns).toEqual(["cli"]);
+    hub.emit("filesChanged", "a");
+    await tick(RERUN_SAVE_MS + 50);
+    expect(reruns).toEqual(["cli", "cli"]);
+    // and that run stands on the files as they are
+    hub.emit("filesChanged", "a");
+    await tick(RERUN_SAVE_MS + 50);
+    expect(reruns).toEqual(["cli", "cli"]);
   });
 
   test("a burst of saves is one run, after the last of them", async () => {

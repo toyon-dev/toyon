@@ -53,7 +53,10 @@ export function resolveRun(
   const names = Object.keys(cfg.run);
   const procs: Record<string, string> = {};
   for (const n of names) procs[n] = runCmd(cfg.run[n]!);
-  const shared = names.filter((n) => tier[n] !== undefined);
+  const terminal = names.filter((n) => runView(cfg.run[n]!) === "terminal");
+  // main's tier goes by name, and it was settled from main's file: a branch whose own file makes
+  // one of those names a terminal command has nothing on main to reach, and runs it here
+  const shared = names.filter((n) => tier[n] !== undefined && !terminal.includes(n));
   const paths: Record<string, string[]> = {};
   for (const n of shared) paths[n] = tier[n]!.paths;
   const pointed: Record<string, string> = {};
@@ -79,7 +82,7 @@ export function resolveRun(
     borrowed,
     pointed,
     paths,
-    terminal: names.filter((n) => runView(cfg.run[n]!) === "terminal"),
+    terminal,
     rerun: names.filter((n) => runRerun(cfg.run[n]!)),
   };
 }

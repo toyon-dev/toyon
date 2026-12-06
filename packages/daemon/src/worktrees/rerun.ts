@@ -29,16 +29,20 @@ export interface RerunDeps {
 }
 
 export class TerminalRerun {
-  /** the tree each run was started on, by stream, with the pid that says which run */
-  private ranOn = new Map<string, { pid: number | undefined; tree: Promise<string | null> }>();
+  /** The tree each run stands on, by stream, with the pid that says which run. `asked` marks
+   * one this service started: its tree is the one the check compared, held for the spawn that
+   * follows. */
+  private ranOn = new Map<string, { pid: number | undefined; tree: Promise<string | null>; asked?: true }>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private running = new Set<string>();
   private again = new Set<string>();
 
   constructor(private d: RerunDeps) {
     d.hub.on("proc", (id, p) => this.spawned(id, p));
+    // every end but a question: the agent is still in the middle of something there, and the
+    // answer brings the turn's real end
     d.hub.on("turnSettled", (id, turn) => {
-      if (turn.end === "done" || turn.end === "stopped") this.schedule(id, 0);
+      if (turn.end !== "asking") this.schedule(id, 0);
     });
     // a save under a working agent is one more write of a tree its turn's end will read whole
     d.hub.on("filesChanged", (id) => {
@@ -47,14 +51,18 @@ export class TerminalRerun {
     d.hub.on("gone", (wt) => this.forget(wt.id));
   }
 
-  /** A terminal command's run began: the files as they are now are the ones it stands on. Read
-   * here and nowhere else, so a rerun this service asked for and one a person pressed for are
-   * the same case. */
+  /** A terminal command's run began. One this service asked for stands on the tree its check
+   * compared: the program reads its files after that, so a write that lands as it starts is
+   * newer than the record and runs it again. Reading the tree here instead would fold such a
+   * write into the record, and the run on screen would be older than Toyon believed. Any other
+   * run (the first, a person's press) has only the files as they are now to go by. */
   private spawned(id: string, p: ProcState): void {
     if (p.view !== "terminal" || p.status !== "running" || p.pid === undefined) return;
     const key = streamKey(id, p.name);
-    if (this.ranOn.get(key)?.pid === p.pid) return;
-    this.ranOn.set(key, { pid: p.pid, tree: this.read(id) });
+    const was = this.ranOn.get(key);
+    if (was?.pid === p.pid) return;
+    if (was?.asked) this.ranOn.set(key, { pid: p.pid, tree: was.tree });
+    else this.ranOn.set(key, { pid: p.pid, tree: this.read(id) });
   }
 
   private async read(id: string): Promise<string | null> {
@@ -114,8 +122,10 @@ export class TerminalRerun {
       }
       if (was === now) continue;
       const did = this.d.runtime.rerun(id, p.name);
-      if (did === "rerun") log.info(id, `${p.name}: files changed, running it again`);
-      else if (did === "stale")
+      if (did === "rerun") {
+        this.ranOn.set(key, { pid: p.pid, tree: Promise.resolve(now), asked: true });
+        log.info(id, `${p.name}: files changed, running it again`);
+      } else if (did === "stale")
         log.info(id, `${p.name}: files changed under a command someone typed into; left running`);
     }
   }

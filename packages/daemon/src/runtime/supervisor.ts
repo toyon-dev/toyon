@@ -28,6 +28,10 @@ const PROC_COLS = 120;
 const PROC_ROWS = 30;
 /** how many of a terminal command's own lines are kept from its current run */
 const RUN_LINES = 60;
+/** How long a tab's size is given to settle before a run is drawn for it. A view measures itself
+ * as it mounts and again as the layout around it lands (a dock opening, a font arriving), and a
+ * run started on the first measure would be drawn for a size already gone. */
+const FIT_SETTLE_MS = 250;
 /** a full reset of the terminal: screen, scrollback and every mode a program switched on */
 const RESET = "\u001bc";
 
@@ -55,6 +59,9 @@ export interface ManagedProc {
   seen: boolean;
   /** a terminal command's own lines from the run that stands, for what the agent is told */
   ran: LogLine[];
+  /** a first tab found a finished run drawn for another size and is waiting for its own to
+   * settle: the run it found, and the timer that has it run again */
+  fit?: { pty: PtyStream; timer: ReturnType<typeof setTimeout> };
 }
 
 function place(state: ProcState, env: Record<string, string>): ManagedProc {
@@ -278,8 +285,13 @@ export class WorktreeProcs {
     if (mp.handInput || terminal) {
       // you typed in its tab, so this exit is yours: no crash, no backoff, no auto-restart. A
       // terminal command's exit is its result whatever the code, and it waits for the next rerun.
+      const held = mp.state.stale;
       mp.state.status = "stopped";
+      mp.state.stale = undefined;
       this.onProc({ ...mp.state });
+      // The files changed under this run and it was left going for the person in it. They have
+      // ended it, so nothing is held back any longer: the run they were owed starts now.
+      if (held) this.restart(name);
       return;
     }
     mp.state.status = code === 0 ? "stopped" : "crashed";
@@ -371,6 +383,22 @@ export class WorktreeProcs {
     mp.cols = cols;
     mp.rows = rows;
     mp.pty?.resize(cols, rows);
+    // a tab still finding its size: the wait starts over from this measure
+    if (mp.fit) this.settle(mp, mp.fit.pty);
+  }
+
+  /** Run a finished command again once the tab that found it has held one size for a moment.
+   * Only the run the tab found: one that started since (a rerun, a press) was spawned at the
+   * tab's size already, and running it once more would repeat whatever it does. */
+  private settle(mp: ManagedProc, found: PtyStream) {
+    clearTimeout(mp.fit?.timer);
+    const { name } = mp.state;
+    const timer = setTimeout(() => {
+      mp.fit = undefined;
+      if (this.stopped || this.procs.get(name) !== mp) return;
+      if (mp.pty === found && mp.state.status === "stopped") this.restart(name);
+    }, FIT_SETTLE_MS);
+    mp.fit = { pty: found, timer };
   }
 
   /** A tab opens the proc's stream at its own size: what it starts from, and whether anything is
@@ -391,7 +419,7 @@ export class WorktreeProcs {
     if (!pty) return { snapshot: "", alive: false };
     const finished = mp.state.view === "terminal" && mp.state.status === "stopped" && !pty.alive;
     if (first && finished && !fits && !this.asleep && !mp.respawning) {
-      this.restart(name);
+      this.settle(mp, pty);
       return { snapshot: "", alive: true };
     }
     return { snapshot: pty.snapshot(), alive: pty.alive };

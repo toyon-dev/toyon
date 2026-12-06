@@ -18,12 +18,13 @@ describe("terminalUp", () => {
     // a run that has ended is the content, whatever its code
     expect(terminalUp([cli("stopped", { exitCode: 0 })], "cli")).toBe(true);
     expect(terminalUp([cli("stopped", { exitCode: 1 })], "cli")).toBe(true);
-    expect(terminalUp([cli("crashed")], "cli")).toBe(true);
   });
 
   test("before it exists and while it is asleep the boot pane speaks", () => {
     expect(terminalUp([], "cli")).toBe(false);
     expect(terminalUp([cli("asleep")], "cli")).toBe(false);
+    // a start that failed printed nothing down the stream: the reason is in the log the pane shows
+    expect(terminalUp([cli("crashed")], "cli")).toBe(false);
     // a sibling that is up does not stand in for it
     expect(terminalUp([{ name: "api", command: "x", port: 2, status: "running" }], "cli")).toBe(false);
   });

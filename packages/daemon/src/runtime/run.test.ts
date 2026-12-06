@@ -51,6 +51,15 @@ describe("resolveRun and terminal commands", () => {
     expect(r.preview).toBe("web");
   });
 
+  test("a name main shares that this worktree's file makes a terminal command runs here", () => {
+    const tier = { cli: { paths: ["src/**"] }, api: { paths: ["server/**"] } };
+    const config = { run: { web: "w", api: "a", cli: { cmd: "python src/cli.py", view: "terminal" as const } } };
+    const r = resolveRun({ ...base, config }, { id: "w", kind: "worktree" }, tier);
+    expect(r.shared).toEqual(["api"]);
+    expect(r.borrowed).toEqual(["api"]);
+    expect(spawnsOf(r)).toEqual(["web", "cli"]);
+  });
+
   test("a page in either form is neither", () => {
     const r = resolveRun(base, { id: "w", kind: "worktree" }, NONE);
     expect(r.terminal).toEqual([]);

@@ -833,6 +833,10 @@ describe("unseen", () => {
     await settle();
     expect(procs.restarts).toEqual([]);
     (procs as unknown as { states_: (typeof web)[] }).states_[0]!.status = "crashed";
+    // a terminal command that ran to its end is stopped, and is not what was asked for: only a
+    // server someone stopped comes back with the page
+    await procs.start("migrate", "true", {}, { view: "terminal" });
+    procs.end("migrate", 0);
     w.worktrees.retryPreview(wt.id);
     await settle();
     expect(procs.restarts).toEqual([web.name]);

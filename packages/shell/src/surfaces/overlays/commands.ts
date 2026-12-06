@@ -14,11 +14,20 @@ import { procItems } from "../../state/actions/proc.ts";
 import { projectItems } from "../../state/actions/project.ts";
 import { settingsItems } from "../../state/actions/settings.ts";
 import { worktreeItems } from "../../state/actions/worktree.ts";
-import { useDispatch, useMachines, useOtherMachines, useSock, useStore, useUrls } from "../../state/context.tsx";
+import {
+  useDispatch,
+  useMachines,
+  useOtherMachines,
+  useSock,
+  useStore,
+  useStoreInstance,
+  useUrls,
+} from "../../state/context.tsx";
 import type { OtherMachine } from "../../state/machines.ts";
 import { type Action, isChatCentred, previewReload, repoById, type State, worktreeById } from "../../state/store.ts";
 import { isItem, type MenuEntry } from "../../ui/menu.ts";
 import type { DaemonSocket } from "../../ws.ts";
+import { attachWidths } from "../center/widths.ts";
 import { chord, rowLabel } from "../util.ts";
 
 export type Command = {
@@ -45,6 +54,9 @@ export function buildCommands(
   active: OwnedWorktree | null,
   repo: RepoInfo | null,
   cross: CrossMachine = { machines: [], switchTo: () => {}, forget: () => {} },
+  /** attach a preview's page at the three widths (center/widths.ts): the hook's to give, since it
+   * needs the store and this list is built from a slice of it */
+  widths: (id: string) => void = () => {},
 ): Command[] {
   const cmds: Command[] = [];
   const add = (id: string, label: string, run: () => void, hint?: string, sub?: boolean) =>
@@ -96,6 +108,7 @@ export function buildCommands(
       () => toggleMark(id, state.picking, state.marking, dispatch),
       state.frame === "phone" ? undefined : "⌥",
     );
+    add("widths", "attach pictures at phone, tablet and desk widths", () => widths(id));
     // the same verb as ⌘R: the frame while the app is up, the app itself while it is down
     const reload = previewReload(state);
     if (reload?.act === "start") {
@@ -185,6 +198,7 @@ export type CommandState = Pick<
 
 export function useCommands(): Command[] {
   const dispatch = useDispatch();
+  const store = useStoreInstance();
   const sock = useSock();
   const { host } = useUrls();
   const machines = useMachines();
@@ -260,7 +274,14 @@ export function useCommands(): Command[] {
         if (item && isItem(item)) item.onClick();
       },
     };
-    return buildCommands(st, dispatch, sock, worktreeById(st, activeId), repoById(st, activeRepoId), cross);
+    const widths = (id: string) => {
+      // on a phone the page has to be the face on screen to be drawn, and the chat is where the
+      // pictures are read
+      const phone = store.getState().frame === "phone";
+      if (phone) dispatch({ a: "screen", to: "preview" });
+      void attachWidths(store, id, phone ? () => dispatch({ a: "screen", to: "chat" }) : undefined);
+    };
+    return buildCommands(st, dispatch, sock, worktreeById(st, activeId), repoById(st, activeRepoId), cross, widths);
   }, [
     picking,
     marking,
@@ -291,6 +312,7 @@ export function useCommands(): Command[] {
     knocks,
     tailscale,
     dispatch,
+    store,
     sock,
     host,
     machines,

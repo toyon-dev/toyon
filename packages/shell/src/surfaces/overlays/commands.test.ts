@@ -68,7 +68,7 @@ describe("buildCommands", () => {
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
   test("a project with nothing to run offers none of a page's verbs, and no chat panel to toggle", () => {
-    const pageVerbs = ["pick", "inspect", "mark", "reload", "chat", "design", "zen"];
+    const pageVerbs = ["pick", "inspect", "mark", "widths", "reload", "chat", "design", "zen"];
     const web = buildCommands(state, () => {}, null, wt, repo).map((c) => c.id);
     for (const id of pageVerbs) expect(web).toContain(id);
     const bare = { ...repo, config: { run: {} } } as RepoInfo;

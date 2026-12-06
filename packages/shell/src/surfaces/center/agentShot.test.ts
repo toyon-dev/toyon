@@ -60,6 +60,12 @@ describe("a tab's answer to an agent's picture", () => {
     expect(t.sent[0]).toMatchObject({ t: "shot-taken", page: "/settings" });
   });
 
+  test("a width asked for is the width the page is drawn at", async () => {
+    const t = tab({ at: "/" });
+    await answerShot(t.deps, ask({ width: 390 }));
+    expect(t.steps[0]).toBe('shot {"settle":true,"width":390}');
+  });
+
   test("the page it is already on is left as it stands", async () => {
     const t = tab({ at: "/settings" });
     await answerShot(t.deps, ask({ path: "/settings" }));

@@ -388,12 +388,14 @@ export interface QueuedMessage {
 }
 
 /** A picture of a preview asked of the tabs showing it, on an agent's behalf: the name its answers
- * come back under, whether the whole document is wanted rather than the part on screen, and a
- * page to open first, as a path on the preview's own origin. */
+ * come back under, whether the whole document is wanted rather than the part on screen, a page
+ * to open first, as a path on the preview's own origin, and a width to draw it at, in CSS pixels,
+ * when that is not the width the person has it at. */
 export interface ShotAsk {
   ask: string;
   full?: boolean;
   path?: string;
+  width?: number;
 }
 
 /** the terminal stream: bytes for xterm, which the shell routes around its store */

@@ -16,6 +16,7 @@ import {
   type WorktreeInfo,
   type WorktreeStatus,
 } from "@toyon/shared";
+import { attachWidths, type WidthDeps } from "../surfaces/center/widths.ts";
 import { openCard } from "../surfaces/chat/cards.ts";
 import { openHandoff } from "../surfaces/chat/handoff.ts";
 import { addToChat, attachMark, attachPick } from "./attach.ts";
@@ -4274,6 +4275,71 @@ describe("attach a pick", () => {
     const store = createStore(run([hello(wt("a")), { a: "set-marking", v: "armed" }]));
     expect(attachMark(store, "gone-1", [picked])).toBeNull();
     expect(store.getState().marking).toBe(false);
+  });
+  describe("at three widths", () => {
+    const page = (fail?: number) => {
+      const asked: number[] = [];
+      const attached: string[] = [];
+      const d: WidthDeps = {
+        shot: async (_id, width) => {
+          asked.push(width);
+          if (width === fail) throw new Error("the page did not draw its picture");
+          return { blob: new Blob([String(width)]), warnings: width === 390 ? ["iframe-cross-origin"] : [] };
+        },
+        attach: async (_box, _blob, name) => void attached.push(name),
+      };
+      return { asked, attached, d };
+    };
+    // on a phone the page is on screen while its face is
+    const onPhone = () =>
+      createStore(run([hello(wt("a")), { a: "frame", v: "phone" }, { a: "screen", to: "preview" }]));
+
+    test("each is taken in turn and named for its screen, and all are attached once the last is drawn", async () => {
+      const store = onPhone();
+      const { asked, attached, d } = page();
+      let done = 0;
+      await attachWidths(store, "a", () => done++, d);
+      expect(asked).toEqual([390, 768, 1280]);
+      expect(attached).toEqual(["phone-390.png", "tablet-768.png", "desk-1280.png"]);
+      expect(done).toBe(1);
+      expect(store.getState().local.a?.notice).toBe("not in the picture: a frame from another site");
+    });
+    test("a width the page will not draw ends it there, with the rest attached and the reason said", async () => {
+      const store = onPhone();
+      const { asked, attached, d } = page(768);
+      await attachWidths(store, "a", undefined, d);
+      expect(asked).toEqual([390, 768]);
+      expect(attached).toEqual(["phone-390.png"]);
+      expect(store.getState().local.a?.notice).toBe("the page did not draw its picture");
+    });
+    test("a person who has gone elsewhere by the time it is drawn is left where they are", async () => {
+      const store = onPhone();
+      const { attached, d } = page();
+      const asked: number[] = [];
+      let done = 0;
+      const leaving: WidthDeps = {
+        ...d,
+        shot: async (id, width) => {
+          asked.push(width);
+          // they switch to the code while the second width is being drawn
+          if (width === 768) store.dispatch({ a: "screen", to: "changes" });
+          return d.shot(id, width);
+        },
+      };
+      const focused = store.getState().focusChat;
+      await attachWidths(store, "a", () => done++, leaving);
+      expect(asked).toEqual([390, 768]);
+      expect(attached).toEqual([]);
+      expect(done).toBe(0);
+      expect(store.getState()).toMatchObject({ screen: "changes", focusChat: focused });
+    });
+    test("on the desk, a page that is not on screen is not drawn, and the box says so", async () => {
+      const store = createStore(run([hello(wt("a"))]));
+      const { asked, d } = page();
+      await attachWidths(store, "a", undefined, d);
+      expect(asked).toEqual([]);
+      expect(store.getState().local.a?.notice).toBe("the preview is not on screen, so there is no page to draw");
+    });
   });
   test("on a phone the mark goes to the app's face, and leaving that face calls it off", () => {
     const phone = run([hello(wt("a")), { a: "frame", v: "phone" }, { a: "screen", to: "chat" }]);

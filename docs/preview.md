@@ -46,6 +46,14 @@ To mark an element or a box on a phone, open the menu and choose "attach a pictu
 - Another key pressed while <kbd>⌥</kbd> is down cancels the mark, so <kbd>⌥↑</kbd> and the other shortcuts work as before.
 - With the preview in the full window, <kbd>⌥</kbd> is left to your app.
 
+### At three widths
+
+Choose "attach pictures at phone, tablet and desk widths" in the command palette, or in the menu on a phone. Toyon sets the preview 390, 768 and 1280 pixels wide in turn, takes a picture at each, and puts the preview back. The three pictures are attached to your message.
+
+- The page is the same page at each width. It is not loaded again, so what you typed and where you scrolled stay.
+- The page gets a resize for each width. Each picture is taken when the page has not changed for half a second.
+- It works from a phone: the desk picture is the page laid out 1280 wide.
+
 ### What the picture leaves out
 
 The page draws the picture from its own markup. The browser is not asked for permission. Some things do not come out as they are on screen:

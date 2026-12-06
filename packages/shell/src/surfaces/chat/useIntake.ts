@@ -109,8 +109,8 @@ async function attachImages(store: Store, boxId: string | null, files: File[]) {
 
 /** a picture of the preview, attached as a pasted one would be. Settles once its chip is in
  * the box, which is when something can be said about it: attaching clears what the box said. */
-export function attachShot(store: Store, boxId: string, blob: Blob): Promise<void> {
-  return attachImages(store, boxId, [new File([blob], "preview.png", { type: blob.type })]);
+export function attachShot(store: Store, boxId: string, blob: Blob, name = "preview.png"): Promise<void> {
+  return attachImages(store, boxId, [new File([blob], name, { type: blob.type })]);
 }
 
 /** the clipboard's offer, taken: the chip a paste of it would have made */

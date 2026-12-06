@@ -43,7 +43,12 @@ const WAIT_MS = 30_000;
 const PATH = /^\/(?![/\\])[^\s\\]*$/;
 const PATH_MAX = 2000;
 
-const SHAPE = "screenshot takes { full?: boolean, path?: string }.";
+/** the widths a picture can be asked at, in CSS pixels: a small phone to a wide desk. Twice the
+ * top is still within what an image is sent at. */
+const WIDTH_MIN = 320;
+const WIDTH_MAX = 1920;
+
+const SHAPE = "screenshot takes { full?: boolean, path?: string, width?: number }.";
 const NOT_SHOWN =
   "No Toyon tab has this worktree on screen, so there is no page to draw: the picture is drawn in the person's browser, by the preview they have open. Go on without it, and say so if the look mattered.";
 const NO_ANSWER = "The tab showing this preview did not answer in time, so there is no picture.";
@@ -84,6 +89,13 @@ export class ShotTool implements ToolProvider {
             description:
               "A page to open first, as a path on the preview: /settings, /orders?tab=open. The person's preview goes there too, so name one only when the page it is on is not the one to look at. The picture is taken once the page has stopped changing for half a second; if it shows a page still loading, ask again without a path.",
           },
+          width: {
+            type: "integer",
+            minimum: WIDTH_MIN,
+            maximum: WIDTH_MAX,
+            description:
+              "Draw the page as it lays itself out on a screen this many CSS pixels wide: 390 for a phone, 768 for a tablet, 1280 for a desk. The person's preview is that wide for the moment of the picture and then as it was. Leave it out for the width they have it at.",
+          },
         },
         additionalProperties: false,
       },
@@ -111,7 +123,7 @@ export class ShotTool implements ToolProvider {
     });
     if ("failed" in drawn) return refused(drawn.failed);
     const { taken } = drawn;
-    const what = asked.full ? "The whole page" : "The part on screen";
+    const what = `${asked.full ? "The whole page" : "The part on screen"}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
     const left = taken.leftOut.length
       ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
       : "";
@@ -160,14 +172,22 @@ export class ShotTool implements ToolProvider {
 }
 
 /** what was asked for, or the words that refuse it */
-function parse(args: unknown): { full?: boolean; path?: string } | string {
+function parse(args: unknown): { full?: boolean; path?: string; width?: number } | string {
   if (args === undefined || args === null) return {};
   if (typeof args !== "object" || Array.isArray(args)) return SHAPE;
-  const { full, path } = args as { full?: unknown; path?: unknown };
+  const { full, path, width } = args as { full?: unknown; path?: unknown; width?: unknown };
   if (full !== undefined && typeof full !== "boolean") return SHAPE;
   if (path !== undefined && typeof path !== "string") return SHAPE;
+  if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width))) return SHAPE;
+  if (width !== undefined && (width < WIDTH_MIN || width > WIDTH_MAX)) {
+    return `width is the screen's width in CSS pixels, from ${WIDTH_MIN} to ${WIDTH_MAX}: 390 for a phone, 768 for a tablet, 1280 for a desk.`;
+  }
   if (path !== undefined && (path.length > PATH_MAX || !PATH.test(path))) {
     return "path is a page of the preview, starting with one slash: /settings, /orders?tab=open.";
   }
-  return { ...(full ? { full: true } : {}), ...(path === undefined ? {} : { path }) };
+  return {
+    ...(full ? { full: true } : {}),
+    ...(path === undefined ? {} : { path }),
+    ...(width === undefined ? {} : { width }),
+  };
 }

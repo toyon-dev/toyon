@@ -39,8 +39,10 @@ export type ShellToBridgeMsg =
   | { type: "mark"; id: number; box: [number, number, number, number] }
   /** A picture of the page, drawn by the page from its own DOM: what is on screen, or with `full`
    * the whole document. With `settle` the page is drawn once it has loaded and stopped changing,
-   * for an ask that no hand timed. The answer is a `shot` carrying the same `id`. */
-  | { type: "shot"; id: number; full?: boolean; settle?: boolean }
+   * for an ask that no hand timed. With `width` the shell has just set the frame that many CSS
+   * pixels wide, and the page is drawn once it is that wide and has laid itself out for it. The
+   * answer is a `shot` carrying the same `id`. */
+  | { type: "shot"; id: number; full?: boolean; settle?: boolean; width?: number }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }
@@ -139,6 +141,8 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     type: z.literal("shot"),
     id: z.number(),
     blob: z.instanceof(Blob).optional(),
+    /** how wide the page was when it drew, in CSS pixels: an ask at a width is held to it */
+    wide: z.number().optional(),
     warnings: z.array(z.string().max(60)).max(24),
     error: z.string().max(200).optional(),
   }),

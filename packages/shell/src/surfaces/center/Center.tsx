@@ -231,7 +231,12 @@ export function Center({
   // navigate a dead frame again: on another machine with a fresh code, since the one in its
   // address was spent by the request that opened it
   // what the pages are asked and have yet to answer: the elements under a mark, a picture
-  const asks = useRef(createAsks((id, msg) => previewBus.post(id, msg)));
+  const asks = useRef(
+    createAsks(
+      (id, msg) => previewBus.post(id, msg),
+      (id) => frameRefs.current.get(id),
+    ),
+  );
   // the previews sent to a path whose page has yet to say it arrived, by worktree
   const arrivals = useRef(new Map<string, () => void>());
 
@@ -568,7 +573,6 @@ export function Center({
   // which page is on screen, for an ask that comes from outside the render (an agent's picture):
   // the selected worktree's own frame, painted, and never one carried over from the row before
   const onScreen = useRef<string | null>(null);
-  onScreen.current = frameShown && painted && !carried ? shownId : null;
   useEffect(() => {
     previewBus.shown = (s) => (s === store ? onScreen.current : null);
     return () => {
@@ -649,6 +653,10 @@ export function Center({
 
   // the design pane is about the page on screen, so a page of toyon's own over the centre has none
   const designShown = designOpen && !!activeId && !archivedPage && !notesPage;
+  // a pane at full height, or a file in zen, takes the preview's place: the area is not rendered,
+  // and a frame in it has no size for its page to be drawn at
+  const areaHidden = zenFile || (!(zen && !chatCentred) && ((!!editor && editorFull) || (designShown && designFull)));
+  onScreen.current = frameShown && painted && !carried && !areaHidden ? shownId : null;
   // what stands above the panes is a chat and not their app: the project's own with nothing to
   // run, a removed worktree's, or that of a worktree toyon does not run
   const chatAbove = chatCentred || !!archivedPage || !!activeDiscovered;
@@ -661,15 +669,7 @@ export function Center({
           pane that is drawn takes it: a page of toyon's own over the centre hides the design pane
           (below) and keeps the area, while a file read through an archived page is a pane like
           any other and takes the column from that page's chat. */}
-      <div
-        className={cx("center-area", dropOver && "drop-over")}
-        style={{
-          display:
-            zenFile || (!(zen && !chatCentred) && ((editor && editorFull) || (designShown && designFull)))
-              ? "none"
-              : undefined,
-        }}
-      >
+      <div className={cx("center-area", dropOver && "drop-over")} style={{ display: areaHidden ? "none" : undefined }}>
         <div className="frames-wrap" ref={setFramesEl}>
           {frames.map((f) => (
             <iframe

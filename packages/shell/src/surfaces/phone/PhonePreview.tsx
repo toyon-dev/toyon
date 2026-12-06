@@ -73,7 +73,12 @@ export function PhonePreview({
   post.current = (msg) => {
     if (origin) frameRef.current?.contentWindow?.postMessage({ __toyon: true, ...msg }, origin);
   };
-  const asks = useRef(createAsks((_id, msg) => post.current(msg)));
+  const asks = useRef(
+    createAsks(
+      (_id, msg) => post.current(msg),
+      () => frameRef.current ?? undefined,
+    ),
+  );
   // the one frame, under the name the mark knows it by
   const frames = useRef(new Map<string, HTMLIFrameElement>());
   const setFrame = useCallback(

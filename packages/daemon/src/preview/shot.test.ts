@@ -143,6 +143,32 @@ describe("ShotTool", () => {
     expect(await call).toEqual({ text: "The picture was drawn and did not reach Toyon.", isError: true });
   });
 
+  test("a width goes to the tab with the ask, and the answer says the page was laid out for it", async () => {
+    const { tool, asks, drawn, taken } = setup();
+    const call = tool.call("w1", { width: 390 });
+    const ask = await sent(asks);
+    expect(ask).toEqual({ ask: ask.ask, width: 390 });
+    await taken(ask.ask, await drawn());
+    expect((await call).text).toBe(
+      "The part on screen, laid out 390 wide, of the preview at /settings, 1400 by 900 pixels.",
+    );
+  });
+
+  test("a width is a whole number of pixels a screen could be", async () => {
+    const { tool, asks } = setup();
+    for (const width of [0, 319, 1921, 100000]) {
+      const said = await tool.call("w1", { width });
+      expect(said.isError).toBe(true);
+      expect(said.text).toContain("from 320 to 1920");
+    }
+    for (const width of [390.5, "390", null]) {
+      expect((await tool.call("w1", { width })).text).toBe(
+        "screenshot takes { full?: boolean, path?: string, width?: number }.",
+      );
+    }
+    expect(asks).toEqual([]);
+  });
+
   test("a path is a page on the preview's own origin and nothing else", async () => {
     const { tool, asks } = setup();
     for (const path of ["//evil.example/x", "/\\evil.example", "https://evil.example", "settings", "/a b", ""]) {
@@ -152,7 +178,9 @@ describe("ShotTool", () => {
       });
     }
     expect((await tool.call("w1", { path: `/${"a".repeat(2000)}` })).isError).toBe(true);
-    expect((await tool.call("w1", { full: "yes" })).text).toBe("screenshot takes { full?: boolean, path?: string }.");
+    expect((await tool.call("w1", { full: "yes" })).text).toBe(
+      "screenshot takes { full?: boolean, path?: string, width?: number }.",
+    );
     expect((await tool.call("w1", [])).isError).toBe(true);
     expect((await tool.call("gone", {})).text).toBe("unknown worktree");
     // none of them got as far as an ask

@@ -573,6 +573,13 @@ describe("toolLabel", () => {
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/settings", full: true } }).hint).toBe(
       "a picture of the whole page at /settings",
     );
+    // a width is said: the person's preview goes that wide for the picture, and the row is why
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { width: 390 } }).hint).toBe(
+      "a picture of the preview, 390 wide",
+    );
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/cart", width: 768 } }).hint).toBe(
+      "a picture of /cart, 768 wide",
+    );
     expect(toolLabel({ name: "EnterPlanMode", title: "EnterPlanMode", input: {} }).icon).toBe("swap");
   });
 

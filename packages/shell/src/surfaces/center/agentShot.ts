@@ -9,6 +9,7 @@ import { previewBus } from "../../app/previewBus.ts";
 import type { Store } from "../../state/context.tsx";
 import { type DaemonSocket, uploadAttachment } from "../../ws.ts";
 import { type PreparedImage, prepareImage } from "../chat/images.ts";
+import type { Shot } from "./asks.ts";
 import { mountPath } from "./frames.ts";
 import { leftOutParts } from "./picture.ts";
 
@@ -21,7 +22,7 @@ export interface ShotDeps {
   /** the page a preview is on: its path, query and hash */
   page: (id: string) => string;
   go: (id: string, path: string) => Promise<void>;
-  shot: (id: string, how: { full?: boolean; settle?: boolean }) => Promise<{ blob: Blob; warnings: string[] }>;
+  shot: (id: string, how: Shot) => Promise<{ blob: Blob; warnings: string[] }>;
   /** the picture within the bounds an image is sent under */
   prepare: (file: File) => Promise<PreparedImage>;
   upload: (blob: Blob) => Promise<Uploaded | string | null>;
@@ -54,7 +55,7 @@ export async function answerShot(d: ShotDeps, msg: ShotAskMsg): Promise<void> {
       // the person chose another row while the page was on its way
       if (d.shown() !== id) return fail(NOT_ON_SCREEN);
     }
-    const shot = await d.shot(id, { full: msg.full, settle: true });
+    const shot = await d.shot(id, { full: msg.full, settle: true, width: msg.width });
     const image = await d.prepare(new File([shot.blob], "preview.png", { type: shot.blob.type || "image/png" }));
     const up = await d.upload(image.blob);
     if (up === null) return fail("The picture was drawn and did not reach Toyon.");

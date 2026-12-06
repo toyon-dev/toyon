@@ -63,8 +63,24 @@ function settled(): Promise<void> {
   });
 }
 
+/** how long the frame has to become the width the shell set it to before the page is drawn as
+ * it is: the resize crosses to this process on its own time */
+const WIDE_MAX_MS = 1500;
+
+/** The page at the width it was asked to be drawn at. The shell sets the frame's width and asks in
+ * the same breath, and the ask can arrive first. A timer and not a frame callback: a frame wider
+ * than its window is partly off screen, and a browser may stop painting one of those. */
+async function wide(width: number): Promise<void> {
+  // by the clock and not by counting waits: a tab in the background runs its timers a second apart
+  const from = performance.now();
+  while (window.innerWidth !== width && performance.now() - from < WIDE_MAX_MS)
+    await new Promise((resolve) => setTimeout(resolve, 20));
+}
+
 window.__toyonShot ??= async (ask, post) => {
-  if (ask.settle) await settled();
+  if (ask.width) await wide(ask.width);
+  // a page laid out again for another width is one that has just changed, however it was asked
+  if (ask.settle || ask.width) await settled();
   // The picture is drawn through an SVG image the renderer makes from the page, held in a data:
   // or blob: URL. A page whose Content-Security-Policy keeps images to named origins refuses it,
   // and the refusal is all that tells that failure from any other.
@@ -81,7 +97,10 @@ window.__toyonShot ??= async (ask, post) => {
       useProxy: "/__toyon/image?u={url}",
     });
     const blob = await shot.toBlob({ format: "png" });
-    post({ type: "shot", id: ask.id, blob, warnings: [...new Set(shot.warnings.map((w) => String(w.code)))] });
+    // the width it was drawn at goes back with it: a frame that never became the width asked for
+    // is the shell's to refuse
+    const warnings = [...new Set(shot.warnings.map((w) => String(w.code)))];
+    post({ type: "shot", id: ask.id, blob, wide: window.innerWidth, warnings });
   } catch (e) {
     // the refusal is an event of its own, queued behind the failure it caused
     await new Promise((resolve) => setTimeout(resolve, 50));

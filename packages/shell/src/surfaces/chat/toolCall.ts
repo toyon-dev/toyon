@@ -146,11 +146,13 @@ function stopWords(call: ToolCall): string {
 /** what the screenshot tool took a picture of, as the row's line: the picture itself is drawn
  * under the row once it is in, and until then this is all that says one is being taken */
 function shotWords(call: ToolCall): string {
-  const input = call.input as { full?: unknown } | null;
+  const input = call.input as { full?: unknown; width?: unknown } | null;
   const path = field(call, "path").trim();
   const whole = input?.full === true;
-  if (path) return whole ? `a picture of the whole page at ${path}` : `a picture of ${path}`;
-  return whole ? "a picture of the whole page" : "a picture of the preview";
+  // the person's preview goes that wide for the picture: the row is what tells them why it did
+  const wide = typeof input?.width === "number" ? `, ${input.width} wide` : "";
+  if (path) return `${whole ? `a picture of the whole page at ${path}` : `a picture of ${path}`}${wide}`;
+  return `${whole ? "a picture of the whole page" : "a picture of the preview"}${wide}`;
 }
 
 /** The tool a load fetched the schema of, which is the call that most likely comes next: Claude

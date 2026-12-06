@@ -2,18 +2,25 @@ import { describe, expect, test } from "bun:test";
 import type { PickedElement, ShellToBridgeMsg } from "@toyon/shared";
 import { createAsks } from "./asks.ts";
 
-function page() {
+function page(frame?: HTMLElement) {
   const posted: Array<[string, ShellToBridgeMsg]> = [];
-  const asks = createAsks((id, msg) => void posted.push([id, msg]));
+  const asks = createAsks(
+    (id, msg) => void posted.push([id, msg]),
+    () => frame,
+  );
   return { posted, asks };
 }
 const element = { selector: "#buy" } as PickedElement;
+const frameAt = () => ({ style: { width: "", maxWidth: "" } }) as unknown as HTMLElement;
+/** an ask is posted at its turn, a tick after it is made */
+const turn = () => Bun.sleep(0);
 
 describe("what a preview's page is asked", () => {
   test("the elements under a mark come back to the ask that named them", async () => {
     const { posted, asks } = page();
     const first = asks.marked("a", [1, 2, 3, 4]);
     const second = asks.marked("a", [5, 6, 7, 8]);
+    await turn();
     expect(posted).toEqual([
       ["a", { type: "mark", id: 1, box: [1, 2, 3, 4] }],
       ["a", { type: "mark", id: 2, box: [5, 6, 7, 8] }],
@@ -33,17 +40,21 @@ describe("what a preview's page is asked", () => {
     const { posted, asks } = page();
     const blob = new Blob(["png"]);
     const shot = asks.shot("a", { full: true });
+    await turn();
     expect(posted).toEqual([["a", { type: "shot", id: 1, full: true, settle: false }]]);
-    asks.hear({ type: "shot", id: 1, blob, warnings: ["iframe-cross-origin"] });
+    asks.hear({ type: "shot", id: 1, blob, wide: 980, warnings: ["iframe-cross-origin"] });
     expect(await shot).toEqual({ blob, warnings: ["iframe-cross-origin"] });
   });
 
   test("no picture is a reason, and the page's own policy is named", async () => {
     const { asks } = page();
     const refused = asks.shot("a");
+    await turn();
     asks.hear({ type: "shot", id: 1, warnings: [], error: "policy" });
     expect(refused).rejects.toThrow("Content-Security-Policy");
+    await refused.catch(() => {});
     const failed = asks.shot("a");
+    await turn();
     asks.hear({ type: "shot", id: 2, warnings: [], error: "The source image cannot be decoded." });
     expect(failed).rejects.toThrow("the page did not draw its picture");
   });
@@ -53,5 +64,68 @@ describe("what a preview's page is asked", () => {
     expect(asks.hear({ type: "hmr" })).toBe(false);
     // an answer to nothing asked is heard and dropped
     expect(asks.hear({ type: "marked", id: 9, elements: [] })).toBe(true);
+  });
+
+  test("a picture at a width holds the frame that wide while the page draws, and puts it back", async () => {
+    const frame = frameAt();
+    const { posted, asks } = page(frame);
+    const blob = new Blob(["png"]);
+    const narrow = asks.shot("a", { width: 390 });
+    const wider = asks.shot("a", { width: 1280 });
+    await turn();
+    // one frame is one width at a time: the second waits its turn
+    expect(posted.map(([, m]) => m)).toEqual([{ type: "shot", id: 1, full: false, settle: false, width: 390 }]);
+    expect(frame.style).toEqual({ width: "390px", maxWidth: "none" } as never);
+    asks.hear({ type: "shot", id: 1, blob, wide: 390, warnings: [] });
+    await narrow;
+    await turn();
+    expect(posted[1]?.[1]).toEqual({ type: "shot", id: 2, full: false, settle: false, width: 1280 });
+    expect(frame.style.width).toBe("1280px");
+    asks.hear({ type: "shot", id: 2, warnings: [], error: "nope" });
+    expect(wider).rejects.toThrow("the page did not draw its picture");
+    await wider.catch(() => {});
+    expect(frame.style).toEqual({ width: "", maxWidth: "" } as never);
+  });
+
+  test("a plain picture and a mark wait behind a held width, so neither is of a layout nobody is looking at", async () => {
+    const frame = frameAt();
+    const { posted, asks } = page(frame);
+    const blob = new Blob(["png"]);
+    const sized = asks.shot("a", { width: 390 });
+    const under = asks.marked("a", [0, 0, 10, 10]);
+    const plain = asks.shot("a");
+    await turn();
+    expect(posted).toHaveLength(1);
+    asks.hear({ type: "shot", id: 1, blob, wide: 390, warnings: [] });
+    await sized;
+    await turn();
+    // the frame is its own width again before either is asked
+    expect(frame.style.width).toBe("");
+    expect(posted.slice(1).map(([, m]) => m)).toEqual([
+      { type: "mark", id: 2, box: [0, 0, 10, 10] },
+      { type: "shot", id: 3, full: false, settle: false },
+    ]);
+    asks.hear({ type: "marked", id: 2, elements: [element] });
+    asks.hear({ type: "shot", id: 3, blob, wide: 980, warnings: [] });
+    expect(await under).toEqual([element]);
+    expect(await plain).toEqual({ blob, warnings: [] });
+  });
+
+  test("a page that drew at another width than it was asked is no picture of that width", async () => {
+    const frame = frameAt();
+    const { asks } = page(frame);
+    const shot = asks.shot("a", { width: 390 });
+    await turn();
+    asks.hear({ type: "shot", id: 1, blob: new Blob(["png"]), wide: 980, warnings: [] });
+    expect(shot).rejects.toThrow("the preview did not become 390 wide");
+    await shot.catch(() => {});
+    expect(frame.style.width).toBe("");
+  });
+
+  test("with no frame on screen there is no page to draw at a width, and it is said at once", async () => {
+    const { posted, asks } = page();
+    expect(asks.shot("a", { width: 390 })).rejects.toThrow("the preview is not on screen");
+    await turn();
+    expect(posted).toEqual([]);
   });
 });

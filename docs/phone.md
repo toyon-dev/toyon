@@ -4,19 +4,39 @@ Open Toyon from your phone or from another computer. The device connects to the 
 
 ## Requirements
 
+To connect over Tailscale:
+
 - Tailscale installed and signed in on both devices.
 - MagicDNS and HTTPS certificates turned on in the Tailscale admin console.
 
 ## Pair a phone
 
 1. In Toyon, press the phone button in the top bar.
-2. Press "turn on". This sets up `tailscale serve` for Toyon.
+2. If the switch on this machine's row reads "off", press it. This sets up `tailscale serve` for Toyon.
 3. Scan the QR code with the phone's camera.
 4. The phone shows two words. When the same two words appear on the card in Toyon, press let in.
 
 Below the QR code, the card lists every device on your tailnet. A dot shows whether the device is reachable from this machine. A grey dot on this machine's own row means Tailscale is off here.
 
 On a phone, tabs in the bar switch between the chat, the preview and the code.
+
+## Your own domain, Fly or another host
+
+A machine set up in [remote.md](remote.md) with your own domain, on Fly or on another host has an address already.
+
+1. With the machine open in Toyon on a computer, press the phone button in the top bar.
+2. Scan the QR code with the phone's camera.
+3. The phone shows two words. When the same two words appear on the card in Toyon, press let in.
+
+A Fly machine is listed in Toyon on the laptop that deployed it. Pair your phone from there.
+
+If the address ends in `.ts.net`, as in [With Tailscale in front](remote.md#with-tailscale-in-front), the phone needs Tailscale on, signed in to the same tailnet.
+
+On these machines the card differs:
+
+- This machine's row shows the address and has no switch.
+- The dot on that row shows whether the page is connected to Toyon on the machine.
+- The devices on your tailnet are listed only while Tailscale is installed and connected on the machine.
 
 ## Pair another computer
 
@@ -35,10 +55,6 @@ toyon pair
 ```
 
 It turns remote access on if it is off, prints the address, and asks about each device in the terminal.
-
-## Pair with a Fly machine
-
-A Fly machine is listed in Toyon on the laptop that deployed it. Pair your phone from there.
 
 ## Requests
 

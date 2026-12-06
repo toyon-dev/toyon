@@ -208,6 +208,8 @@ Tailscale runs in a second container and Toyon shares its network. No port is pu
 
 To use your own repository, put it at `/srv/toyon/data/repo` before step 4.
 
+To open Toyon on a phone or a second computer, see [phone.md](phone.md#your-own-domain-fly-or-another-host).
+
 ## Security
 
 - Anyone with the link has shell access to the machine. Do not share it.

@@ -96,20 +96,25 @@ export function knockFailureLine(failure: KnockFailure, origin: string, subject:
 /** this machine's public name as the card reads it: the name, and whose front answers for it */
 export type PublicName = Pick<Remote, "host" | "front">;
 
-/** Whether the name is held by a front this machine does not run (Fly's proxy, a proxy beside a
- * container). Tailscale on this machine then has no part in whether the name answers: it is
- * usually not installed at all, and a page showing the card got here through that name. So the
- * card reads Tailscale there only for the list of other devices. */
-export const behindEdge = (remote: PublicName | null): boolean => remote?.front === "edge";
+/** Whether something other than `tailscale serve` on this machine answers for the name: a front
+ * this machine does not run (Fly's proxy, a proxy beside a container), or a name of the person's
+ * own behind a front they run here (Caddy). Tailscale on this machine then has no part in whether
+ * the name answers, and is often not installed at all. So the card reads Tailscale there only for
+ * the list of other devices. No name yet is not this case: the one name the card can turn on is
+ * the tailnet's. */
+export const otherFront = (remote: PublicName | null): boolean =>
+  remote !== null && (remote.front === "edge" || !isTailnetName(remote.host));
 
 const hasPhone = (view: TailnetView): boolean => view.devices.some((d) => d.kind === "phone");
 
 /** The code a phone scans: whether it would open anything, and what the phone is still missing.
  * A name Tailscale here serves works while this machine is on the tailnet (or has not been asked
- * yet, so the card does not flash), and the list says whether a phone has joined. Behind an edge
- * the name answers whatever Tailscale here does. A tailnet name there still opens only for a
- * phone on that tailnet, and with no Tailscale here to list the phones the line says so plainly,
- * from the first paint. */
+ * yet, so the card does not flash), and the list says whether a phone has joined. A name another
+ * front holds answers whatever Tailscale here does. One that is not a tailnet name takes no line:
+ * who can open it is up to that front and its DNS, which nothing here can read, and a phone
+ * missing from a tailnet beside it is not what stands in the way. A tailnet name behind an edge
+ * still opens only for a phone on that tailnet, and with no Tailscale here to list the phones
+ * the line says so plainly, from the first paint. */
 export function addressState(
   view: TailnetView | null | undefined,
   r: TailscaleReadiness | null,
@@ -117,7 +122,7 @@ export function addressState(
 ): { live: boolean; note: string | null } {
   if (remote === null) return { live: false, note: null };
   const listed = view !== undefined && view !== null && !hasPhone(view) ? DEVICES.noPhone : null;
-  if (behindEdge(remote)) {
+  if (otherFront(remote)) {
     if (!isTailnetName(remote.host)) return { live: true, note: null };
     if (view === null || r?.state === "not-installed") return { live: true, note: PHONE_NEEDS_TAILNET };
     return { live: true, note: listed };
@@ -127,8 +132,8 @@ export function addressState(
 }
 
 /** This machine's row: the word on its right, the note under the list, and the offer that
- * brings Tailscale back where the CLI can, from what the daemon could say. Behind an edge none
- * of it applies, and the row is the name alone. Otherwise readiness first:
+ * brings Tailscale back where the CLI can, from what the daemon could say. For a name another
+ * front holds none of it applies, and the row is the name alone. Otherwise readiness first:
  * signed in and switched off is `tailscale up` ("connect"), signed out is a sign-in link
  * ("sign in"), not running or not installed is a sentence, since only the Tailscale app or the
  * system service fixes those. Then `view` null is Tailscale unanswered, and a view with `here`
@@ -144,7 +149,7 @@ export function selfState(
   remote: PublicName | null,
 ): { word: string | null; note: string | null; offer: "connect" | "sign-in" | null } {
   const plain = (word: string | null, note: string | null) => ({ word, note, offer: null });
-  if (behindEdge(remote)) return plain(null, null);
+  if (otherFront(remote)) return plain(null, null);
   switch (r?.state) {
     case "not-installed":
       return plain(

@@ -7,6 +7,7 @@ import {
   knockFailureLine,
   machineRank,
   machineState,
+  otherFront,
   type PublicName,
   selfState,
 } from "./devices.ts";
@@ -16,6 +17,8 @@ const MAC: PublicName = { host: "mac.tail1234.ts.net", front: "local" };
 /** a container whose name a Tailscale beside it serves, and a Fly machine: neither runs the front */
 const VAULT: PublicName = { host: "vault.tail1234.ts.net", front: "edge" };
 const FLY: PublicName = { host: "toyon-box.fly.dev", front: "edge" };
+/** a name of the person's own, behind a front they run on this machine (Caddy) */
+const OWN: PublicName = { host: "toyon.example", front: "local" };
 const NOT_INSTALLED: TailscaleReadiness = { state: "not-installed", name: null, line: "the daemon's line" };
 const PHONE = { name: "pixel", host: "", kind: "phone" as const, reached: true, toyon: null };
 
@@ -148,6 +151,35 @@ describe("the add-machine lines", () => {
     expect(addressState({ here: true, devices: [PHONE] }, ready, MAC)).toEqual({ live: true, note: null });
     expect(addressState({ here: false, devices: [] }, ready, MAC)).toEqual({ live: false, note: null });
     expect(addressState(null, NOT_INSTALLED, MAC)).toEqual({ live: false, note: null });
+  });
+  test("a name of the person's own reads no Tailscale: their front answers for it, whatever Tailscale here does", () => {
+    expect(otherFront(OWN)).toBe(true);
+    expect(otherFront(FLY)).toBe(true);
+    expect(otherFront(VAULT)).toBe(true);
+    // the two cases the switch and the readiness lines are for: a name Tailscale here serves, and none yet
+    expect(otherFront(MAC)).toBe(false);
+    expect(otherFront(null)).toBe(false);
+
+    const nothing = { word: null, note: null, offer: null };
+    expect(selfState(null, NOT_INSTALLED, OWN)).toEqual(nothing);
+    expect(selfState(undefined, NOT_INSTALLED, OWN)).toEqual(nothing);
+    for (const state of ["not-running", "disconnected", "signed-out", "needs-approval"] as const) {
+      expect(selfState({ here: false, devices: [] }, { state, name: null, line: "" }, OWN)).toEqual(nothing);
+    }
+    expect(selfState(null, { state: "ready", name: null, line: "" }, OWN)).toEqual(nothing);
+    expect(selfState({ here: false, devices: [] }, { state: "ready", name: null, line: "" }, OWN)).toEqual(nothing);
+  });
+  test("the code for a name of the person's own shows whatever Tailscale here does, with no word on a tailnet", () => {
+    const shown = { live: true, note: null };
+    expect(addressState(undefined, null, OWN)).toEqual(shown);
+    expect(addressState(null, NOT_INSTALLED, OWN)).toEqual(shown);
+    expect(addressState({ here: false, devices: [] }, { state: "disconnected", name: null, line: "" }, OWN)).toEqual(
+      shown,
+    );
+    // Tailscale up beside it, and no phone on that tailnet: the name is not the tailnet's to gate
+    const ready = { state: "ready" as const, name: "mac.tail1234.ts.net", line: "" };
+    expect(addressState({ here: true, devices: [] }, ready, OWN)).toEqual(shown);
+    expect(addressState({ here: true, devices: [PHONE] }, ready, OWN)).toEqual(shown);
   });
   test("hostOf keeps a port and survives something that is not an origin", () => {
     expect(hostOf("http://127.0.0.1:4242")).toBe("127.0.0.1:4242");

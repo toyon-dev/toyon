@@ -21,12 +21,12 @@ import {
 } from "../../ws.ts";
 import {
   addressState,
-  behindEdge,
   DEVICES,
   hostOf,
   knockFailureLine,
   machineRank,
   machineState,
+  otherFront,
   selfState,
 } from "./devices.ts";
 import { deviceRow, type TailnetRow, TailnetRows } from "./TailnetRows.tsx";
@@ -114,7 +114,8 @@ function KnockRow({
 /** The address for a phone's camera beside what it is for. Only while it would work
  * (`addressState`): a desk with a name, and this machine on the tailnet when Tailscale here is
  * what serves the name. Off the tailnet that code is a picture of nothing, so it goes, and this
- * machine's row says why. A phone never shows it: it would be asking itself to scan. */
+ * machine's row says why. A name another front holds shows it whatever Tailscale here does. A
+ * phone never shows it: it would be asking itself to scan. */
 function Address({ host, note }: { host: string; note: string | null }) {
   return (
     <div className="devices-address">
@@ -234,17 +235,21 @@ export function DevicesCard() {
   // row already says the name is on, and a switch beside a grey dot read as two answers to one
   // question. A phone never shows the switch: it would be cutting itself off.
   //
-  // Behind an edge the name is the platform's: the daemon refuses to switch it, and Tailscale
-  // here does not carry it. The row is then the name with no switch, and its dot is this page's
-  // own socket, which there runs through that name and nothing else.
-  const edge = behindEdge(remote);
+  // A name another front holds is not this card's to switch, and Tailscale here does not carry
+  // it. Behind an edge it is the platform's and the daemon refuses. A name of the person's own was
+  // set in a terminal, and the switch could take it away and never bring it back: turning on from
+  // here only ever turns the tailnet's name on. The row is then the name with no switch, and its
+  // dot is this page's own socket. Behind an edge that socket runs through the name and nothing
+  // else. On the machine itself, with the front beside the daemon, the page is on loopback and
+  // the dot says Toyon here answers; nothing asks the front whether it does.
+  const fronted = otherFront(remote);
   const here = view?.here === true;
   const self = selfState(view, tailscale, remote);
   const named = host !== null;
   // the switch shows while Tailscale here is up, and before the first answer, so a card that
   // opens does not grow a switch a moment later
   const toggle =
-    desk && !edge && (here || view === undefined) ? (
+    desk && !fronted && (here || view === undefined) ? (
       <Button
         variant="outline"
         size="sm"
@@ -314,14 +319,14 @@ export function DevicesCard() {
       key: "self",
       name: machine ?? "This machine",
       host: host ?? undefined,
-      reached: edge ? connected : view === undefined ? null : here,
+      reached: fronted ? connected : view === undefined ? null : here,
       icon: "laptop",
       right: selfRight,
     },
   ];
-  // Behind an edge nothing above the list says Tailscale here is off, so a list where nothing
-  // was asked would read as every device being offline; it goes until Tailscale here is up.
-  const tailnet = edge && view && !view.here ? null : view;
+  // With another front nothing above the list says Tailscale here is off, so a list where
+  // nothing was asked would read as every device being offline; it goes until Tailscale here is up.
+  const tailnet = fronted && view && !view.here ? null : view;
   const rows: TailnetRow[] = tailnet
     ? ordered(tailnet).map((d) => {
         if (d.kind === "phone" || d.host === "") return deviceRow(d, d.reached ? undefined : "not answering");

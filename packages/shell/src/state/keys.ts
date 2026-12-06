@@ -5,6 +5,8 @@ export const STORAGE = {
   /** "1" while the phone frame is on a row (sessionStorage): a reload of this tab comes back to
    * the row, and a fresh launch opens the list */
   phoneRow: "toyon-phone-row",
+  /** where the picture's disc was left over the phone's preview, as its side and how far down: "right:0.780" */
+  phoneShot: "toyon-phone-shot",
   /** last selected project (repo id), restored on reload */
   repo: "toyon-repo",
   /** the worktree each project was left on, keyed by repo id: {"<repo>":"<worktree>"} */
@@ -82,6 +84,7 @@ export const WINDOW_KEYS: readonly Key[] = [
   STORAGE.termHeight,
   STORAGE.rail,
   STORAGE.railWidth,
+  STORAGE.phoneShot,
   STORAGE.chatSide,
   STORAGE.clipboardOffer,
   STORAGE.blackGround,

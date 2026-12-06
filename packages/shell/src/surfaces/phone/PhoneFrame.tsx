@@ -139,8 +139,8 @@ export function PhoneFrame() {
       // back; and never a second neighbour while one is still beside the screen (a drop-back's
       // settle has not called onEnd yet)
       if (aside !== null) return null;
-      // under the mark's sheet a drag draws a box
-      if (marking) return null;
+      // under the mark's sheet a drag draws a box, and one that starts on the picture's disc moves it
+      if (marking || target.closest(".phone-shot")) return null;
       const from = shown.kind === "tab" ? shown.tab : shown.kind === "home" ? "home" : null;
       if (!from) return null;
       const back = from === "home" ? backFace({ left }, Date.now()) : null;

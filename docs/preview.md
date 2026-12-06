@@ -39,7 +39,9 @@ A chip from a mark is the same as a chip from the picker.
 
 The mark button in the chat box works without the key. Press it, then click or drag once. <kbd>Esc</kbd> cancels.
 
-On a phone, open the menu and choose "attach a picture of the page". Tap an element or drag a box. Toyon then opens the chat with the picture attached. To cancel, switch to another tab.
+On a phone, a round button lies over the preview. Tap it to attach a picture of the screen. Toyon then opens the chat. Drag the button to move it; it stays against the left or right edge.
+
+To mark an element or a box on a phone, open the menu and choose "attach a picture of the page", then tap or drag. To cancel, switch to another tab.
 
 - Another key pressed while <kbd>⌥</kbd> is down cancels the mark, so <kbd>⌥↑</kbd> and the other shortcuts work as before.
 - With the preview in the full window, <kbd>⌥</kbd> is left to your app.

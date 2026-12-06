@@ -1,16 +1,20 @@
 import { type OwnedWorktree, parseBridgeMsg, type ShellToBridgeMsg } from "@toyon/shared";
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { frameWalks } from "../../app/phoneHistory.ts";
 import { previewBus } from "../../app/previewBus.ts";
-import { useDispatch, useMachine } from "../../state/context.tsx";
+import { attachMark, noticeIn } from "../../state/attach.ts";
+import { useDispatch, useMachine, useStoreInstance } from "../../state/context.tsx";
 import { useGrantedUrl } from "../../state/previewGrant.ts";
 import { previewUp } from "../../state/store.ts";
 import type { FrameTouch } from "../../ui/swipe.ts";
 import { View } from "../../ui/View.tsx";
 import { createAsks } from "../center/asks.ts";
 import { Mark } from "../center/Mark.tsx";
+import { leftOut } from "../center/picture.ts";
 import { useMark } from "../center/useMark.ts";
+import { attachShot } from "../chat/useIntake.ts";
 import { stateLabel } from "../util.ts";
+import { PhoneShot } from "./PhoneShot.tsx";
 
 /**
  * The worktree's running app, in place, on a phone.
@@ -28,6 +32,7 @@ import { stateLabel } from "../util.ts";
  * The mark is made here as it is on the desk: the menu's verb puts its sheet over the frame, a tap
  * or a box on it asks the page what is under it and for its picture, and the answer goes to the
  * chat, which on a phone is another face. This frame's page is the one asked while it is mounted.
+ * A disc over the frame is the short way to a picture with no mark on it (PhoneShot).
  *
  * Kept mounted across the faces of one worktree, in a slot the frame hides rather than unmounts
  * (PhoneFrame), so switching to the chat and back does not load the app again; unmounted with the
@@ -82,6 +87,27 @@ export function PhonePreview({
   // the chat is another face: the mark's picture is in its box, and that is where to go next
   const toChat = useCallback(() => dispatch({ a: "screen", to: "chat" }), [dispatch]);
   const mark = useMark(up && src ? id : null, frames, toChat);
+  // the disc's tap: the page as it stands, with nothing marked on it
+  const store = useStoreInstance();
+  const [taking, setTaking] = useState(false);
+  const shoot = useCallback(() => {
+    setTaking(true);
+    void asks.current
+      .shot(id)
+      .catch((e: Error) => e)
+      .then(async (made) => {
+        setTaking(false);
+        // it goes where a mark's picture does, as a mark that took nothing in
+        const boxId = attachMark(store, id, []);
+        if (!boxId) return;
+        toChat();
+        if (made instanceof Error) return noticeIn(store, boxId, made.message);
+        // said once the chip is in: attaching clears what the box said
+        await attachShot(store, boxId, made.blob);
+        const said = leftOut(made.warnings);
+        if (said) noticeIn(store, boxId, said);
+      });
+  }, [id, store, toChat]);
   useEffect(() => {
     const { marked, shot } = previewBus;
     previewBus.marked = asks.current.marked;
@@ -114,7 +140,11 @@ export function PhonePreview({
       {up && src ? (
         <>
           <iframe ref={setFrame} className="phone-preview-frame" src={src} title={active.worktree.title} />
-          {mark && <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />}
+          {mark ? (
+            <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />
+          ) : (
+            <PhoneShot busy={taking} onShoot={shoot} />
+          )}
         </>
       ) : (
         <View wide>

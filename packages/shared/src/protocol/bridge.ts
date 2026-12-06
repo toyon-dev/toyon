@@ -40,9 +40,10 @@ export type ShellToBridgeMsg =
   /** A picture of the page, drawn by the page from its own DOM: what is on screen, or with `full`
    * the whole document. With `settle` the page is drawn once it has loaded and stopped changing,
    * for an ask that no hand timed. With `width` the shell has just set the frame that many CSS
-   * pixels wide, and the page is drawn once it is that wide and has laid itself out for it. The
-   * answer is a `shot` carrying the same `id`. */
-  | { type: "shot"; id: number; full?: boolean; settle?: boolean; width?: number }
+   * pixels wide, and the page is drawn once it is that wide and has laid itself out for it. With
+   * `outline`, a selector, the answer says where the one element it names stands in the picture.
+   * The answer is a `shot` carrying the same `id`. */
+  | { type: "shot"; id: number; full?: boolean; settle?: boolean; width?: number; outline?: string }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }
@@ -143,6 +144,13 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     blob: z.instanceof(Blob).optional(),
     /** how wide the page was when it drew, in CSS pixels: an ask at a width is held to it */
     wide: z.number().optional(),
+    /** how many CSS pixels wide the picture is: what a point or a box of the page is scaled by to
+     * land on it. Not `wide`, which counts a scrollbar the picture leaves out. */
+    across: z.number().optional(),
+    /** where the element an `outline` named stands in the picture, as left, top, width and height
+     * in CSS pixels. Absent when the selector named no element, or more than one, or one that is
+     * not in the picture. */
+    box: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
     warnings: z.array(z.string().max(60)).max(24),
     error: z.string().max(200).optional(),
   }),

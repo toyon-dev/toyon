@@ -20,7 +20,7 @@ import {
 import { type DaemonUrls, uploadAttachment } from "../ws.ts";
 import type { Store } from "./context.tsx";
 import { outBoxOf } from "./outbox.ts";
-import type { PendingAttachment } from "./pending.ts";
+import type { PendingAttachment, Place } from "./pending.ts";
 import { chatChordAction, composerBoxOf, type State, worktreeById, zenShowsFile } from "./store.ts";
 
 export { toInput } from "./pending.ts";
@@ -53,11 +53,11 @@ type Uploadable = Extract<PendingAttachment, { kind: "image" | "file" }>;
 
 /** Put a chip up for bytes on their way to the daemon, and settle it when they land: the daemon's
  * id and count on the chip, or the chip gone and the reason under the box. `chip.local`, when set,
- * is an object URL this lets go of either way. `over` is the key of a chip this one replaces,
- * where that one stands. */
-export async function attachUpload(store: Store, boxId: string, chip: Uploadable, blob: Blob, over?: string) {
+ * is an object URL this lets go of either way. `place` is where the chip joins the box when that is
+ * not its end: over a chip it replaces, or behind the one it belongs beside. */
+export async function attachUpload(store: Store, boxId: string, chip: Uploadable, blob: Blob, place: Place = {}) {
   const { local, ...settled } = chip;
-  store.dispatch({ a: "attach", id: boxId, items: [{ ...chip, upload: "", uploading: true }], over });
+  store.dispatch({ a: "attach", id: boxId, items: [{ ...chip, upload: "", uploading: true }], ...place });
   // The chip is followed by its key, not by the box it went into: a message sent while its bytes
   // are on their way takes the chip with it into an outgoing box, and the new-project view's box
   // moves whole to the row it becomes. Undefined once the chip is taken off.
@@ -278,27 +278,41 @@ export function noticeAtFrame(store: Store, frameId: string, text: string) {
 
 /** a picked element as a chip in box `boxId`, its paths made relative to the checkout it was
  * picked in so they read the same in whichever worktree the message starts. The same element twice
- * is one chip. */
-function addPick(store: Store, boxId: string, frameId: string, picked: PickedElement) {
+ * is one chip. Answers with the new chip's key, or null when none went in. */
+function addPick(store: Store, boxId: string, frameId: string, picked: PickedElement): string | null {
   const s = store.getState();
   // what the page showed of the element is for searching the source when it recorded no file; the
   // agent reads the pick's markup instead
   const { classes: _classes, route: _route, element: _element, ...meta } = picked;
   const roots = checkoutOf(s, frameId);
   const pick = { ...meta, file: inside(meta.file, roots), callFile: inside(meta.callFile, roots) };
-  const waiting = (s.local[boxId]?.attachments ?? []).some((a) => a.kind === "pick" && a.selector === pick.selector);
-  if (!waiting && roomIn(store, boxId, "pick") > 0)
-    store.dispatch({ a: "attach", id: boxId, items: [{ kind: "pick", key: crypto.randomUUID(), ...pick }] });
+  if (pickKey(s, boxId, pick.selector) !== undefined || roomIn(store, boxId, "pick") === 0) return null;
+  const key = crypto.randomUUID();
+  store.dispatch({ a: "attach", id: boxId, items: [{ kind: "pick", key, ...pick }] });
+  return key;
+}
+
+/** the key of the picked element waiting in box `boxId` under `selector`, the name a box knows a
+ * pick by */
+export function pickKey(s: State, boxId: string, selector: string): string | undefined {
+  return (s.local[boxId]?.attachments ?? []).find((a) => a.kind === "pick" && a.selector === selector)?.key;
 }
 
 /** ⌘E's click in a preview. The element joins the box written in for that frame, and the keyboard
- * goes back to the box, since the click left it in the frame. */
-export function attachPick(store: Store, frameId: string, picked: PickedElement) {
+ * goes back to the box, since the click left it in the frame. Answers with the box and the chip's
+ * key when a chip went in, for the picture that follows it there; null when the element was
+ * already waiting, the box is full or the frame has none. */
+export function attachPick(
+  store: Store,
+  frameId: string,
+  picked: PickedElement,
+): { boxId: string; key: string } | null {
   store.dispatch({ a: "set-picking", v: false });
   const boxId = pickBox(store.getState(), frameId);
-  if (!boxId) return;
-  addPick(store, boxId, frameId, picked);
+  if (!boxId) return null;
+  const key = addPick(store, boxId, frameId, picked);
   store.dispatch({ a: "focus-chat" });
+  return key ? { boxId, key } : null;
 }
 
 /** A mark made over a preview. The elements it took in join the box written in for that frame,

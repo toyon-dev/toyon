@@ -46,6 +46,21 @@ describe("what a preview's page is asked", () => {
     expect(await shot).toEqual({ blob, warnings: ["iframe-cross-origin"] });
   });
 
+  test("a picture asked with an element says where it stands, and how wide the picture it stands in is", async () => {
+    const { posted, asks } = page();
+    const blob = new Blob(["png"]);
+    const shot = asks.shot("a", { outline: "#buy" });
+    await turn();
+    expect(posted).toEqual([["a", { type: "shot", id: 1, full: false, settle: false, outline: "#buy" }]]);
+    asks.hear({ type: "shot", id: 1, blob, wide: 1280, across: 1265, box: [10, 20, 30, 40], warnings: [] });
+    expect(await shot).toEqual({ blob, warnings: [], across: 1265, box: [10, 20, 30, 40] });
+    // an element the page could not tell from another has no box, and the width is still said
+    const vague = asks.shot("a", { outline: "li" });
+    await turn();
+    asks.hear({ type: "shot", id: 2, blob, across: 1265, warnings: [] });
+    expect(await vague).toEqual({ blob, warnings: [], across: 1265 });
+  });
+
   test("no picture is a reason, and the page's own policy is named", async () => {
     const { asks } = page();
     const refused = asks.shot("a");

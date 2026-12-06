@@ -1,7 +1,7 @@
 import type { PickedElement, PickVerb, ShellToBridgeMsg } from "@toyon/shared";
 import type { Store } from "../state/context.tsx";
 import type { Action, MarkMode } from "../state/store.ts";
-import type { Shot } from "../surfaces/center/asks.ts";
+import type { Drawn, Shot } from "../surfaces/center/asks.ts";
 
 /** Posts typed commands into preview iframes. Center registers the implementations once it owns
  * the frames (each post goes to that frame's known proxy origin); before that, posts are dropped. */
@@ -14,9 +14,10 @@ export const previewBus = {
   /** a picture of a preview's page, drawn by the page: what is on screen, or with `full` the whole
    * document, with `settle` once the page has loaded and stopped changing, and with `width` as it
    * lays itself out on a screen that many CSS pixels wide. `warnings` are the renderer's codes for
-   * what it could not draw as it stands. Rejects when the page draws none. */
-  shot: (_id: string, _how?: Shot): Promise<{ blob: Blob; warnings: string[] }> =>
-    Promise.reject(new Error("no preview on screen")),
+   * what it could not draw as it stands. With `outline`, a selector, the answer says where that
+   * element stands in the picture when the page finds exactly one. Rejects when the page draws
+   * none. */
+  shot: (_id: string, _how?: Shot): Promise<Drawn> => Promise.reject(new Error("no preview on screen")),
   /** the worktree whose page is on screen in the centre of the machine holding `store`, or null:
    * nothing of Toyon's own stands over it and its frame has painted */
   shown: (_store: Store): string | null => null,

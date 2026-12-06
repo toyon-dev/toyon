@@ -26,6 +26,8 @@ For a shared control, such as a `<button>` inside your own `Button` component, t
 
 The picker draws an outline and never changes the page.
 
+A pick also attaches a picture of the preview with an outline around the element. The picture and the element are one chip. The picture has no outline when the element cannot be told from others like it, as in a long list. If the page cannot draw its picture, the chip is the element alone and the reason is under the chat box.
+
 ## Marking the page
 
 Hold <kbd>⌥</kbd> over the preview. Click an element, or drag a box around an area.
@@ -35,7 +37,7 @@ Your message gets:
 - after a click, a picture of the whole preview with a ring where you clicked, and a chip for the element,
 - after a drag, a picture of the area inside the box, and a chip for each element that is whole inside it, four at most. If no element is whole inside the box, the chip is the element under its middle.
 
-A chip from a mark is the same as a chip from the picker.
+After a click, the picture and its element are one chip, as with the picker. After a drag around several elements, the picture and each element are chips of their own. The agent is told which elements a picture was taken with, and that the ring or outline is Toyon's and not on the page.
 
 The mark button in the chat box works without the key. Press it, then click or drag once. <kbd>Esc</kbd> cancels.
 

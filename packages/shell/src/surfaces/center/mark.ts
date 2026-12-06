@@ -63,6 +63,37 @@ export function drawRing(ctx: CanvasRenderingContext2D, at: Point, scale: number
   ctx.restore();
 }
 
+/** Where the outline of `box` goes on a picture that is `scale` picture pixels to a CSS pixel,
+ * `width` by `height`: the middle of a stroke that lies inside the box and inside the picture.
+ * An element wider than the screen is still framed on the sides the picture has, where a stroke
+ * around the box would fall off them. Null when none of the box is in the picture. */
+export function outlineOf(
+  box: Box,
+  scale: number,
+  width: number,
+  height: number,
+): [x: number, y: number, w: number, h: number] | null {
+  const half = (STROKE * scale) / 2;
+  const left = Math.max(0, box[0] * scale) + half;
+  const top = Math.max(0, box[1] * scale) + half;
+  const right = Math.min(width, (box[0] + box[2]) * scale) - half;
+  const bottom = Math.min(height, (box[1] + box[3]) * scale) - half;
+  return right > left && bottom > top ? [left, top, right - left, bottom - top] : null;
+}
+
+/** an outline round the element standing at `box`, drawn into a picture of the frame; false when
+ * the element is not in the picture and nothing was drawn */
+export function drawOutline(ctx: CanvasRenderingContext2D, box: Box, scale: number, color: string): boolean {
+  const at = outlineOf(box, scale, ctx.canvas.width, ctx.canvas.height);
+  if (!at) return false;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = STROKE * scale;
+  ctx.strokeRect(...at);
+  ctx.restore();
+  return true;
+}
+
 /** whether the page names the same elements under a mark as it did before, in the same order: it
  * does not when the page has moved under the mark in between */
 export function sameElements(a: readonly PickedElement[], b: readonly PickedElement[]): boolean {

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { isItem, type MenuEntry } from "../../ui/menu.ts";
 import type { Deps } from "./deps.ts";
-import { draftLinkItems, fileItems, imageItems, linkOpener, messageItems, pasteItems } from "./message.ts";
+import { draftLinkItems, fileItems, imageItems, linkOpener, messageItems, pasteItems, shotItems } from "./message.ts";
 
 // A chip's menu is about the chip: what it holds goes onto the clipboard first, then the ways
 // to act on the chip itself, which depend on where it stands. A message's menu is about the
@@ -221,6 +221,31 @@ describe("attachment chip menus", () => {
   test("an image still in the box can be drawn on, between the open and the remove", () => {
     const ui = { open: () => {}, draw: () => {}, remove: () => {} };
     expect(ids(imageItems("data:image/png;base64,x", ui))).toEqual(["copy-image", "open", "draw", "remove"]);
+  });
+
+  test("an element with its picture has both menus, and takes the picture off before the whole chip", () => {
+    const pick = {
+      component: "Button",
+      file: "src/ui/Button.tsx",
+      line: 3,
+      callFile: "src/pages/Home.tsx",
+      callLine: 9,
+      tag: "button",
+      selector: "main > button",
+    };
+    const ui = { open: () => {}, draw: () => {}, remove: () => {}, unpicture: () => {}, host: "" };
+    expect(ids(shotItems(pick, "data:image/png;base64,x", ui))).toEqual([
+      "copy-path",
+      "copy-image",
+      "open",
+      "draw",
+      "unpicture",
+      "remove",
+    ]);
+    // one that has been sent keeps what reads it and nothing that changes it; an element with no
+    // file names no path
+    const bare = { ...pick, file: null, callFile: null };
+    expect(ids(shotItems(bare, "/attachments/w/1.png", { open: () => {}, host: "" }))).toEqual(["copy-image", "open"]);
   });
 
   test("the full view keeps only the copy: it is already open and outlives the composer", () => {

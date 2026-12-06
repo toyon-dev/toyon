@@ -1131,7 +1131,16 @@ describe("handlers", () => {
     const task = await services.worktrees.create(r.id, "a task");
     await opened(task.id, ctx, services);
     const img = await store.uploads.put("image", "image/png", [Buffer.from("png bytes")]);
-    const input = { kind: "image" as const, name: "shot.png", mimeType: "image/png" as const, width: 2, height: 1 };
+    // a picture of the preview, with the element it was taken with: the two come back as one thing
+    const input = {
+      kind: "image" as const,
+      name: "shot.png",
+      mimeType: "image/png" as const,
+      width: 2,
+      height: 1,
+      shows: ["#buy"],
+      drawn: "outline" as const,
+    };
     const image = await store.put(task.id, 1, { ...input, upload: img.upload, bytes: img.bytes });
     const paste = await store.put(task.id, 1, { kind: "paste", text: "a long paste", name: "log.txt" });
     const agent = agents.get(task.id)!;

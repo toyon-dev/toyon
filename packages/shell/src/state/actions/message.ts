@@ -250,3 +250,27 @@ export function pickItems(pick: PickMeta, ui: { remove?: () => void; host: strin
   const remove: MenuItem[] = ui.remove ? [{ id: "remove", label: "remove", onClick: ui.remove }] : [];
   return grouped([...path, remove]);
 }
+
+/** A picked element with the picture taken of it, as one chip: the element's file as a pick names
+ * it, then the picture's own ways, then off the message, the picture alone first. The element is
+ * what was pointed at and the picture came with it, so the picture is the half that can go. */
+export function shotItems(
+  pick: PickMeta,
+  src: string,
+  ui: ChipUi & { unpicture?: () => void; host: string },
+): MenuEntry[] {
+  const file = pick.callFile ?? pick.file;
+  const { open, draw, remove, unpicture } = ui;
+  return grouped([
+    ...(file ? pathGroups(file, undefined, ui.host) : []),
+    [
+      { id: "copy-image", label: "copy image", onClick: () => copyImage(src) },
+      ...(open ? [{ id: "open", label: "open full size", onClick: open }] : []),
+      ...(draw ? [{ id: "draw", label: "draw on it", onClick: draw }] : []),
+    ],
+    [
+      ...(unpicture ? [{ id: "unpicture", label: "remove the picture", onClick: unpicture }] : []),
+      ...(remove ? [{ id: "remove", label: "remove", onClick: remove }] : []),
+    ],
+  ]);
+}

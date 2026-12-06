@@ -58,9 +58,11 @@ import { Painted } from "./Painted.tsx";
 import { PasteChip } from "./PasteChip.tsx";
 import { PickChip } from "./PickChip.tsx";
 import { type PeerWorktree, peerKey } from "./peer.ts";
+import { ShotChip } from "./ShotChip.tsx";
 import { ranClean } from "./shellMode.ts";
 import { languageOf, linkLines, openTail, paintCode, paintDiff, paintPlain, pathInDiff } from "./syntax.ts";
 import { normalizeThoughtMarkdown, thoughtLine, thoughtSteps } from "./thought.ts";
+import { units } from "./tied.ts";
 import {
   callPath,
   composing,
@@ -1246,8 +1248,22 @@ export const ChatItemView = memo(function ChatItemView({
     worktreeId && (
       <AttachmentSet>
         <div className="msg-attachments">
-          {attachments.map((a) =>
-            a.kind === "image" ? (
+          {units(attachments).map((unit) => {
+            if (unit.kind === "shot") {
+              const { pick, image } = unit;
+              return (
+                <ShotChip
+                  key={`shot-${pick.n}`}
+                  className="in-chat"
+                  pick={pick}
+                  picture={{ ...image, src: urls.attachment(worktreeId, image.file) }}
+                  onHover={(entering) => onPickHover?.(pick, entering)}
+                  onOpen={(path, line) => openSource(store, sock, worktreeId, path, line)}
+                />
+              );
+            }
+            const a = unit.item;
+            return a.kind === "image" ? (
               <SentImageChip
                 key={`${a.kind}-${a.n}`}
                 img={a}
@@ -1285,8 +1301,8 @@ export const ChatItemView = memo(function ChatItemView({
                 worktreeId={worktreeId}
                 onOpen={(path, line) => openSource(store, sock, worktreeId, path, line)}
               />
-            ),
-          )}
+            );
+          })}
         </div>
       </AttachmentSet>
     );

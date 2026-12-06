@@ -23,6 +23,7 @@ import { ChipPeek } from "./ChipPeek.tsx";
 export function AttachmentChip({
   className,
   label,
+  after,
   tip,
   peek,
   full,
@@ -30,9 +31,13 @@ export function AttachmentChip({
   menu,
   removeLabel,
   onRemove,
+  onHover,
 }: {
   className?: string;
   label: ReactNode;
+  /** what the row says beside the label and outside its link: words with links of their own,
+   * which cannot stand inside the button the label is */
+  after?: ReactNode;
   /** what the hover says when there is nothing to open */
   tip?: string;
   peek?: ReactNode;
@@ -43,6 +48,9 @@ export function AttachmentChip({
   menu: (ui?: ChipUi) => MenuEntry[];
   removeLabel: string;
   onRemove?: () => void;
+  /** the pointer came over the chip or left it: a chip that stands for something on the page
+   * shows where */
+  onHover?: (entering: boolean) => void;
 }) {
   const chip = useRef<HTMLDivElement | null>(null);
   const cm = useContextMenu("chat");
@@ -50,22 +58,39 @@ export function AttachmentChip({
   const slot = useAttachmentSlot(chip, canOpen);
   const [drawing, setDrawing] = useState(false);
   const startDrawing = draw ? () => setDrawing(true) : undefined;
+  // a remove unmounts the chip under the pointer, so no mouseleave follows: the hover ends here
+  // or what it showed on the page stays
+  const remove =
+    onRemove &&
+    (() => {
+      onHover?.(false);
+      onRemove();
+    });
   return (
     // the tip trails the pointer: centred under a row this wide it lands on the row below
     <div
       ref={chip}
       className={cx("pick-chip row row-sm", className)}
-      data-tip={canOpen ? "Open full size" : tip}
+      // with words of its own beside the label, only the label opens: the tip is on it
+      data-tip={canOpen && after === undefined ? "Open full size" : tip}
       data-tip-placement="follow"
-      {...cm.contextMenu(() => menu({ open: canOpen ? slot.show : undefined, draw: startDrawing, remove: onRemove }))}
+      onMouseEnter={onHover && (() => onHover(true))}
+      onMouseLeave={onHover && (() => onHover(false))}
+      {...cm.contextMenu(() => menu({ open: canOpen ? slot.show : undefined, draw: startDrawing, remove }))}
     >
       {canOpen ? (
-        <button type="button" className="chip-link" onClick={slot.show}>
+        <button
+          type="button"
+          className="chip-link"
+          data-tip={after === undefined ? undefined : "Open full size"}
+          onClick={slot.show}
+        >
           {label}
         </button>
       ) : (
         label
       )}
+      {after}
       {draw && (
         <IconButton
           icon="edit"
@@ -77,7 +102,7 @@ export function AttachmentChip({
           onClick={startDrawing}
         />
       )}
-      {onRemove && <IconButton icon="close" label={removeLabel} tone="quiet" onClick={onRemove} />}
+      {remove && <IconButton icon="close" label={removeLabel} tone="quiet" onClick={remove} />}
       {/* not under the pen: its view is inside this row, so a pointer anywhere over it is over the chip */}
       {canOpen && peek !== undefined && !drawing && <ChipPeek chip={chip}>{peek}</ChipPeek>}
       {slot.open && canOpen && (

@@ -89,6 +89,13 @@ export type Stored =
 
 const GONE = "the upload is gone; attach it again";
 
+/** What ties a picture of the preview to the picked elements it was taken with, carried between
+ * the input and the ref in both directions: a message said again keeps its picture and its
+ * element as one thing. Absent fields stay absent, so an image with no tie is stored as before. */
+function tieOf({ shows, drawn }: Pick<ImageRef, "shows" | "drawn">): Pick<ImageRef, "shows" | "drawn"> {
+  return { ...(shows ? { shows } : {}), ...(drawn ? { drawn } : {}) };
+}
+
 /** A stored file's text when it is short enough to go in the prompt, else null. The bytes are
  * counted first, since a character is never more than its bytes, and decoded strictly: that the
  * file reads as text is the sender's word. */
@@ -165,6 +172,7 @@ export class AttachmentStore {
         width: img.width,
         height: img.height,
         file,
+        ...tieOf(img),
       },
     };
   }
@@ -234,7 +242,7 @@ export class AttachmentStore {
     if (!mimeType) return null;
     const upload = await this.uploads.adopt(path, mimeType);
     const { name, bytes, width, height } = ref;
-    return { kind: "image", upload, name, mimeType, bytes, width, height };
+    return { kind: "image", upload, name, mimeType, bytes, width, height, ...tieOf(ref) };
   }
 
   /** Where a stored attachment is on disk right now: in this store, or where `archived` says an

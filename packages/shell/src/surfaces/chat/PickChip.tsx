@@ -37,24 +37,7 @@ export function PickChip({
   onRemove?: () => void;
   className?: string;
 }) {
-  // the call site leads, because it is the file the pick is usually about: picking a control finds
-  // the shared component it is made of, and the line worth reading is the one that writes it. The
-  // component's own JSX keeps a link of its own. Both are named by basename, since the number and the
-  // component already fill most of a dock-wide row; the whole path is the link's tooltip.
-  const call = pick.callFile;
-  const src = pick.file;
-  const lead = call ? { path: call, line: pick.callLine } : src ? { path: src, line: pick.line } : null;
-  const behind = call && src ? { path: src, line: pick.line } : null;
-  const shown = (path: string, line: number | null) => `${path}${line ? `:${line}` : ""}`;
-  const base = (path: string) => path.split("/").pop() ?? path;
-  const open = (path: string, line: number | null, label: string, tip: string) =>
-    onOpen ? (
-      <button className="pick-open" data-tip={tip} onClick={() => onOpen(path, line ?? 1)}>
-        {label}
-      </button>
-    ) : (
-      label
-    );
+  const { lead } = pickSources(pick);
   const cm = useContextMenu("chat");
   // the host the file is on: the daemon's, for the Finder reveal a path offers
   const { host } = useUrls();
@@ -78,24 +61,7 @@ export function PickChip({
     >
       <span className="pick-target">
         <Icon name="pick" className="icon-inline" /> {pickLabel(pick)}
-        {lead && (
-          <span className="pick-file row-dim">
-            {" "}
-            · {open(lead.path, lead.line, shown(base(lead.path), lead.line), `Open ${shown(lead.path, lead.line)}`)}
-          </span>
-        )}
-        {behind && (
-          <span className="pick-file row-dim">
-            {" "}
-            ·{" "}
-            {open(
-              behind.path,
-              behind.line,
-              shown(behind.path.split("/").pop() ?? behind.path, behind.line),
-              `Open the component: ${shown(behind.path, behind.line)}`,
-            )}
-          </span>
-        )}
+        <PickWhere pick={pick} onOpen={onOpen} />
       </span>
       {remove && <IconButton icon="close" label="Remove attachment" tone="quiet" onClick={remove} />}
       {worktreeId && lead?.line && (
@@ -104,6 +70,48 @@ export function PickChip({
         </ChipPeek>
       )}
     </div>
+  );
+}
+
+type At = { path: string; line: number | null };
+
+/** The files a picked element points at. The call site leads, because it is the file the pick is
+ * usually about: picking a control finds the shared component it is made of, and the line worth
+ * reading is the one that writes it. The component's own JSX stands behind it. */
+function pickSources(pick: PickMeta): { lead: At | null; behind: At | null } {
+  const call = pick.callFile;
+  const src = pick.file;
+  return {
+    lead: call ? { path: call, line: pick.callLine } : src ? { path: src, line: pick.line } : null,
+    behind: call && src ? { path: src, line: pick.line } : null,
+  };
+}
+
+/** Where a picked element is written, as the tail of its chip's line: each file a link wherever
+ * there is somewhere to go. Both are named by basename, since the component already fills most of
+ * a dock-wide row; the whole path is the link's tooltip. */
+export function PickWhere({ pick, onOpen }: { pick: PickMeta; onOpen?: (path: string, line: number) => void }) {
+  const { lead, behind } = pickSources(pick);
+  const shown = (path: string, line: number | null) => `${path}${line ? `:${line}` : ""}`;
+  const base = (path: string) => path.split("/").pop() ?? path;
+  const open = ({ path, line }: At, tip: string) =>
+    onOpen ? (
+      <button className="pick-open" data-tip={tip} onClick={() => onOpen(path, line ?? 1)}>
+        {shown(base(path), line)}
+      </button>
+    ) : (
+      shown(base(path), line)
+    );
+  return (
+    <>
+      {lead && <span className="pick-file row-dim"> · {open(lead, `Open ${shown(lead.path, lead.line)}`)}</span>}
+      {behind && (
+        <span className="pick-file row-dim">
+          {" "}
+          · {open(behind, `Open the component: ${shown(behind.path, behind.line)}`)}
+        </span>
+      )}
+    </>
   );
 }
 

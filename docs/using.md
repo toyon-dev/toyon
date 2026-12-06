@@ -30,7 +30,7 @@ Your first message starts a copy of the project: a branch and a git worktree, wi
 
 Type what you want and send it. Toyon tells the agent which page you are on and what errors it has thrown. See [preview.md](preview.md#what-the-agent-is-told).
 
-- **Point at the page.** Press <kbd>⌘E</kbd>, or the pick button in the chat box, then click an element. It becomes a chip in your message, and the agent gets its component, file and line.
+- **Point at the page.** Press <kbd>⌘E</kbd>, then click an element. It becomes a chip in your message with a picture of the page, and the agent gets its component, file and line. To send the element alone, right-click the chip and choose "remove the picture".
 - **Mark the page.** Hold <kbd>⌥</kbd> over the preview, then click an element or drag a box. Your message gets a picture: the whole preview with a ring where you clicked, or the area inside the box. See [preview.md](preview.md#marking-the-page).
 - **Draw on a picture.** Press the pen on a picture in the chat box, then draw with the pointer or a finger. Press done, and your message gets the drawn picture.
 - **Steer.** Send a message while the agent is working. OpenCode cannot be steered mid-turn.

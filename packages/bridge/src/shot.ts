@@ -77,6 +77,38 @@ async function wide(width: number): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
+/** Where the one element `selector` names stands in the viewport, as left, top, width and height.
+ * Nothing when it names none, or several, or one that is off screen: the selector is a short path
+ * with no id above it in a deep tree, so it can match a row of look-alikes, and an outline round
+ * the wrong one tells whoever reads the picture something false. */
+function boxOf(selector: string): [number, number, number, number] | undefined {
+  let found: NodeListOf<Element>;
+  try {
+    found = document.querySelectorAll(selector);
+  } catch {
+    // not a selector: the ask came with one the page cannot read
+    return undefined;
+  }
+  const el = found.length === 1 ? found[0] : undefined;
+  if (!el) return undefined;
+  const r = el.getBoundingClientRect();
+  const { clientWidth, clientHeight } = document.documentElement;
+  const seen =
+    r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < clientWidth && r.top < clientHeight;
+  return seen ? [r.left, r.top, r.width, r.height] : undefined;
+}
+
+/** The bridge's own overlay: the box and label it paints over a picked or highlighted element. It
+ * is a popover on the root, which the renderer brings into a picture on purpose, and a picture of
+ * the page is of the page. Known by how the bridge styles it, since the bridge has no bytes to
+ * spare for a mark of its own. */
+function ours(el: Element): boolean {
+  const { style } = el as HTMLElement;
+  return (
+    el.parentElement === document.documentElement && style?.zIndex === "2147483647" && style.pointerEvents === "none"
+  );
+}
+
 window.__toyonShot ??= async (ask, post) => {
   if (ask.width) await wide(ask.width);
   // a page laid out again for another width is one that has just changed, however it was asked
@@ -90,17 +122,27 @@ window.__toyonShot ??= async (ask, post) => {
   };
   document.addEventListener("securitypolicyviolation", onRefusal);
   try {
+    // Read in the tick the drawing starts, so the box is of the layout the picture shows. The
+    // picture of what is on screen is as wide as the root's client box, which leaves a scrollbar
+    // out, and a box is only placed on that picture: the whole document's has another origin.
+    const across = document.documentElement.clientWidth;
+    const box = ask.outline && !ask.full ? boxOf(ask.outline) : undefined;
     const shot = await snapdom(document.documentElement, {
       clip: ask.full ? null : "viewport",
       backgroundColor: ground(),
       // an image another site serves without CORS cannot be read here; the daemon fetches it
       useProxy: "/__toyon/image?u={url}",
+      exclude: [ours],
+      excludeMode: "remove",
     });
     const blob = await shot.toBlob({ format: "png" });
     // the width it was drawn at goes back with it: a frame that never became the width asked for
     // is the shell's to refuse
     const warnings = [...new Set(shot.warnings.map((w) => String(w.code)))];
-    post({ type: "shot", id: ask.id, blob, wide: window.innerWidth, warnings });
+    // a frame resized while it was drawn (the chat opening beside it) laid the page out again
+    // under the box: no box, rather than one in the wrong place
+    const held = box && document.documentElement.clientWidth === across ? { box } : {};
+    post({ type: "shot", id: ask.id, blob, wide: window.innerWidth, across, ...held, warnings });
   } catch (e) {
     // the refusal is an event of its own, queued behind the failure it caused
     await new Promise((resolve) => setTimeout(resolve, 50));

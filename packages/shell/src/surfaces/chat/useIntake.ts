@@ -6,6 +6,7 @@ import { createFile, nextSeq } from "../../state/actions/file.ts";
 import { attachFiles, attachText, attachUpload, noticeIn, roomIn, treeBox } from "../../state/attach.ts";
 import type { Store } from "../../state/context.tsx";
 import { useSock, useStoreInstance } from "../../state/context.tsx";
+import { type ShotTie, tieOf } from "../../state/pending.ts";
 import {
   archivedPageOf,
   composerBoxOf,
@@ -80,28 +81,38 @@ function refuseFileDrag(store: Store) {
 let imageSeq = 0;
 
 /** an image as its chip first shows it: drawn from the bytes this tab holds while they upload */
-function imageChip(img: PreparedImage) {
+function imageChip(img: PreparedImage, tie: ShotTie = {}) {
   const { blob, ...shown } = img;
   return {
     kind: "image" as const,
     key: `img${++imageSeq}`,
     ...shown,
+    ...tie,
     upload: "",
     bytes: blob.size,
     local: URL.createObjectURL(blob),
   };
 }
 
+/** How a picture of the preview joins a box: the picked elements it was taken with, the chip it
+ * stands behind, and whether it is still wanted. A picture is drawn after the element it belongs
+ * to is already in the box, and the message can be sent or the element taken off in between. */
+export type ShotHow = ShotTie & { after?: string; still?: () => boolean };
+
 /** images on their way to the composer, from a paste or a drop. Reads the pending count from the
  * store at call time so neither call site has to subscribe to it. Each is a chip as soon as it is
  * sized, and uploads from there. */
-async function attachImages(store: Store, boxId: string | null, files: File[]) {
+async function attachImages(store: Store, boxId: string | null, files: File[], how: ShotHow = {}) {
   if (!boxId || files.length === 0) return;
+  const { after, still, ...tie } = how;
   const room = roomIn(store, boxId, "image");
   if (room === 0) return;
   const results = await Promise.allSettled(files.slice(0, room).map(prepareImage));
+  // asked here and not before the sizing: a message sent while that ran has emptied the box, and
+  // the picture would be the first chip of the next one
+  if (still && !still()) return;
   for (const r of results)
-    if (r.status === "fulfilled") void attachUpload(store, boxId, imageChip(r.value), r.value.blob);
+    if (r.status === "fulfilled") void attachUpload(store, boxId, imageChip(r.value, tie), r.value.blob, { after });
   const failed = results.find((r) => r.status === "rejected");
   if (failed) noticeIn(store, boxId, String((failed as PromiseRejectedResult).reason?.message ?? failed.reason));
   else if (files.length > room) noticeIn(store, boxId, `kept ${room} of ${files.length}: ${limitMessage("image")}`);
@@ -109,17 +120,24 @@ async function attachImages(store: Store, boxId: string | null, files: File[]) {
 
 /** a picture of the preview, attached as a pasted one would be. Settles once its chip is in
  * the box, which is when something can be said about it: attaching clears what the box said. */
-export function attachShot(store: Store, boxId: string, blob: Blob, name = "preview.png"): Promise<void> {
-  return attachImages(store, boxId, [new File([blob], name, { type: blob.type })]);
+export function attachShot(
+  store: Store,
+  boxId: string,
+  blob: Blob,
+  name = "preview.png",
+  how?: ShotHow,
+): Promise<void> {
+  return attachImages(store, boxId, [new File([blob], name, { type: blob.type })], how);
 }
 
 /** A picture that was drawn on, back in the box in place of the chip it was drawn from: sized and
- * uploaded as a pasted one is, under the place and the number the first had. One picture for one,
- * so the box's room is not asked. Settles once the chip is in, and rejects with what could not be
- * made of the file. */
+ * uploaded as a pasted one is, under the place and the number the first had, and still the
+ * picture of whatever element the first was taken with. One picture for one, so the box's room is
+ * not asked. Settles once the chip is in, and rejects with what could not be made of the file. */
 export async function attachDrawn(store: Store, boxId: string, over: string, drawn: File): Promise<void> {
+  const tie = tieOf(store.getState().local[boxId]?.attachments ?? [], over);
   const img = await prepareImage(drawn);
-  void attachUpload(store, boxId, imageChip(img), img.blob, over);
+  void attachUpload(store, boxId, imageChip(img, tie), img.blob, { over });
 }
 
 /** the clipboard's offer, taken: the chip a paste of it would have made */

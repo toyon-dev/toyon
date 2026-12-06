@@ -23,8 +23,19 @@ const BUSY = "the preview was busy with other pictures";
 
 type ShotAnswer = Extract<BridgeToShellMsg, { type: "shot" }>;
 
-/** how a picture is asked for */
-export type Shot = { full?: boolean; settle?: boolean; width?: number };
+/** how a picture is asked for. `outline` is the selector of an element to be found in it. */
+export type Shot = { full?: boolean; settle?: boolean; width?: number; outline?: string };
+
+/** A picture as the page drew it: the PNG and the renderer's codes for what it left out. Asked
+ * with an `outline`, `box` is where that element stands (left, top, width, height in CSS pixels)
+ * when the page found exactly one, and `across` is the picture's width in those pixels, which is
+ * what scales a box or a point onto it. */
+export type Drawn = {
+  blob: Blob;
+  warnings: string[];
+  box?: [number, number, number, number];
+  across?: number;
+};
 
 export interface Asks {
   /** the elements of a page inside `box` (left, top, width, height in the frame's own viewport):
@@ -33,7 +44,7 @@ export interface Asks {
   /** a picture of a page, drawn by the page; rejects with the reason when it draws none. With
    * `width` the page's frame is set that many CSS pixels wide for the picture and put back after:
    * the page lays itself out as it would on a screen that wide. */
-  shot(id: string, how?: Shot): Promise<{ blob: Blob; warnings: string[] }>;
+  shot(id: string, how?: Shot): Promise<Drawn>;
   /** an answer from a page, given to the ask it belongs to; false for any other message */
   hear(msg: BridgeToShellMsg): boolean;
 }
@@ -66,7 +77,7 @@ export function createAsks(
   let turn: Promise<unknown> = Promise.resolve();
   const marks = new Map<number, (elements: PickedElement[]) => void>();
   const shots = new Map<number, (shot: ShotAnswer | null) => void>();
-  const draw = (id: string, how: Required<Pick<Shot, "full" | "settle">> & Pick<Shot, "width">) =>
+  const draw = (id: string, how: Required<Pick<Shot, "full" | "settle">> & Pick<Shot, "width" | "outline">) =>
     new Promise<ShotAnswer & { blob: Blob }>((resolve, reject) => {
       const n = ++seq;
       // a page that never answers: one holding an older bridge, or whose renderer did not load
@@ -77,7 +88,14 @@ export function createAsks(
         if (shot?.blob) resolve({ ...shot, blob: shot.blob });
         else reject(new Error(shot?.error === "policy" ? POLICY_REFUSED : NO_PICTURE));
       });
-      post(id, { type: "shot", id: n, full: how.full, settle: how.settle, ...(how.width ? { width: how.width } : {}) });
+      post(id, {
+        type: "shot",
+        id: n,
+        full: how.full,
+        settle: how.settle,
+        ...(how.width ? { width: how.width } : {}),
+        ...(how.outline ? { outline: how.outline } : {}),
+      });
     });
   return {
     marked: (id, box) =>
@@ -96,10 +114,10 @@ export function createAsks(
             post(id, { type: "mark", id: ask, box });
           }),
       ),
-    shot(id, { full = false, settle = false, width } = {}) {
+    shot(id, { full = false, settle = false, width, outline } = {}) {
       const asked = Date.now();
       const run = turn.then(async () => {
-        if (!width) return draw(id, { full, settle });
+        if (!width) return draw(id, { full, settle, outline });
         // whoever asked has stopped waiting by now, and the person's preview is not resized for
         // a picture nobody reads
         if (Date.now() - asked > TURN_MAX_MS) throw new Error(BUSY);
@@ -115,7 +133,13 @@ export function createAsks(
         });
       });
       turn = run.catch(() => {});
-      return run.then(({ blob, warnings }) => ({ blob, warnings }));
+      // what a caller reads of the page's answer
+      return run.then(({ blob, warnings, box, across }) => ({
+        blob,
+        warnings,
+        ...(box ? { box } : {}),
+        ...(across ? { across } : {}),
+      }));
     },
     hear(msg) {
       if (msg.type === "marked") marks.get(msg.id)?.(msg.elements);

@@ -2,6 +2,7 @@ import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentEvent,
   type ArchivedWorktree,
+  ATTACHMENT_LIMITS,
   type AttachmentInput,
   diskKey,
   type GitFileStatus,
@@ -16,6 +17,8 @@ import {
   type WorktreeInfo,
   type WorktreeStatus,
 } from "@toyon/shared";
+import type { Drawn, Shot } from "../surfaces/center/asks.ts";
+import { type PickShotDeps, shootPick } from "../surfaces/center/pickShot.ts";
 import { attachWidths, type WidthDeps } from "../surfaces/center/widths.ts";
 import { openCard } from "../surfaces/chat/cards.ts";
 import { openHandoff } from "../surfaces/chat/handoff.ts";
@@ -23,7 +26,7 @@ import { addToChat, attachMark, attachPick } from "./attach.ts";
 import { createStore } from "./context.tsx";
 import { openFromOutside } from "./openOutside.ts";
 import { outBoxId, outBoxOf, readyToGo } from "./outbox.ts";
-import { isUploading, settledInputs, toInput } from "./pending.ts";
+import { isUploading, settledInputs, tieOf, toInput } from "./pending.ts";
 import { snapshotOf } from "./snapshot.ts";
 import {
   type Action,
@@ -1747,6 +1750,19 @@ describe("attachments", () => {
     expect(s.local.a?.attachments.map((x) => x.key)).toEqual(["k3", "p1", "k2"]);
     s = run([{ a: "attach", id: "a", items: [{ ...drawn, key: "k4" }], over: "k1" }], s);
     expect(s.local.a?.attachments.map((x) => x.key)).toEqual(["k3", "p1", "k2", "k4"]);
+  });
+  test("a chip can join directly behind another, and joins the end when that one has gone", () => {
+    const shot = { ...img, key: "k3", shows: ["#buy"], drawn: "outline" as const };
+    let s = run([hello(wt("a")), { a: "attach", id: "a", items: [img, paste, { ...img, key: "k2" }] }]);
+    s = run([{ a: "attach", id: "a", items: [shot], after: "k1" }], s);
+    expect(s.local.a?.attachments.map((x) => x.key)).toEqual(["k1", "k3", "p1", "k2"]);
+    s = run([{ a: "attach", id: "a", items: [{ ...shot, key: "k4" }], after: "nobody" }], s);
+    expect(s.local.a?.attachments.map((x) => x.key)).toEqual(["k1", "k3", "p1", "k2", "k4"]);
+    // what ties a picture to its element goes to the wire with it, and to the picture drawn over it
+    expect(toInput(s.local.a!.attachments[1]!)).toMatchObject({ shows: ["#buy"], drawn: "outline" });
+    expect(tieOf(s.local.a!.attachments, "k3")).toEqual({ shows: ["#buy"], drawn: "outline" });
+    expect(tieOf(s.local.a!.attachments, "k1")).toEqual({});
+    expect(tieOf(s.local.a!.attachments, "p1")).toEqual({});
   });
   const file = { kind: "file" as const, upload: "u2", name: "run.jsonl", bytes: 9, text: true };
   test("an upload's chip is up while its bytes travel, settles when they land, and stays off if taken off", () => {
@@ -4295,6 +4311,120 @@ describe("attach a pick", () => {
     expect(attachMark(store, "gone-1", [picked])).toBeNull();
     expect(store.getState().marking).toBe(false);
   });
+  test("a pick answers with its box and its chip's key, and with nothing when no chip went in", () => {
+    const store = createStore(run([hello(wt("a"))]));
+    const at = attachPick(store, "a", picked);
+    expect(at).toEqual({ boxId: "a", key: store.getState().local.a?.attachments[0]?.key ?? "" });
+    expect(attachPick(store, "a", picked)).toBeNull();
+    expect(attachPick(store, "gone-1", picked)).toBeNull();
+  });
+
+  describe("with its picture", () => {
+    const shotImg = { kind: "image" as const, name: "preview.png", mimeType: "image/png" as const, upload: "u9" };
+    const paste = { kind: "paste" as const, key: "p1", text: "a", chars: 1, lines: 1, preview: "a" };
+    /** a page that draws when told to, and a box that takes the picture the way the real one does */
+    const page = (drawn: Partial<Drawn> = { box: [10, 20, 30, 40], across: 1265 }) => {
+      const asked: Array<Shot | undefined> = [];
+      let land: (d: Drawn) => void = () => {};
+      let fail: (e: Error) => void = () => {};
+      const d: PickShotDeps = {
+        shot: (_id, how) => {
+          asked.push(how);
+          return new Promise<Drawn>((resolve, reject) => {
+            land = resolve;
+            fail = reject;
+          });
+        },
+        outlined: async (shot) => ({ blob: shot.blob, stroked: !!shot.box }),
+        attach: async (store, boxId, blob, name = "preview.png", how = {}) => {
+          const { after, still, ...tie } = how;
+          if (still && !still()) return;
+          const item = { ...shotImg, name, key: "shot", bytes: blob.size, width: 2, height: 1, ...tie };
+          store.dispatch({ a: "attach", id: boxId, items: [item], after });
+        },
+        accent: "#fa891e",
+      };
+      const draw = (warnings: string[] = []) => land({ blob: new Blob(["png"]), warnings, ...drawn });
+      return { asked, d, draw, fail: (text: string) => fail(new Error(text)) };
+    };
+    const keys = (store: ReturnType<typeof createStore>) =>
+      store.getState().local.a?.attachments.map((x) => x.kind) ?? [];
+
+    test("the element is in the box at once, and its picture joins it there, named for it and outlined", async () => {
+      const store = createStore(run([hello(wt("a"))]));
+      const { asked, d, draw } = page();
+      const done = shootPick(store, "a", picked, d);
+      expect(keys(store)).toEqual(["pick"]);
+      expect(asked).toEqual([{ outline: "main > button" }]);
+      // something attached while the page was drawing does not come between the two
+      store.dispatch({ a: "attach", id: "a", items: [paste] });
+      draw();
+      await done;
+      expect(keys(store)).toEqual(["pick", "image", "paste"]);
+      expect(store.getState().local.a?.attachments[1]).toMatchObject({ shows: ["main > button"], drawn: "outline" });
+    });
+    test("a picture the element could not be found in still goes, and says nothing was drawn on it", async () => {
+      const store = createStore(run([hello(wt("a"))]));
+      const { d, draw } = page({ across: 1265 });
+      const done = shootPick(store, "a", picked, d);
+      draw(["iframe-cross-origin"]);
+      await done;
+      const image = store.getState().local.a?.attachments[1];
+      expect(image).toMatchObject({ shows: ["main > button"] });
+      expect(image).not.toHaveProperty("drawn");
+      expect(store.getState().local.a?.notice).toBe("not in the picture: a frame from another site");
+    });
+    test("an element taken off, or sent, while the page was drawing gets no picture and no word of it", async () => {
+      const store = createStore(run([hello(wt("a"))]));
+      const { d, draw } = page();
+      const done = shootPick(store, "a", picked, d);
+      store.dispatch({ a: "clear-attachments", id: "a" });
+      // the same element picked again is another chip: the first picture is not its picture
+      const again = page();
+      const second = shootPick(store, "a", picked, again.d);
+      draw(["iframe-cross-origin"]);
+      await done;
+      expect(keys(store)).toEqual(["pick"]);
+      expect(store.getState().local.a?.notice).toBeUndefined();
+      again.draw();
+      await second;
+      expect(keys(store)).toEqual(["pick", "image"]);
+    });
+    test("a page that draws no picture leaves the element alone in the box, with the reason", async () => {
+      const store = createStore(run([hello(wt("a"))]));
+      const { d, fail } = page();
+      const done = shootPick(store, "a", picked, d);
+      fail("the page did not draw its picture");
+      await done;
+      expect(keys(store)).toEqual(["pick"]);
+      expect(store.getState().local.a?.notice).toBe("the page did not draw its picture");
+      // and nothing is said under a box the element has left
+      const gone = page();
+      const second = shootPick(store, "a", { ...picked, selector: "nav" }, gone.d);
+      store.dispatch({ a: "clear-attachments", id: "a" });
+      gone.fail("the page did not draw its picture");
+      await second;
+      expect(store.getState().local.a?.notice).toBeUndefined();
+    });
+    test("no picture is asked for an element already waiting, or for a box with no room for one", async () => {
+      const full = Array.from({ length: ATTACHMENT_LIMITS.image }, (_, i) => ({
+        ...shotImg,
+        key: `i${i}`,
+        bytes: 1,
+        width: 2,
+        height: 1,
+      }));
+      const store = createStore(run([hello(wt("a")), { a: "attach", id: "a", items: full }]));
+      const { asked, d } = page();
+      await shootPick(store, "a", picked, d);
+      await shootPick(store, "a", picked, d);
+      expect(asked).toEqual([]);
+      expect(keys(store).filter((k) => k === "pick")).toEqual(["pick"]);
+      // the element is what was asked for: no line about images under the box
+      expect(store.getState().local.a?.notice).toBeUndefined();
+    });
+  });
+
   describe("at three widths", () => {
     const page = (fail?: number) => {
       const asked: number[] = [];

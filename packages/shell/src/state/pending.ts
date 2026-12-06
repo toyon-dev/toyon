@@ -55,17 +55,36 @@ export function toInput(a: PendingAttachment): AttachmentInput {
 export const settledInputs = (list: readonly PendingAttachment[]): AttachmentInput[] =>
   list.filter((a) => !isUploading(a)).map(toInput);
 
+/** where an attachment joins a box's list when that is not its end: in place of the chip keyed
+ * `over`, or directly behind the chip keyed `after` */
+export type Place = { over?: string; after?: string };
+
 /** A box's list with `items` joining it: after what is waiting, or where the chip keyed `over`
- * stands, which they replace. A picture drawn on keeps the place and the number of the one it
- * was drawn from. With that chip gone meanwhile they join at the end, like any other. */
+ * stands, which they replace, or directly behind the chip keyed `after`. A picture drawn on keeps
+ * the place and the number of the one it was drawn from, and a picture of a picked element stands
+ * next to it whatever was attached while it was being drawn. With the chip they name gone
+ * meanwhile they join at the end, like any other. */
 export function attachedOver(
   list: readonly PendingAttachment[],
   items: readonly PendingAttachment[],
-  over?: string,
+  { over, after }: Place = {},
 ): PendingAttachment[] {
   const at = over === undefined ? -1 : list.findIndex((a) => a.key === over);
-  if (at < 0) return [...list, ...items];
-  return [...list.slice(0, at), ...items, ...list.slice(at + 1)];
+  if (at >= 0) return [...list.slice(0, at), ...items, ...list.slice(at + 1)];
+  const behind = after === undefined ? -1 : list.findIndex((a) => a.key === after);
+  if (behind < 0) return [...list, ...items];
+  return [...list.slice(0, behind + 1), ...items, ...list.slice(behind + 1)];
+}
+
+/** what ties a picture of the preview to the picked elements it was taken with */
+export type ShotTie = Pick<ImageInput, "shows" | "drawn">;
+
+/** the tie of the picture keyed `key` in `list`, for the picture that takes its place: one drawn
+ * on with the pen is still the picture of its element */
+export function tieOf(list: readonly PendingAttachment[], key: string): ShotTie {
+  const a = list.find((item) => item.key === key);
+  if (a?.kind !== "image") return {};
+  return { ...(a.shows ? { shows: a.shows } : {}), ...(a.drawn ? { drawn: a.drawn } : {}) };
 }
 
 let keySeq = 0;

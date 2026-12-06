@@ -5,7 +5,7 @@
 // arrive from a browser (public internet in cloud mode) and are validated before any handler runs.
 
 import { z } from "zod";
-import { ATTACHMENTS_PER_MESSAGE, limitMessage, overLimit } from "../attachment.ts";
+import { ATTACHMENT_LIMITS, ATTACHMENTS_PER_MESSAGE, limitMessage, overLimit, SHOT_MARKS } from "../attachment.ts";
 import { cachePathReason } from "../cache.ts";
 import { previewProc, runFrom, runPaths, runRemotes } from "../config.ts";
 import type { PairedMachine, Remote, TailscaleReadiness } from "../daemon.ts";
@@ -444,6 +444,13 @@ const imageInputSchema = z.object({
   bytes: z.number().int().min(1).max(IMAGE_MAX_BYTES),
   width: z.number().int().min(1).max(IMAGE_MAX_EDGE),
   height: z.number().int().min(1).max(IMAGE_MAX_EDGE),
+  /** the picked elements this picture was taken with, each by its selector: what a pick or a mark
+   * of the preview attached beside it. The picture names its elements and not the other way
+   * round, because an image's number changes when its message is said again and a selector
+   * does not. */
+  shows: z.array(z.string()).max(ATTACHMENT_LIMITS.pick).optional(),
+  /** what Toyon drew on the picture, so the agent does not take it for the page's own */
+  drawn: z.enum(SHOT_MARKS).optional(),
 });
 
 /** the file and lines a selection copied in the editor came from */

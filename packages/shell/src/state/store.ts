@@ -1927,8 +1927,8 @@ export type Action =
   /** a hit picked in the chats palette: mark its row, and bring it up once the chat has it */
   | { a: "reveal"; id: string; seq: number }
   /** attachments joining a composer box, after whatever is already waiting there, or in place of
-   * the chip keyed `over` */
-  | { a: "attach"; id: string; items: PendingAttachment[]; over?: string }
+   * the chip keyed `over`, or directly behind the chip keyed `after` */
+  | { a: "attach"; id: string; items: PendingAttachment[]; over?: string; after?: string }
   /** an upload landed: the placeholder with this key becomes the attachment the daemon now holds */
   | { a: "attached"; id: string; key: string; item: PendingAttachment }
   /** this much of an upload's bytes has gone, in whole percent */
@@ -2718,7 +2718,7 @@ function reduce(s: State, action: Action): State {
       return withLocal(revealChat(s), action.id, ({ notice: _notice, ...l }) => ({
         // attaching is writing the message, which answers the notice the way typing does
         ...l,
-        attachments: attachedOver(l.attachments, action.items, action.over),
+        attachments: attachedOver(l.attachments, action.items, { over: action.over, after: action.after }),
       }));
     case "upload-progress":
       if (!s.local[action.id]?.attachments.some((a) => a.key === action.key && isUploading(a))) return s;

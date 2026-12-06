@@ -1878,6 +1878,14 @@
       flex: none;
     }
   }
+  /* a picked element with the picture taken of it: the image row, where the thumbnail alone opens
+     the picture and the element's words stand beside it with links of their own. The link is as
+     wide as its thumbnail and ends there, whatever follows it; the words take the rest of the row. */
+  .shot-chip .chip-link {
+    flex: none;
+    margin-inline-end: 0;
+    padding-inline-end: 0;
+  }
   /* what the hovered chip stands for at a readable size, floated off the transcript's edge onto the
      preview (ChipPeek.tsx places it). The menu's box, as every float is; an image fills it to the
      frame. It takes no pointer: clamped over the chat when there is no room beside it, it must not

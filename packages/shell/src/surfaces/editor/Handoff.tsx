@@ -43,6 +43,8 @@ import { ImageChip } from "../chat/ImageChip.tsx";
 import { useMarkdown } from "../chat/markdown.ts";
 import { PasteChip } from "../chat/PasteChip.tsx";
 import { PickChip } from "../chat/PickChip.tsx";
+import { ShotChip } from "../chat/ShotChip.tsx";
+import { units } from "../chat/tied.ts";
 import { WorktreeChip } from "../chat/WorktreeChip.tsx";
 import { dotClass } from "../util.ts";
 import { MarkdownPreview } from "./MarkdownPreview.tsx";
@@ -52,8 +54,20 @@ function Chips({ refs, worktreeId }: { refs: AttachmentRef[]; worktreeId: string
   if (refs.length === 0) return null;
   return (
     <div className="editor-piece-chips">
-      {refs.map((a) =>
-        a.kind === "image" ? (
+      {units(refs).map((unit) => {
+        if (unit.kind === "shot") {
+          const { pick, image } = unit;
+          return (
+            <ShotChip
+              key={`shot-${pick.n}`}
+              className="in-chat"
+              pick={pick}
+              picture={{ ...image, src: urls.attachment(worktreeId, image.file) }}
+            />
+          );
+        }
+        const a = unit.item;
+        return a.kind === "image" ? (
           <ImageChip
             key={`image-${a.n}`}
             className="in-chat"
@@ -86,8 +100,8 @@ function Chips({ refs, worktreeId }: { refs: AttachmentRef[]; worktreeId: string
           />
         ) : (
           <PickChip key={`pick-${a.n}`} className="in-chat" pick={a} worktreeId={worktreeId} />
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }

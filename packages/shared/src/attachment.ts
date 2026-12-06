@@ -11,6 +11,11 @@ export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 export const ATTACHMENT_LIMITS: Readonly<Record<AttachmentKind, number>> = { image: 6, paste: 4, file: 8, pick: 8 };
 export const ATTACHMENTS_PER_MESSAGE = ATTACHMENT_KINDS.reduce((sum, k) => sum + ATTACHMENT_LIMITS[k], 0);
 
+/** what Toyon draws on a picture of the preview: an outline round the element a pick named, or a
+ * ring where a mark was clicked */
+export const SHOT_MARKS = ["outline", "ring"] as const;
+export type ShotMark = (typeof SHOT_MARKS)[number];
+
 /** what a person calls one of a kind, in a sentence */
 const KIND_NOUN: Readonly<Record<AttachmentKind, string>> = {
   image: "image",

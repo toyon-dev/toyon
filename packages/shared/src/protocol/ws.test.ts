@@ -252,6 +252,14 @@ describe("parseClientMsg", () => {
     expect(chat([{ ...image, upload: undefined, data: "UE5H" }]).ok).toBe(false);
     expect(chat([{ ...image, upload: "../x" }]).ok).toBe(false);
     expect(chat([{ ...image, mimeType: "image/svg+xml" }]).ok).toBe(false);
+    // a picture of the preview names the picked elements it was taken with and what was drawn on it
+    const tied = chat([{ ...image, shows: ["#buy"], drawn: "outline" }]);
+    expect(tied.ok && tied.msg.t === "chat" && tied.msg.attachments?.[0]).toMatchObject({
+      shows: ["#buy"],
+      drawn: "outline",
+    });
+    expect(chat([{ ...image, shows: Array(ATTACHMENT_LIMITS.pick + 1).fill("div") }]).ok).toBe(false);
+    expect(chat([{ ...image, drawn: "arrow" }]).ok).toBe(false);
     expect(chat([{ ...image, bytes: IMAGE_MAX_BYTES + 1 }]).ok).toBe(false);
     expect(chat([{ ...file, bytes: UPLOAD_MAX_BYTES + 1 }]).ok).toBe(false);
     expect(chat([{ ...file, name: "" }]).ok).toBe(false);

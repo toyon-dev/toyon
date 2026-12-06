@@ -1,8 +1,7 @@
-import { isBusy, isLead, isOwned, parseBridgeMsg } from "@toyon/shared";
+import { accentOf, isBusy, isLead, isOwned, parseBridgeMsg } from "@toyon/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { previewBus } from "../../app/previewBus.ts";
 import { nextSeq } from "../../state/actions/file.ts";
-import { attachPick } from "../../state/attach.ts";
 import {
   useDispatch,
   useMachine,
@@ -36,6 +35,7 @@ import { useDragResize, usePersisted } from "../../ui/hooks.ts";
 import { hasToken } from "../../ws.ts";
 import { createAsks } from "./asks.ts";
 import { Mark } from "./Mark.tsx";
+import { outlined, shootPick } from "./pickShot.ts";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 
 /** how long a preview sent to a path has to say it got there: a cold route compiles first */
@@ -81,7 +81,7 @@ function routeUrl(path: string, base: string): string | null {
 import { previewsGated, useGrantedUrls } from "../../state/previewGrant.ts";
 import { View } from "../../ui/View.tsx";
 import { ChatPanel } from "../chat/ChatPanel.tsx";
-import { fadeFileDrag, fileDrop, noteFileDrag, plainDrop } from "../chat/useIntake.ts";
+import { attachShot, fadeFileDrag, fileDrop, noteFileDrag, plainDrop } from "../chat/useIntake.ts";
 import { DesignPane } from "../design/DesignPane.tsx";
 import { EditorPane } from "../editor/EditorPane.tsx";
 import { Overlays } from "../overlays/Overlays.tsx";
@@ -360,7 +360,16 @@ export function Center({
               // the page recorded no file: the daemon searches the source for what the element shows,
               // and its answer carries this seq so a file opened meanwhile is not taken over
               else sock?.send({ t: "find-element", worktreeId: id, seq: nextSeq(), element: pick.element });
-            } else attachPick(store, id, pick);
+            }
+            // the element into the box, and the page asked for its picture with the element found
+            // in it. Read here and not held: the bus has its real `shot` only once this effect ran.
+            else
+              void shootPick(store, id, pick, {
+                shot: previewBus.shot,
+                outlined,
+                attach: attachShot,
+                accent: accentOf(themeRef.current),
+              });
             break;
           }
           case "pick-cancel":

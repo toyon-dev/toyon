@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { previewBus } from "../../app/previewBus.ts";
-import { attachMark, noticeIn } from "../../state/attach.ts";
+import { attachMark, noticeIn, pickKey } from "../../state/attach.ts";
 import { useDispatch, useStore, useStoreInstance } from "../../state/context.tsx";
 import type { MarkMode } from "../../state/store.ts";
 import { useOnChange } from "../../ui/hooks.ts";
@@ -45,7 +45,9 @@ export function useMark(
       // box either way, with the reason beside them
       const picture = previewBus.shot(frameId).then(async (shot) => {
         const canvas = await canvasOf(shot.blob);
-        const scale = canvas.width / frame.getBoundingClientRect().width;
+        // by the picture's own width where the page says it: the frame's counts a scrollbar the
+        // picture leaves out, and a mark near the far edge would land short of where it was made
+        const scale = canvas.width / (shot.across ?? frame.getBoundingClientRect().width);
         if (mark.kind === "point") drawRing(canvas.getContext("2d")!, mark.at, scale, color);
         const cropped =
           mark.kind === "box" ? cut(canvas, cropOf(mark.box, scale, canvas.width, canvas.height)) : canvas;
@@ -61,8 +63,15 @@ export function useMark(
           if (!boxId) return;
           attached?.();
           if (made instanceof Error) return noticeIn(store, boxId, made.message);
+          // the picture names the elements it was taken with, and stands behind the one it is
+          // the picture of, so the two read as one thing in the box and to the agent
+          const [only, ...more] = named;
+          await attachShot(store, boxId, made.blob, "preview.png", {
+            ...(only ? { shows: named.map((el) => el.selector) } : {}),
+            ...(mark.kind === "point" ? { drawn: "ring" as const } : {}),
+            after: only && !more.length ? pickKey(store.getState(), boxId, only.selector) : undefined,
+          });
           // said once the chip is in: attaching clears what the box said
-          await attachShot(store, boxId, made.blob);
           if (made.said) noticeIn(store, boxId, made.said);
         },
       );

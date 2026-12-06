@@ -55,6 +55,8 @@ import { PasteChip } from "./PasteChip.tsx";
 import { PickChip } from "./PickChip.tsx";
 import { isBlank } from "./recall.ts";
 import { cachedRows, type RowCache } from "./rowCache.ts";
+import { ShotChip } from "./ShotChip.tsx";
+import { units } from "./tied.ts";
 import { useFold } from "./useFold.ts";
 import { chatPanel } from "./useIntake.ts";
 
@@ -87,15 +89,40 @@ function QueuedChips({
   onOpen: (path: string, line: number) => void;
 }) {
   const urls = useUrls();
+  // numbered on the list as it is sent, whatever is drawn as one chip
+  const numberOf = new Map(numbered(items, next));
+  const srcOf = (a: Extract<(typeof items)[number], { kind: "image" }>) =>
+    ("local" in a && a.local) || urls.upload(a.upload);
   return (
     <AttachmentSet>
       <div className="msg-attachments">
-        {numbered(items, next).map(([a, n]) =>
-          a.kind === "image" ? (
+        {units(items).map((unit) => {
+          if (unit.kind === "shot") {
+            const { pick, image } = unit;
+            return (
+              <ShotChip
+                key={`shot-${numberOf.get(pick)}`}
+                className="in-chat"
+                pick={pick}
+                picture={{
+                  src: srcOf(image),
+                  n: numberOf.get(image) ?? 0,
+                  name: image.name,
+                  width: image.width,
+                  height: image.height,
+                  progress: "progress" in image ? image.progress : undefined,
+                }}
+                onOpen={onOpen}
+              />
+            );
+          }
+          const a = unit.item;
+          const n = numberOf.get(a) ?? 0;
+          return a.kind === "image" ? (
             <ImageChip
               key={`image-${n}`}
               className="in-chat"
-              src={("local" in a && a.local) || urls.upload(a.upload)}
+              src={srcOf(a)}
               n={n}
               name={a.name}
               width={a.width}
@@ -124,8 +151,8 @@ function QueuedChips({
             />
           ) : (
             <PickChip key={`pick-${n}`} className="in-chat" pick={a} worktreeId={worktreeId} onOpen={onOpen} />
-          ),
-        )}
+          );
+        })}
       </div>
     </AttachmentSet>
   );

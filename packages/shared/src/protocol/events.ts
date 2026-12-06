@@ -1,6 +1,7 @@
 // Agent stream events: the daemon's ACP session maps session/update notifications onto these, and
 // the transcript JSONL stores them, so the shape is the ACP one with the fields the shell renders.
 
+import type { ShotMark } from "../attachment.ts";
 import type { LandMark, PermissionMode, ReviewFlag } from "../model.ts";
 
 /** the tool name on a command the person ran from the composer (`!ls`): the daemon records it on
@@ -163,6 +164,10 @@ export interface ImageRef {
   height: number;
   /** basename under the store's <worktreeId>/ directory */
   file: string;
+  /** the picked elements of the same message this picture was taken with, by selector */
+  shows?: string[];
+  /** what Toyon drew on it */
+  drawn?: ShotMark;
 }
 
 /** a picture a tool call returned: a read of a screenshot, a command that printed an image. The

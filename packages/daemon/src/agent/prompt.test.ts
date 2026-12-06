@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ContentBlock } from "@agentclientprotocol/sdk/unstable";
+import type { PickRef } from "@toyon/shared";
 import {
   ambientBlock,
   buildPrompt,
@@ -9,6 +10,7 @@ import {
   handoffActedPrompt,
   handoffDeclinedContext,
   handoffDeclinedPrompt,
+  imageCaption,
   pasteCaption,
   pickCaption,
   pieceAskPrompt,
@@ -944,6 +946,69 @@ describe("buildPrompt", () => {
     expect(pasteCaption({ ...paste, source: { ...source, endLine: 12, ref: "3de79ed0aa" } })).toBe(
       "Pasted text 1 (copied from line 12 of src/App.tsx at commit 3de79ed)",
     );
+  });
+});
+
+describe("a picture of the preview and the picked elements beside it", () => {
+  const shot = (tie: { shows?: string[]; drawn?: "outline" | "ring" }, ...picks: PickRef[]) =>
+    heads2(
+      buildPrompt("", undefined, undefined, [
+        ...picks.map((p) => ({ kind: "pick" as const, ref: p })),
+        { ...image, ref: { ...ref, ...tie } },
+      ]),
+    );
+  /** the image caption's lines after its label */
+  const heads2 = (blocks: ContentBlock[]) =>
+    blocks.flatMap((b) => (b.type === "text" && b.text.startsWith("Image 2:") ? b.text.split("\n").slice(1) : []));
+  const label = "Image 2: shot.png (10×5), saved at /store/wt/2.png";
+
+  test("the picture names the element it was taken with and says the outline is Toyon's", () => {
+    expect(shot({ shows: ["main > button"], drawn: "outline" }, pick)).toEqual([
+      "A picture of the preview, taken when the user picked <Button /> at src/pages/Home.tsx:40. Toyon drew the outline around the picked element; the outline is not on the page.",
+    ]);
+  });
+  test("a ring is said the same way, and a picture with nothing drawn on it says only when it was taken", () => {
+    expect(shot({ shows: ["main > button"], drawn: "ring" }, pick)).toEqual([
+      "A picture of the preview, taken when the user picked <Button /> at src/pages/Home.tsx:40. Toyon drew the ring where the user clicked; the ring is not on the page.",
+    ]);
+    expect(shot({ shows: ["main > button"] }, pick)).toEqual([
+      "A picture of the preview, taken when the user picked <Button /> at src/pages/Home.tsx:40.",
+    ]);
+  });
+  test("several elements are listed, each by the line that tells it from another of its component", () => {
+    const second = { ...pick, selector: "main > a", callLine: 52 };
+    const bare = {
+      ...pick,
+      selector: "p",
+      component: null,
+      file: null,
+      line: null,
+      callFile: null,
+      callLine: null,
+      tag: "p",
+    };
+    expect(shot({ shows: ["main > button", "main > a", "p"] }, pick, second, bare)).toEqual([
+      "A picture of the preview, taken when the user picked <Button /> at src/pages/Home.tsx:40, <Button /> at src/pages/Home.tsx:52 and <p>.",
+    ]);
+    // an element whose JSX is the file that renders it is named by that file
+    expect(shot({ shows: ["main > button"] }, { ...pick, callFile: null, callLine: null })).toEqual([
+      "A picture of the preview, taken when the user picked <Button /> at src/ui/Button.tsx:12.",
+    ]);
+  });
+  test("an element that did not come along is not named, and what was drawn is still said", () => {
+    // a piece carried the picture alone, or the ring went over bare page
+    expect(shot({ shows: ["main > button"], drawn: "ring" })).toEqual([
+      "Toyon drew the ring where the user clicked; the ring is not on the page.",
+    ]);
+    expect(shot({ shows: ["nav"] }, pick)).toEqual([]);
+    // two picks put back with one selector are one element
+    expect(shot({ shows: ["main > button"] }, pick, pick)).toEqual([
+      "A picture of the preview, taken when the user picked <Button /> at src/pages/Home.tsx:40.",
+    ]);
+  });
+  test("an image with no tie is captioned as it always was", () => {
+    expect(imageCaption(ref, "/store/wt/2.png", [pick])).toBe(label);
+    expect(imageCaption(ref, "/store/wt/2.png")).toBe(label);
   });
 });
 

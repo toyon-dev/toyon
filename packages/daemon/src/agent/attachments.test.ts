@@ -157,6 +157,16 @@ describe("AttachmentStore", () => {
     expect(again).toMatchObject({ kind: "file", name: "notes.md", bytes: 8, text: true });
     expect(await Bun.file(uploads.path(again?.kind === "file" ? again.upload : "")!).text()).toBe("# notes\n");
   });
+  test("a picture keeps the elements it was taken with, into the ref and back into a box", async () => {
+    const tie = { shows: ["#buy"], drawn: "outline" as const };
+    const stored = await store.put("wt-tie", 1, { ...(await img()), ...tie });
+    expect(stored.ref).toMatchObject(tie);
+    expect(await store.reattach("wt-tie", stored.ref)).toMatchObject({ kind: "image", ...tie });
+    // and one with none gains nothing
+    const plain = await store.put("wt-tie", 2, await img());
+    expect(plain.ref).not.toHaveProperty("shows");
+    expect(await store.reattach("wt-tie", plain.ref)).not.toHaveProperty("drawn");
+  });
   test("a picked element is its own ref and writes nothing", async () => {
     expect((await store.put("wt-3", 1, pick)).ref).toEqual({ ...pick, n: 1 });
     expect(existsSync(attachmentsDirFor(dir, "wt-3"))).toBe(false);

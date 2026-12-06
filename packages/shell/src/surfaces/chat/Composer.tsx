@@ -22,7 +22,6 @@ import {
   landPolicy,
   landWord,
   nextNumbers,
-  numbered,
   numbersAfter,
   ownedBy,
   prStanding,
@@ -33,7 +32,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "
 import { clipboardOfferDone, useCopied } from "../../app/clipboardOffer.ts";
 import { globalOfferDue } from "../../app/globalInstall.ts";
 import { installOfferDone, installOfferDue, useInstallOffered, useInstallPrompt } from "../../app/installOffer.ts";
-import { previewBus, toggleMark, togglePick } from "../../app/previewBus.ts";
+import { toggleMark } from "../../app/previewBus.ts";
 import { installMsg } from "../../state/actions/agent.ts";
 import { copyText } from "../../state/actions/deps.ts";
 import { daemonHost, openedOnDaemonMachine } from "../../state/actions/editor.ts";
@@ -43,7 +42,6 @@ import { terminalItems } from "../../state/actions/proc.ts";
 import { archiveWorktrees, shipOp } from "../../state/actions/worktree.ts";
 import { spliceWords, takeBackQueued, toInput } from "../../state/attach.ts";
 import { useDispatch, useSock, useStore, useStoreInstance } from "../../state/context.tsx";
-import { openSource } from "../../state/openSource.ts";
 import { fillFrame, type HeldFrame } from "../../state/outbox.ts";
 import { isUploading } from "../../state/pending.ts";
 import {
@@ -99,15 +97,14 @@ import {
   verdictLine,
 } from "../recap.ts";
 import { runLine, runOf, runTicking, useLastingRun } from "../runs.ts";
-import { ago, chord, commandSource, folderList, pickLabel, procTrouble } from "../util.ts";
-import { AttachmentSet } from "./AttachmentSet.tsx";
+import { ago, chord, commandSource, folderList, procTrouble } from "../util.ts";
 import { agentReadiness } from "./agentReady.ts";
 import { answerLines, answered as hasAnswer, stoppedAsk } from "./ask.ts";
+import { BoxChips } from "./BoxChips.tsx";
 import { ComposerOffer } from "./ComposerOffer.tsx";
 import { cardLine, openCard } from "./cards.ts";
 import { caretAtPoint, takeCarried } from "./carried.ts";
 import { chatLink, openChatLink } from "./chatLink.ts";
-import { DraftChip } from "./DraftChip.tsx";
 import { GlobalInstallOffer } from "./GlobalInstallOffer.tsx";
 import { HandoffCard } from "./HandoffCard.tsx";
 import { hereWaits, openHandoff, ownParts } from "./handoff.ts";
@@ -133,7 +130,6 @@ import {
 } from "./ownCommands.ts";
 import { ownsNotice } from "./ownsNotice.ts";
 import { PermissionCard } from "./PermissionCard.tsx";
-import { PickChip } from "./PickChip.tsx";
 import { commandAsPath, type PathRow, pathRows, pathWritten, unescapePath } from "./pathComplete.ts";
 import { QuestionCard } from "./QuestionCard.tsx";
 import { type Step, stepWalk, type WalkKey } from "./recall.ts";
@@ -257,7 +253,7 @@ function insertionFor(r: Row): string {
 }
 
 /** The message box: the text (kept per row), picked-element, image and paste attachments, the row
- * saying what runs where the message goes, and the per-worktree tools (terminal, element picker).
+ * saying what runs where the message goes, and the per-worktree tools (terminal, the mark).
  *
  * Three ways to send from here. A message to the worktree's own agent. The lead row's message,
  * where `draft` is set, which starts a worktree: the row itself becomes it when it is the spare,
@@ -351,11 +347,11 @@ export function Composer({
   const parked = card ? (cardParked === card.id ? card : null) : stopped && !revived ? stopped : null;
   const cardRef = useRef<HTMLDivElement>(null);
   const touch = useTouch();
-  // the frame on screen: while drafting the lead's own preview, which is what the picker picks
-  // from and the page context describes
+  // the frame on screen: while drafting the lead's own preview, which is what the mark is made
+  // over and the page context describes
   const frameId = usePreviewId();
   const page = useLocalField(frameId, "page");
-  // a project with nothing to run has no page to pick from, so the picker's button goes
+  // a project with nothing to run has no page to mark, so the mark's button goes
   const chatCentred = useChatCentred();
   const copied = useCopied();
   const installPrompt = useInstallPrompt();
@@ -1684,32 +1680,13 @@ export function Composer({
           `!` mode: a command takes no attachment either (send leaves them for the next message),
           and chips over a command read as going with it. They are back once the `!` goes. */}
       {boxId && !cardUp && shellCmd === null && (
-        <AttachmentSet>
-          {numbered(attachments, numbersAfter(nextNumbers(sentBefore), queued)).map(([item, n]) => {
-            const detach = () => dispatch({ a: "detach", id: boxId, key: item.key });
-            if (item.kind !== "pick")
-              return <DraftChip key={item.key} item={item} n={n} boxId={boxId} onRemove={detach} />;
-            return (
-              <PickChip
-                key={item.key}
-                pick={item}
-                tipText={item.html}
-                onHover={(entering) =>
-                  frameId &&
-                  previewBus.post(
-                    frameId,
-                    entering
-                      ? { type: "highlight-selector", selector: item.selector, label: pickLabel(item) }
-                      : { type: "highlight-clear" },
-                  )
-                }
-                worktreeId={id}
-                onOpen={(path, line) => id && openSource(store, sock, id, path, line)}
-                onRemove={detach}
-              />
-            );
-          })}
-        </AttachmentSet>
+        <BoxChips
+          items={attachments}
+          next={numbersAfter(nextNumbers(sentBefore), queued)}
+          boxId={boxId}
+          frameId={frameId}
+          worktreeId={id}
+        />
       )}
       {menuOpen && trigger && (
         <InlinePicker
@@ -2229,19 +2206,9 @@ export function Composer({
                 )}
               />
             )}
-            {!greenfield && !chatCentred && !outside && !onScreen && !project && (
-              <IconButton
-                icon="pick"
-                label="Pick an element on the page to attach"
-                hint={chord("pick")}
-                // the chat's verb only: ⌘I has its own button at the end of the route bar, and a press
-                // here while that one is armed swaps to this verb in place rather than stacking
-                on={picking === "chat"}
-                disabled={!frameId}
-                onClick={() => frameId && togglePick(frameId, picking, dispatch, "chat")}
-              />
-            )}
-            {/* the key beside it is the other way in: held over the page, with no button pressed */}
+            {/* The one button for pointing at the page: the picker's chat verb is on its chord and in
+              the palette. The key beside it is the other way in: held over the page, with no
+              button pressed. */}
             {!greenfield && !chatCentred && !outside && !onScreen && !project && (
               <IconButton
                 icon="mark"

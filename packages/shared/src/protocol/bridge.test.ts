@@ -73,6 +73,11 @@ describe("bridge messages", () => {
       warnings: [],
       error: "policy",
     });
+    // an ask that named an element: where it stands, and the width the box is measured against
+    expect(
+      parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, warnings: [], across: 1265, box: [10, 20, 30, 40] }),
+    ).toEqual({ type: "shot", id: 4, blob, warnings: [], across: 1265, box: [10, 20, 30, 40] });
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, warnings: [], box: [10, 20, 30] })).toBeNull();
     // bounded: the page is untrusted
     expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob: "png", warnings: [] })).toBeNull();
     expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, warnings: Array(25).fill("x") })).toBeNull();

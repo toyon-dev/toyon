@@ -15,6 +15,7 @@ import type {
   ProcState,
   ProcStatus,
   PrState,
+  ShotMark,
 } from "@toyon/shared";
 import { attachmentLabel, clipOutput, fmtBytes, lineSpan, makesProject, upOrComing } from "@toyon/shared";
 import { expandTilde } from "../repos/browse.ts";
@@ -937,8 +938,42 @@ export function standingContext(s: WorkStanding | null): string | undefined {
 
 /** what the model reads as an image's label: its session number (how the user will refer to it
  * later), where it came from, and where the stored copy is, for a tool that wants the file */
-export function imageCaption(ref: ImageRef, path: string): string {
-  return `${attachmentLabel("image", ref.n)}: ${ref.name} (${ref.width}×${ref.height}), saved at ${path}`;
+export function imageCaption(ref: ImageRef, path: string, picks: readonly PickRef[] = []): string {
+  const label = `${attachmentLabel("image", ref.n)}: ${ref.name} (${ref.width}×${ref.height}), saved at ${path}`;
+  const about = shotNote(ref, picks);
+  return about ? `${label}\n${about}` : label;
+}
+
+/** What Toyon drew on a picture of the preview, said so the agent does not go looking for an
+ * orange border in the page's styles. */
+const DRAWN: Readonly<Record<ShotMark, string>> = {
+  outline: "Toyon drew the outline around the picked element; the outline is not on the page.",
+  ring: "Toyon drew the ring where the user clicked; the ring is not on the page.",
+};
+
+const listed = (names: readonly string[]): string =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+
+/** What a picture of the preview has to do with the picked elements beside it: which of them it
+ * was taken with, and what on it is Toyon's. `picks` are the ones the agent is sent with this
+ * image, so an element that did not come along is never named. It says when the picture was taken
+ * and not what it shows: an element is outlined only where the page could find it again, and the
+ * sentence has to hold for the ones it could not. */
+function shotNote(ref: ImageRef, picks: readonly PickRef[]): string {
+  const shows = new Set(ref.shows);
+  const names = [...new Set(picks.filter((p) => shows.has(p.selector)).map(pickName))];
+  const taken = names.length ? `A picture of the preview, taken when the user picked ${listed(names)}.` : "";
+  return [taken, ref.drawn ? DRAWN[ref.drawn] : ""].filter(Boolean).join(" ");
+}
+
+const at = (file: string, line: number | null) => `${file}${line ? `:${line}` : ""}`;
+const tagged = (ref: PickRef) => (ref.component ? `<${ref.component} />` : `<${ref.tag}>`);
+
+/** a picked element as another caption names it: what its own caption leads with, and the line
+ * that tells it from another of the same component */
+function pickName(ref: PickRef): string {
+  const file = ref.callFile ?? ref.file;
+  return file ? `${tagged(ref)} at ${at(file, ref.callFile ? ref.callLine : ref.line)}` : tagged(ref);
 }
 
 /** A file is named by where its copy is stored, for the agent's own tools. No resource link
@@ -967,8 +1002,7 @@ export function pasteCaption(ref: PasteRef): string {
  * numbered: a component and its file are already a name. Both files, and which is which: the JSX
  * alone sends the agent into the shared component when the line to change is the one that writes it. */
 export function pickCaption(ref: PickRef): string {
-  const at = (file: string, line: number | null) => `${file}${line ? `:${line}` : ""}`;
-  const what = ref.component ? `<${ref.component} />` : `<${ref.tag}>`;
+  const what = tagged(ref);
   const where = ref.callFile
     ? ` used at ${at(ref.callFile, ref.callLine)}${ref.file ? `, its own JSX at ${at(ref.file, ref.line)}` : ""}`
     : ref.file
@@ -1004,7 +1038,9 @@ export function buildPrompt(
     blocks.push(textBlock(text));
     if (prefix) blocks.push(textBlock(prefix));
   }
-  for (const a of attachments) blocks.push(...attachmentBlocks(a));
+  // the picked elements going out with this message: a picture names the ones it was taken with
+  const picks = attachments.flatMap((a) => (a.kind === "pick" ? [a.ref] : []));
+  for (const a of attachments) blocks.push(...attachmentBlocks(a, picks));
   const body = [prefix, text].filter(Boolean).join("\n\n");
   if (!leads && body) blocks.push(textBlock(body));
   if (context && !leads) blocks.push(textBlock(context));
@@ -1013,11 +1049,11 @@ export function buildPrompt(
 
 const textBlock = (text: string): ContentBlock => ({ type: "text", text });
 
-function attachmentBlocks(a: Stored): ContentBlock[] {
+function attachmentBlocks(a: Stored, picks: readonly PickRef[]): ContentBlock[] {
   switch (a.kind) {
     case "image":
       return [
-        textBlock(imageCaption(a.ref, a.path)),
+        textBlock(imageCaption(a.ref, a.path, picks)),
         { type: "image", mimeType: a.ref.mimeType, data: a.bytes.toString("base64") },
       ];
     case "paste":

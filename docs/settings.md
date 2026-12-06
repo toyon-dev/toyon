@@ -151,6 +151,8 @@ A `run` command must stay in the foreground and listen on `$PORT`. How it reload
 - Each command gets the addresses of the others: `<NAME>_URL` and `VITE_<NAME>_URL`, plus `API_URL` for a command named `api`. An address stays the same for the copy's life, whether the command runs in the copy, on main or at a remote.
 - Toyon's guess adds the port flag: `--port $PORT --strictPort` for Vite, `--port $PORT` for Astro.
 - If a server starts on a different port, Toyon detects the port and the process log shows which flag to add. If it never listens, the preview shows an error.
+- The preview sends each request on with `Host: localhost:<the command's port>`. The address the browser asked is in the `Forwarded` header, for a server that writes its own address into what it serves.
+- A file the server sends compressed reaches the browser compressed, with its length.
 
 ## Start time
 

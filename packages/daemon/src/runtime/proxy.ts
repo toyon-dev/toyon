@@ -10,6 +10,7 @@
 // (`startProxy`), and in remote mode the daemon's listener routes `w<id>.<remote host>` to the same
 // handler, so a TLS front forwards one port and holds one wildcard certificate.
 
+import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib";
 import type { Remote } from "@toyon/shared";
 import type { ServerWebSocket } from "bun";
 import { door, type PreviewGate, passPreview, setsGrant } from "../core/remote.ts";
@@ -64,6 +65,61 @@ export interface PreviewOpts {
   /** with no target for a plain request, wait for one before answering with the placeholder: a
    * worktree waking up answers the page that woke it rather than making it refresh into the app */
   ready?: () => Promise<ProxyTarget | null>;
+}
+
+/** The most of a body the proxy holds whole so as to send it with its length. Past this it goes
+ * on as a stream, with none. */
+const WHOLE_MAX_BYTES = 128 * 1024 * 1024;
+
+/** The encodings the proxy can undo itself. It has to for a page, which it adds the bridge to;
+ * everything else it carries as the app sent it. */
+const DECODERS: Record<string, (bytes: Uint8Array) => Uint8Array> = {
+  gzip: gunzipSync,
+  "x-gzip": gunzipSync,
+  deflate: inflateSync,
+  br: brotliDecompressSync,
+  zstd: zstdDecompressSync,
+};
+
+/** What to ask the app for: the encodings the browser offered, less any the proxy could not undo
+ * on a page. Null when the browser offered none, and the app is then asked for none. */
+export function offered(accept: string | null): string | null {
+  const kept = (accept ?? "")
+    .split(",")
+    .map((part) => part.trim())
+    .filter((part) => {
+      const name = part.split(";")[0]?.trim().toLowerCase() ?? "";
+      return name === "identity" || name in DECODERS;
+    });
+  return kept.length > 0 ? kept.join(", ") : null;
+}
+
+/** A body with its encodings undone, last applied first; null when one of them is not the
+ * proxy's to undo or the bytes are not what the header says. */
+function decoded(bytes: Uint8Array, encoding: string | null): Uint8Array | null {
+  let out = bytes;
+  const names = (encoding ?? "").split(",").map((n) => n.trim().toLowerCase());
+  for (const name of names.reverse()) {
+    if (name === "" || name === "identity") continue;
+    const undo = DECODERS[name];
+    if (!undo) return null;
+    try {
+      out = undo(out);
+    } catch {
+      return null;
+    }
+  }
+  return out;
+}
+
+/** The address the browser asked, for the app (RFC 7239). The Host the app receives is its own
+ * port, so that a dev server which checks it sees a name it knows; an app that writes addresses
+ * into what it serves (a manifest, an absolute redirect) reads this to name the one that
+ * reaches it. The scheme is the front's word where there is a front. */
+function forwarded(req: Request, url: URL): string {
+  const host = (req.headers.get("host") ?? url.host).replace(/["\\]/g, "");
+  const proto = req.headers.get("x-forwarded-proto") === "https" ? "https" : url.protocol.replace(":", "");
+  return `host="${host}";proto=${proto}`;
 }
 
 /** Vite's client polls the server this way while its HMR socket is down */
@@ -137,7 +193,14 @@ export function previewHandler(opts: PreviewOpts): PreviewHandler {
       const upstreamUrl = `http://${hostPart(target)}:${target.port}${url.pathname}${url.search}`;
       const headers = new Headers(req.headers);
       headers.set("host", `localhost:${target.port}`);
-      headers.delete("accept-encoding"); // keep bodies readable for injection
+      // a front that already says where the request came from knows better than this hop does
+      if (!headers.has("forwarded")) headers.set("forwarded", forwarded(req, url));
+      // The app is asked for what the browser offered and its answer is not decoded here, so a
+      // file it serves compressed reaches the browser as it was sent, encoding and length with
+      // it: a build shipped pre-compressed stays small, and a loader can count its bytes.
+      const accept = offered(req.headers.get("accept-encoding"));
+      if (accept) headers.set("accept-encoding", accept);
+      else headers.delete("accept-encoding");
       let res: Response;
       try {
         res = await fetch(upstreamUrl, {
@@ -145,32 +208,43 @@ export function previewHandler(opts: PreviewOpts): PreviewHandler {
           headers,
           body: req.body,
           redirect: "manual",
+          decompress: false,
         });
       } catch {
         return placeholder(502);
       }
 
       const html = (res.headers.get("content-type") ?? "").includes("text/html");
-      // fetch() decompresses transparently but leaves the upstream's content-encoding on the
-      // response. Passing that header back with an already decoded body makes the browser try to
-      // gunzip plain text: it fails with ERR_CONTENT_DECODING_FAILED and drops the resource, so a
-      // preview loads its HTML and none of its script or style.
-      const encoded = res.headers.has("content-encoding");
       const cookies = res.headers.getSetCookie();
       const grantSet = cookies.some(setsGrant);
       const h = new Headers(res.headers);
       // on every answer, not only HTML: whatever the frame navigates to is a document to Chrome
       h.set(ORIGIN_KEYED, "?1");
-      if (html || encoded) {
-        h.delete("content-length");
-        h.delete("content-encoding");
-      }
       if (grantSet) {
         h.delete("set-cookie");
         for (const c of cookies) if (!setsGrant(c)) h.append("set-cookie", c);
       }
-      if (html) return new Response(injectBridge(await res.text()), { status: res.status, headers: h });
-      return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+      if (!html) {
+        // A body of a known size is read whole and sent as that many bytes, so its length goes
+        // out with it; handed on as a stream it leaves chunked, with none for a loader to count
+        // against. One with no length is a stream by nature (events, a file still being made)
+        // and stays one.
+        const size = Number(res.headers.get("content-length") ?? Number.NaN);
+        const whole = req.method !== "HEAD" && res.body !== null && size > 0 && size <= WHOLE_MAX_BYTES;
+        const body = whole ? await res.arrayBuffer() : res.body;
+        return new Response(body, { status: res.status, statusText: res.statusText, headers: h });
+      }
+      // A page is the one body the proxy changes, so it is the one it has to read. An encoding
+      // the app used unasked and the proxy cannot undo leaves the page as sent, without the
+      // bridge: a page that loads beats one that does not.
+      const sent = new Uint8Array(await res.arrayBuffer());
+      const page = decoded(sent, res.headers.get("content-encoding"));
+      if (page === null) return new Response(sent, { status: res.status, headers: h });
+      // the header names the encoding of a body that no longer has one, and a browser told to
+      // gunzip plain text drops the resource
+      h.delete("content-length");
+      h.delete("content-encoding");
+      return new Response(injectBridge(new TextDecoder().decode(page)), { status: res.status, headers: h });
     },
 
     open(ws, data) {

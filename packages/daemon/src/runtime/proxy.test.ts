@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { brotliCompressSync, zstdCompressSync } from "node:zlib";
 import type { Remote } from "@toyon/shared";
 import { GrantCodes } from "../core/grants.ts";
 import { previewGrant } from "../core/remote.ts";
@@ -63,7 +64,7 @@ function wsUpstream(accept: boolean) {
 }
 
 describe("preview proxy", () => {
-  test("a compressed asset arrives decodable, not labelled gzip with a decoded body", async () => {
+  test("a compressed asset arrives decodable: the body is what its header says it is", async () => {
     const js = `console.log(${JSON.stringify("x".repeat(5000))});`;
     const up = upstream(js, "application/javascript");
     const proxy = proxyTo(up.port ?? 0);
@@ -71,11 +72,9 @@ describe("preview proxy", () => {
       const res = await fetch(`http://127.0.0.1:${proxy.port}/app.js`, {
         headers: { "accept-encoding": "gzip, deflate, br" },
       });
-      // Either the body is genuinely encoded as the header claims, or the header is gone. Claiming
-      // gzip over a decoded body is what makes a browser discard the resource.
-      if (res.headers.get("content-encoding") === "gzip") {
-        expect(new Uint8Array(await res.clone().arrayBuffer()).slice(0, 2)).toEqual(new Uint8Array([0x1f, 0x8b]));
-      }
+      // Claiming gzip over a decoded body is what makes a browser discard the resource: the
+      // client here decodes by the header, so reading the script back is the proof they agree.
+      expect(res.headers.get("content-encoding")).toBe("gzip");
       expect(await res.text()).toBe(js);
     } finally {
       proxy.stop();
@@ -96,6 +95,216 @@ describe("preview proxy", () => {
       proxy.stop();
       up.stop(true);
     }
+  });
+
+  describe("what the app sends compressed", () => {
+    const text = `console.log(${JSON.stringify("x".repeat(20_000))});`;
+    const raw = new TextEncoder().encode(text);
+    /** an app that serves one script in the encoding its path names, and says what it was asked */
+    function app() {
+      const asked: Array<string | null> = [];
+      const packed: Record<string, [string, Uint8Array]> = {
+        "/br.js": ["br", brotliCompressSync(raw)],
+        "/gzip.js": ["gzip", Bun.gzipSync(raw)],
+        "/zstd.js": ["zstd", zstdCompressSync(raw)],
+      };
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch(req) {
+          const path = new URL(req.url).pathname;
+          asked.push(req.headers.get("accept-encoding"));
+          const page = path.endsWith(".html");
+          const [encoding, body] = packed[page ? path.replace(".html", ".js") : path] ?? ["", raw];
+          const bytes = page ? compress(encoding, "<html><head></head><body>hi</body></html>") : body;
+          // a copy on a buffer of its own, which is what a response body is typed to take
+          return new Response(new Uint8Array(bytes), {
+            headers: {
+              "content-type": page ? "text/html" : "text/javascript",
+              ...(encoding ? { "content-encoding": encoding } : {}),
+            },
+          });
+        },
+      });
+      return { server, asked };
+    }
+    const compress = (encoding: string, html: string): Uint8Array => {
+      const bytes = new TextEncoder().encode(html);
+      if (encoding === "br") return brotliCompressSync(bytes);
+      if (encoding === "zstd") return zstdCompressSync(bytes);
+      return encoding === "gzip" ? Bun.gzipSync(bytes) : bytes;
+    };
+    /** the answer as it travelled: its bytes not decoded on the way in */
+    const get = (port: number, path: string, accept?: string) =>
+      fetch(`http://127.0.0.1:${port}${path}`, {
+        decompress: false,
+        headers: accept ? { "accept-encoding": accept } : {},
+      });
+
+    test("a script reaches the browser byte for byte, with its encoding and its length", async () => {
+      const { server } = app();
+      const proxy = proxyTo(server.port ?? 0);
+      try {
+        for (const [path, encoding] of [
+          ["/br.js", "br"],
+          ["/gzip.js", "gzip"],
+          ["/zstd.js", "zstd"],
+        ] as const) {
+          const direct = await get(server.port ?? 0, path, "gzip, deflate, br, zstd");
+          const res = await get(proxy.port, path, "gzip, deflate, br, zstd");
+          expect([path, res.headers.get("content-encoding")]).toEqual([path, encoding]);
+          const sent = new Uint8Array(await direct.arrayBuffer());
+          expect(new Uint8Array(await res.arrayBuffer())).toEqual(sent);
+          expect(res.headers.get("content-length")).toBe(String(sent.byteLength));
+          expect(sent.byteLength).toBeLessThan(raw.byteLength);
+        }
+        // and a browser that decodes it reads the script
+        const read = await fetch(`http://127.0.0.1:${proxy.port}/br.js`, { headers: { "accept-encoding": "br" } });
+        expect(await read.text()).toBe(text);
+      } finally {
+        proxy.stop();
+        server.stop(true);
+      }
+    });
+
+    test("a file too large to arrive in one read still goes out with its length; a stream stays a stream", async () => {
+      // bytes that do not compress, so the size on the wire is the size made
+      const big = new Uint8Array(3 * 1024 * 1024);
+      for (let at = 0; at < big.length; at += 65_536) crypto.getRandomValues(big.subarray(at, at + 65_536));
+      // the stream's second piece waits on the test, which lets it go only once the first has
+      // arrived: a proxy that held the body whole would never deliver the first
+      let release = () => {};
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch(req) {
+          if (new URL(req.url).pathname === "/build.data")
+            return new Response(big, { headers: { "content-type": "application/octet-stream" } });
+          const said = new ReadableStream({
+            async start(c) {
+              c.enqueue(new TextEncoder().encode("one\n"));
+              await held;
+              c.enqueue(new TextEncoder().encode("two\n"));
+              c.close();
+            },
+          });
+          return new Response(said, { headers: { "content-type": "text/event-stream" } });
+        },
+      });
+      const proxy = proxyTo(server.port ?? 0);
+      try {
+        const file = await get(proxy.port, "/build.data");
+        expect(file.headers.get("content-length")).toBe(String(big.byteLength));
+        expect(new Uint8Array(await file.arrayBuffer())).toEqual(big);
+        const events = await get(proxy.port, "/events");
+        const reader = events.body!.getReader();
+        const first = await reader.read();
+        expect(new TextDecoder().decode(first.value)).toBe("one\n");
+        release();
+        const second = await reader.read();
+        expect(new TextDecoder().decode(second.value)).toBe("two\n");
+      } finally {
+        release();
+        proxy.stop();
+        server.stop(true);
+      }
+    });
+
+    test("the app is asked for what the browser offered, less what the proxy could not undo", async () => {
+      const { server, asked } = app();
+      const proxy = proxyTo(server.port ?? 0);
+      try {
+        await get(proxy.port, "/plain.js", "gzip;q=0.8, sdch, br, compress");
+        await get(proxy.port, "/plain.js");
+        await get(proxy.port, "/plain.js", "sdch");
+        expect(asked).toEqual(["gzip;q=0.8, br", null, null]);
+      } finally {
+        proxy.stop();
+        server.stop(true);
+      }
+    });
+
+    test("a page is read whatever it was packed in, gets the bridge, and goes out plain", async () => {
+      const { server } = app();
+      const proxy = proxyTo(server.port ?? 0);
+      try {
+        for (const path of ["/br.html", "/gzip.html", "/zstd.html", "/plain.html"]) {
+          const res = await get(proxy.port, path, "gzip, br, zstd");
+          expect([path, res.headers.get("content-encoding")]).toEqual([path, null]);
+          const html = await res.text();
+          expect([path, html]).toEqual([
+            path,
+            '<html><head><script src="/__toyon/bridge.js"></script></head><body>hi</body></html>',
+          ]);
+        }
+      } finally {
+        proxy.stop();
+        server.stop(true);
+      }
+    });
+
+    test("a page in an encoding the proxy cannot undo goes through as sent, without the bridge", async () => {
+      const sent = new TextEncoder().encode("not really compressed");
+      const server = Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: () => new Response(sent, { headers: { "content-type": "text/html", "content-encoding": "compress" } }),
+      });
+      const proxy = proxyTo(server.port ?? 0);
+      try {
+        const res = await get(proxy.port, "/", "gzip");
+        expect(res.headers.get("content-encoding")).toBe("compress");
+        expect(new Uint8Array(await res.arrayBuffer())).toEqual(sent);
+      } finally {
+        proxy.stop();
+        server.stop(true);
+      }
+    });
+  });
+
+  describe("the address the browser asked", () => {
+    /** an app that answers with the headers it received */
+    const echo = () =>
+      Bun.serve({
+        port: 0,
+        hostname: "127.0.0.1",
+        fetch: (req) => Response.json({ host: req.headers.get("host"), forwarded: req.headers.get("forwarded") }),
+      });
+
+    test("the app keeps a Host it knows and is told the address that reached it", async () => {
+      const up = echo();
+      const proxy = proxyTo(up.port ?? 0);
+      try {
+        const said = await (await fetch(`http://127.0.0.1:${proxy.port}/`)).json();
+        expect(said).toEqual({
+          host: `localhost:${up.port}`,
+          forwarded: `host="127.0.0.1:${proxy.port}";proto=http`,
+        });
+      } finally {
+        proxy.stop();
+        up.stop(true);
+      }
+    });
+
+    test("a front's word on the scheme is kept, and a front that already said where it came from is left alone", async () => {
+      const up = echo();
+      const proxy = proxyTo(up.port ?? 0);
+      try {
+        const at = `http://127.0.0.1:${proxy.port}/`;
+        const tls = await (await fetch(at, { headers: { "x-forwarded-proto": "https" } })).json();
+        expect(tls.forwarded).toBe(`host="127.0.0.1:${proxy.port}";proto=https`);
+        const fronted = await (
+          await fetch(at, { headers: { forwarded: 'host="phone.example.test";proto=https' } })
+        ).json();
+        expect(fronted.forwarded).toBe('host="phone.example.test";proto=https');
+      } finally {
+        proxy.stop();
+        up.stop(true);
+      }
+    });
   });
 
   // Chrome keys an origin's process placement once per browsing context group, by the first

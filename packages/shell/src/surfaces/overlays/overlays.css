@@ -25,6 +25,13 @@
       gap: 6px;
     }
   }
+  /* the machine the disk form walks, ahead of the path: a long name gives way to the path */
+  .disk-machine {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 160px;
+    overflow: hidden;
+  }
   /* ---- keyboard shortcuts help ---- */
   .keys-card {
     background: var(--surface1);

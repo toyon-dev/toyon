@@ -134,6 +134,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* the machine it is made on: a long name ends in an ellipsis before it pushes the folder out */
+  .new-project-machine {
+    min-width: 0;
+    flex: 0 1 auto;
+  }
   .new-project-folder {
     flex-shrink: 0;
   }

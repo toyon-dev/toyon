@@ -1,10 +1,11 @@
 import { defaultParent, isOwned, projectOrder } from "@toyon/shared";
 import { useCallback, useMemo, useRef } from "react";
 import { machineLine, QUIET } from "../../app/machineLine.ts";
-import { machineItems } from "../../state/actions/machine.ts";
+import { machineChoices, machineItems, moveDiskForm } from "../../state/actions/machine.ts";
 import { githubSlug, importItems, initProject, openProject, projectItems } from "../../state/actions/project.ts";
 import {
   useDispatch,
+  useMachine,
   useMachineStore,
   useMachines,
   useOtherMachines,
@@ -15,11 +16,12 @@ import {
 import { edgeByOrigin } from "../../state/machines.ts";
 import { openTypedPath } from "../../state/openOutside.ts";
 import { newProjectState, type ProjectsOverlay } from "../../state/store.ts";
-import { IconButton } from "../../ui/Button.tsx";
+import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { ListPicker } from "../../ui/ListPicker.tsx";
 import { openOut } from "../../ui/links.ts";
+import { useContextMenu } from "../../ui/menu.ts";
 import type { Anchored } from "../../ui/Overlay.tsx";
 import { PaletteRow } from "./PaletteRow.tsx";
 import { isStanding, looksLikePath, type Row, rowsFor } from "./projectPicker.ts";
@@ -34,7 +36,12 @@ import { isStanding, looksLikePath, type Row, rowsFor } from "./projectPicker.ts
  * bar; `center` is the same switcher over the preview, where the eyes are when a key opened it;
  * `disk` is the centred form the folder button opens, starting in the home directory, since the
  * anchored one runs out of screen when walking the filesystem; `url` is the centred form that asks
- * for a git URL, the same clone row as pasting one into the switcher, for someone who did not know. */
+ * for a git URL, the same clone row as pasting one into the switcher, for someone who did not know.
+ *
+ * The disk form walks one machine's disk, so with more than one machine listed it leads with the
+ * machine being walked, and pressing that lists the others: choosing one brings it on screen with
+ * the form open at its home. The url form names no machine, since its one row opens the
+ * new-project view, which does. */
 export function ProjectPicker({
   form,
   anchored,
@@ -47,6 +54,8 @@ export function ProjectPicker({
   const dispatch = useDispatch();
   const sock = useSock();
   const machines = useMachines();
+  const here = useMachine();
+  const cm = useContextMenu("picker");
   const repos = useStore((s) => s.repos);
   // over the new-project view no project is the open one, so none is marked
   const current = useStore((s) => (s.newProject ? null : s.activeRepoId));
@@ -156,7 +165,18 @@ export function ProjectPicker({
       // the chip says what you are switching away from, which is true of either switcher: the disk
       // and url forms ask for one thing each and nothing in them is scoped to the open project
       lead={
-        form === "disk" || fromUrl ? undefined : (
+        fromUrl ? undefined : form === "disk" ? (
+          otherMachines.length > 0 ? (
+            <Button
+              variant="field"
+              mono
+              className="disk-machine"
+              {...cm.dropdown(() => machineChoices(machines, (origin) => moveDiskForm(machines, origin)))}
+            >
+              {machines.displayName(here.origin)}
+            </Button>
+          ) : undefined
+        ) : (
           <span className="picker-chip">{repos.find((r) => r.id === current)?.name ?? "no project"}</span>
         )
       }

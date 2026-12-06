@@ -1,11 +1,13 @@
 import { projectNameError } from "@toyon/shared";
 import { useEffect, useRef, useState } from "react";
+import { machineChoices, moveNewProject } from "../../state/actions/machine.ts";
 import { initProject, openProject } from "../../state/actions/project.ts";
-import { useDispatch, useSock, useStore } from "../../state/context.tsx";
+import { useDispatch, useMachine, useMachines, useOtherMachines, useSock, useStore } from "../../state/context.tsx";
 import { NEW_PROJECT_BOX, type NewProjectState } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { Field } from "../../ui/Field.tsx";
 import { useOnChange } from "../../ui/hooks.ts";
+import { useContextMenu } from "../../ui/menu.ts";
 import { tip } from "../../ui/Tooltip.tsx";
 import { View } from "../../ui/View.tsx";
 import { Composer } from "../chat/Composer.tsx";
@@ -34,10 +36,21 @@ const NAME_MIN = 14;
  * opened as it is: a project as that project, anything else as a new one started where it is,
  * with its files in the first commit. Git's name and email sit under the title when git has none,
  * since they are asked once ever and are not what this project is about.
+ *
+ * With more than one machine listed, the machine it is made on is said ahead of the folder, and
+ * pressing it lists the others. Everything here is one daemon's (the folder, the name already
+ * taken, git's identity, the box and its agent), so choosing another machine brings that machine
+ * on screen with this view open on it rather than pointing parts of this one at another daemon.
  */
 export function NewProject({ project }: { project: NewProjectState }) {
   const dispatch = useDispatch();
   const sock = useSock();
+  const machines = useMachines();
+  const here = useMachine();
+  // read through the others' names too, so the name here follows one that arrives late (two
+  // machines saying one name are told apart by their addresses)
+  const severalMachines = useOtherMachines().length > 0;
+  const cm = useContextMenu("new-project");
   const repos = useStore((s) => s.repos);
   const home = useStore((s) => s.home);
   const canAskFinder = useStore((s) => s.folderDialog);
@@ -223,6 +236,19 @@ export function NewProject({ project }: { project: NewProjectState }) {
           />
         )}
         <span className="new-project-where">
+          {severalMachines && (
+            <>
+              <span className="hint">on</span>
+              <Button
+                variant="word"
+                className="new-project-machine"
+                disabled={!editing}
+                {...cm.dropdown(() => machineChoices(machines, (origin) => moveNewProject(machines, origin)))}
+              >
+                {machines.displayName(here.origin)}
+              </Button>
+            </>
+          )}
           <span className="hint">in</span>
           <span className="new-project-parent" {...tip(parent)}>
             {where}

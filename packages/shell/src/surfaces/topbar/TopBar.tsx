@@ -252,7 +252,8 @@ function ProjectPill() {
           onClick: () => dispatch({ a: "open", overlay: { kind: "projects", form: "disk" } }),
         },
       ],
-      repo ? projectItems(repo, railRepoId, { sock, dispatch }, rows) : [],
+      // the bar is the desk frame's, so never the phone
+      repo ? projectItems(repo, railRepoId, { sock, dispatch }, rows, false) : [],
     ]);
   // the other forms draw over the preview instead; this is only the panel that drops out of here
   const open = useStore((s) => s.overlay?.kind === "projects" && s.overlay.form === "pill");

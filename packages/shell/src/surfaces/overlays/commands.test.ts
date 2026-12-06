@@ -87,7 +87,7 @@ describe("buildCommands", () => {
       ],
     } as unknown as OwnedWorktree;
     const sent: unknown[] = [];
-    const sock = { send: (m: unknown) => sent.push(m) } as never;
+    const sock = { send: (m: unknown) => sent.push(m), urls: { host: "localhost" } } as never;
     const cmds = buildCommands(
       { ...state, repos: [cliRepo], rows: [row], visible: [row] },
       () => {},

@@ -54,6 +54,7 @@ export function ProjectPicker({
   // over the new-project view no project is the open one, so none is marked
   const current = useStore((s) => (s.newProject ? null : s.activeRepoId));
   const rows = useStore((s) => s.rows);
+  const phone = useStore((s) => s.frame === "phone");
   const paths = useStore((s) => s.paths);
   const home = useStore((s) => s.home);
   const pending = useStore((s) => s.pending);
@@ -267,7 +268,7 @@ export function ProjectPicker({
           : r.kind === "repo" && r.machine
             ? machineItems(machines, r.machine.origin)
             : r.kind === "repo"
-              ? projectItems(r.repo, current, deps, rows)
+              ? projectItems(r.repo, current, deps, rows, phone)
               : r.kind === "pending"
                 ? importItems(r.pending, deps)
                 : []

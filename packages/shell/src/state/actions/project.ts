@@ -1,6 +1,7 @@
 import {
   type ClientMsg,
   canArchive,
+  isMain,
   isOwned,
   type PendingRepo,
   type RepoInfo,
@@ -9,7 +10,8 @@ import {
 import { splitTypedPath } from "../../surfaces/overlays/projectPicker.ts";
 import { openOut } from "../../ui/links.ts";
 import { grouped, type MenuEntry, type MenuItem } from "../../ui/menu.ts";
-import type { Deps } from "./deps.ts";
+import { copyText, type Deps } from "./deps.ts";
+import { daemonHost, revealItems } from "./editor.ts";
 
 /** Open a project the daemon is about to add, registered or made: `open-repo` first, so this tab,
  * and only this tab, adopts the project that arrives in answer to the message. */
@@ -47,16 +49,19 @@ export function importItems(p: PendingRepo, { sock, dispatch }: Deps): MenuEntry
 /** `owner/repo` out of a repo's page on GitHub: what the repo is called there */
 export const githubSlug = (page: string) => page.replace(/^https:\/\/github\.com\//, "");
 
-/** a project: switch to it or to its page on GitHub, then change how it runs or take it off the
- * list. The menu is always about one project (its row, the pill), so the lines do not repeat its
- * name; the palette appends it. The setup pane is the form over the project's settings file, and the detail names that file,
- * since it is the thing a person would otherwise go looking for. A forget archives the project's
- * worktrees first, so the question names how many, since that is what the press costs. */
+/** a project: switch to it or to its page on GitHub, find it on disk, then change how it runs or
+ * take it off the list. The menu is always about one project (its row, the pill), so the lines do
+ * not repeat its name; the palette appends it. The setup pane is the form over the project's
+ * settings file, and the detail names that file, since it is the thing a person would otherwise
+ * go looking for. A forget archives the project's worktrees first, so the question names how
+ * many, since that is what the press costs. */
 export function projectItems(
   r: RepoInfo,
   activeRepoId: string | null,
   { sock, dispatch }: Deps,
   rows: readonly WorktreeStatus[],
+  /** the phone frame, which has nowhere to paste a path */
+  phone: boolean,
 ): MenuEntry[] {
   const tasks = rows.filter((w) => isOwned(w) && w.worktree.repoId === r.id && canArchive(w.worktree)).length;
   const go: MenuItem[] = [];
@@ -76,6 +81,14 @@ export function projectItems(
       onClick: () => openOut(page),
     });
   }
+  // where it is on disk, shown and copied: the folder is the main row's, so that row is what the
+  // daemon is asked to show, and the path is the one thing about a project the switcher never says
+  const main = rows.filter(isOwned).find((w) => w.worktree.repoId === r.id && isMain(w.worktree));
+  const where: MenuItem[] = revealItems(
+    main && (() => sock?.send({ t: "reveal", worktreeId: main.worktree.id })),
+    daemonHost(sock),
+  );
+  if (!phone) where.push({ id: `copy-path:${r.id}`, label: "copy path", onClick: () => copyText(r.path) });
   const manage: MenuItem[] = [
     {
       id: `setup:${r.id}`,
@@ -92,7 +105,7 @@ export function projectItems(
       },
     },
   ];
-  return grouped([go, manage]);
+  return grouped([go, where, manage]);
 }
 
 /** what forgetting costs, with the worktrees it archives on the way when there are any */

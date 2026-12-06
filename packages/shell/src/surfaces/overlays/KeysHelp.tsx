@@ -45,6 +45,7 @@ export function KeysHelp() {
   // the worktree's project, not the rail's: a guest row's settings are its own project's
   const repo = useActiveWorktreeRepo();
   const rows = useStore((s) => s.rows);
+  const phone = useStore((s) => s.frame === "phone");
   const open = (a: Action) => {
     dispatch({ a: "palette-return", v: { mode: "keys", q: "" } });
     dispatch(a);
@@ -68,7 +69,7 @@ export function KeysHelp() {
                   className="keys-chip"
                   data-tip={`edit the install + start commands in ${repo.configFile}`}
                   onClick={() => dispatch({ a: "open", overlay: { kind: "setup", repoId: repo.id } })}
-                  {...cm.contextMenu(() => projectItems(repo, repo.id, { sock, dispatch }, rows))}
+                  {...cm.contextMenu(() => projectItems(repo, repo.id, { sock, dispatch }, rows, phone))}
                 >
                   <span className="keys-v">{Object.keys(repo.config.run).join(" + ") || "not set up"}</span>
                 </Button>

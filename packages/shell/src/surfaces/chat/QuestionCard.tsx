@@ -330,7 +330,7 @@ export function QuestionCard({
           const detach = () => dispatch({ a: "detach", id: box, key: a.key });
           // an element pick is the composer's: nothing brings one to a card
           if (a.kind === "pick") return null;
-          return <DraftChip key={a.key} item={a} n={n} onRemove={detach} />;
+          return <DraftChip key={a.key} item={a} n={n} boxId={box} onRemove={detach} />;
         })}
       </div>
     </AttachmentSet>

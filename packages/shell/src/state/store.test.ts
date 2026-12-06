@@ -1740,6 +1740,14 @@ describe("attachments", () => {
     s = run([{ a: "clear-attachments", id: "a" }], s);
     expect(s.local.a?.attachments).toEqual([]);
   });
+  test("a picture drawn on takes the place of the chip it was drawn from, or joins the end when that one has gone", () => {
+    const drawn = { ...img, key: "k3", upload: "", uploading: true };
+    let s = run([hello(wt("a")), { a: "attach", id: "a", items: [img, paste, { ...img, key: "k2" }] }]);
+    s = run([{ a: "attach", id: "a", items: [drawn], over: "k1" }], s);
+    expect(s.local.a?.attachments.map((x) => x.key)).toEqual(["k3", "p1", "k2"]);
+    s = run([{ a: "attach", id: "a", items: [{ ...drawn, key: "k4" }], over: "k1" }], s);
+    expect(s.local.a?.attachments.map((x) => x.key)).toEqual(["k3", "p1", "k2", "k4"]);
+  });
   const file = { kind: "file" as const, upload: "u2", name: "run.jsonl", bytes: 9, text: true };
   test("an upload's chip is up while its bytes travel, settles when they land, and stays off if taken off", () => {
     const flying = { ...file, key: "f1", upload: "", text: false, uploading: true };

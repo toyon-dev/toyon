@@ -1,0 +1,60 @@
+/* DrawImage: a picture from the chat box over the whole window, with a pen. A .scrim, see float.css. */
+@layer tokens, base, surfaces;
+@layer surfaces {
+  .draw {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    /* it holds the keyboard while it is up and shows no ring for it: the ring would be the window's edge */
+    outline: none;
+  }
+  /* everything above the bar is the picture's: it is shown as large as that leaves room for and no
+     larger than it is. Flex and not grid, so the canvas's max-height has a height to be a percentage of. */
+  .draw-stage {
+    flex: 1;
+    min-height: 0;
+    align-self: stretch;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 24px 12px;
+    /* a phone gives the picture the screen, less a margin a thumb can rest in */
+    [data-touch] & {
+      padding: calc(8px + env(safe-area-inset-top, 0px)) 8px 8px;
+    }
+  }
+  .draw-canvas {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: var(--radius-md);
+    box-shadow: var(--elevation-overlay);
+    background: var(--surface2);
+    cursor: crosshair;
+    /* the pen's colour: the canvas has no text, and DrawImage reads this to draw in */
+    color: var(--accent);
+    /* a drag here draws, where the browser would scroll or zoom the window under it */
+    touch-action: none;
+    /* nor is a finger held still on it a selection, or the system's sheet about an image */
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  /* the bar and what is said above it stand on their own ground: the scrim shows the chat through */
+  .draw-said {
+    margin: 0 12px 8px;
+    padding: 4px 12px;
+    border-radius: var(--radius-md);
+    background: var(--surface1);
+    color: var(--text1);
+    font: var(--type-ui);
+  }
+  .draw-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    margin-bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    border-radius: var(--radius-md);
+    background: var(--surface1);
+  }
+}

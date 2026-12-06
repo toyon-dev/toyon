@@ -113,6 +113,15 @@ export function attachShot(store: Store, boxId: string, blob: Blob, name = "prev
   return attachImages(store, boxId, [new File([blob], name, { type: blob.type })]);
 }
 
+/** A picture that was drawn on, back in the box in place of the chip it was drawn from: sized and
+ * uploaded as a pasted one is, under the place and the number the first had. One picture for one,
+ * so the box's room is not asked. Settles once the chip is in, and rejects with what could not be
+ * made of the file. */
+export async function attachDrawn(store: Store, boxId: string, over: string, drawn: File): Promise<void> {
+  const img = await prepareImage(drawn);
+  void attachUpload(store, boxId, imageChip(img), img.blob, over);
+}
+
 /** the clipboard's offer, taken: the chip a paste of it would have made */
 export function attachCopied(store: Store, boxId: string, copied: Copied) {
   if (copied.kind === "image")

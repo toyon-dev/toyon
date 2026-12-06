@@ -53,10 +53,11 @@ type Uploadable = Extract<PendingAttachment, { kind: "image" | "file" }>;
 
 /** Put a chip up for bytes on their way to the daemon, and settle it when they land: the daemon's
  * id and count on the chip, or the chip gone and the reason under the box. `chip.local`, when set,
- * is an object URL this lets go of either way. */
-export async function attachUpload(store: Store, boxId: string, chip: Uploadable, blob: Blob) {
+ * is an object URL this lets go of either way. `over` is the key of a chip this one replaces,
+ * where that one stands. */
+export async function attachUpload(store: Store, boxId: string, chip: Uploadable, blob: Blob, over?: string) {
   const { local, ...settled } = chip;
-  store.dispatch({ a: "attach", id: boxId, items: [{ ...chip, upload: "", uploading: true }] });
+  store.dispatch({ a: "attach", id: boxId, items: [{ ...chip, upload: "", uploading: true }], over });
   // The chip is followed by its key, not by the box it went into: a message sent while its bytes
   // are on their way takes the chip with it into an outgoing box, and the new-project view's box
   // moves whole to the row it becomes. Undefined once the chip is taken off.

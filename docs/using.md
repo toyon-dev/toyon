@@ -32,6 +32,7 @@ Type what you want and send it. Toyon tells the agent which page you are on and 
 
 - **Point at the page.** Press <kbd>⌘E</kbd>, or the pick button in the chat box, then click an element. It becomes a chip in your message, and the agent gets its component, file and line.
 - **Mark the page.** Hold <kbd>⌥</kbd> over the preview, then click an element or drag a box. Your message gets a picture: the whole preview with a ring where you clicked, or the area inside the box. See [preview.md](preview.md#marking-the-page).
+- **Draw on a picture.** Press the pen on a picture in the chat box, then draw with the pointer or a finger. Press done, and your message gets the drawn picture.
 - **Steer.** Send a message while the agent is working. OpenCode cannot be steered mid-turn.
 - **Run a command yourself.** Start the line with `!`. The agent is told what you ran with your next message, but not the output.
 - **Split off part of the work.** `/handoff fix the footer` proposes a new chat for that task. It starts when you approve. See [agents.md](agents.md).

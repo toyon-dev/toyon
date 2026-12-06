@@ -6,19 +6,20 @@ import { copyFileItems, daemonHost, openedOnDaemonMachine, revealItems } from ".
 import { openFile, openFolder } from "./file.ts";
 
 /** what a chip can do besides what it is: opened at full size when the menu is on the chip and
- * not already inside that view, and taken off a message that has not gone yet */
-export type ChipUi = { open?: () => void; remove?: () => void };
+ * not already inside that view, and drawn on or taken off a message that has not gone yet */
+export type ChipUi = { open?: () => void; draw?: () => void; remove?: () => void };
 
 /** the daemon's copy of an attachment a sent message carries, by the worktree and stored name the
  * chat fetches it by. It is the file the agent read, and the one file of the attachment this
  * machine has: the drag that attached it gave the bytes and never the path they came from. */
 export type Kept = { worktreeId: string; file: string; sock: Deps["sock"] };
 
-/** the ways to act on the chip, after what it holds: the open and the Finder reveal together, as
- * on a file link, since both are ways to the file; the path as text; then off the message. The
+/** the ways to act on the chip, after what it holds: the open, the pen and the Finder reveal
+ * together, as on a file link, since each is a way to the file; the path as text; then off the
+ * message. The
  * reveal says it lands on the copy: the person dragged a file from somewhere else, and Finder
  * opening on a numbered twin under Toyon's home would otherwise read as the wrong file. */
-function chipTail({ open, remove }: ChipUi, kept?: Kept): MenuItem[][] {
+function chipTail({ open, draw, remove }: ChipUi, kept?: Kept): MenuItem[][] {
   const sock = kept?.sock;
   const reveal =
     kept && sock
@@ -28,6 +29,7 @@ function chipTail({ open, remove }: ChipUi, kept?: Kept): MenuItem[][] {
   return [
     [
       ...(open ? [{ id: "open", label: "open full size", onClick: open }] : []),
+      ...(draw ? [{ id: "draw", label: "draw on it", onClick: draw }] : []),
       ...revealItems(reveal, daemonHost(sock), "reveal the copy"),
     ],
     where ? [{ id: "copy-path", label: "copy path", onClick: () => copyTextFrom(where) }] : [],

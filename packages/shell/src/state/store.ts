@@ -108,7 +108,7 @@ import { clipLine } from "../surfaces/recap.ts";
 import { dotClass } from "../surfaces/util.ts";
 import { mergeLinks } from "./links.ts";
 import { type HeldFrame, type OutboxEntry, type Outgoing, outBoxId, outBoxOf } from "./outbox.ts";
-import { fromInputs, isUploading, type PendingAttachment, settledInputs } from "./pending.ts";
+import { attachedOver, fromInputs, isUploading, type PendingAttachment, settledInputs } from "./pending.ts";
 import { rowsFrom } from "./rows.ts";
 import { type ChatSnapshot, type HelloSnapshot, newestTs, recalledHello } from "./snapshot.ts";
 import { EMPTY_VIEWED, pruneViewed, pushViewed, type Viewed } from "./viewed.ts";
@@ -1926,8 +1926,9 @@ export type Action =
   | { a: "walk"; id: string; walk: ComposerWalk | null; text: string }
   /** a hit picked in the chats palette: mark its row, and bring it up once the chat has it */
   | { a: "reveal"; id: string; seq: number }
-  /** attachments joining a composer box, after whatever is already waiting there */
-  | { a: "attach"; id: string; items: PendingAttachment[] }
+  /** attachments joining a composer box, after whatever is already waiting there, or in place of
+   * the chip keyed `over` */
+  | { a: "attach"; id: string; items: PendingAttachment[]; over?: string }
   /** an upload landed: the placeholder with this key becomes the attachment the daemon now holds */
   | { a: "attached"; id: string; key: string; item: PendingAttachment }
   /** this much of an upload's bytes has gone, in whole percent */
@@ -2717,7 +2718,7 @@ function reduce(s: State, action: Action): State {
       return withLocal(revealChat(s), action.id, ({ notice: _notice, ...l }) => ({
         // attaching is writing the message, which answers the notice the way typing does
         ...l,
-        attachments: [...l.attachments, ...action.items],
+        attachments: attachedOver(l.attachments, action.items, action.over),
       }));
     case "upload-progress":
       if (!s.local[action.id]?.attachments.some((a) => a.key === action.key && isUploading(a))) return s;

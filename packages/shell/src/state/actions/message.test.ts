@@ -218,6 +218,11 @@ describe("attachment chip menus", () => {
     ]);
   });
 
+  test("an image still in the box can be drawn on, between the open and the remove", () => {
+    const ui = { open: () => {}, draw: () => {}, remove: () => {} };
+    expect(ids(imageItems("data:image/png;base64,x", ui))).toEqual(["copy-image", "open", "draw", "remove"]);
+  });
+
   test("the full view keeps only the copy: it is already open and outlives the composer", () => {
     expect(ids(imageItems("/attachments/w/1.png"))).toEqual(["copy-image"]);
   });

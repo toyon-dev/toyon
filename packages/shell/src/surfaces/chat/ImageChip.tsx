@@ -3,9 +3,12 @@ import { imageItems } from "../../state/actions/message.ts";
 import { useSock } from "../../state/context.tsx";
 import { cx } from "../../ui/cx.ts";
 import { AttachmentChip } from "./AttachmentChip.tsx";
+import { DrawImage } from "./DrawImage.tsx";
 
 /** an attached image as a chip: thumbnail, its session number, name and size. In the composer it
- * can be removed; in the chat it links to the full image and shows a larger look while hovered.
+ * can be removed and drawn on; in the chat it links to the full image and shows a larger look
+ * while hovered. One that has been sent is not drawn on: the daemon's copy is the picture the
+ * agent read, and a line added to it afterwards would be on a picture nobody was sent.
  * Same row shape as PickChip so the two stack above the textarea. */
 export function ImageChip({
   src,
@@ -18,6 +21,7 @@ export function ImageChip({
   uploading,
   progress,
   onRemove,
+  onDrawn,
   className = "",
 }: {
   src: string;
@@ -33,6 +37,8 @@ export function ImageChip({
   /** how much of them has gone, in whole percent, once the browser has said */
   progress?: number;
   onRemove?: () => void;
+  /** takes the picture drawn on, in this chip's place; settles once it is in the box */
+  onDrawn?: (drawn: File) => Promise<void>;
   className?: string;
 }) {
   const sock = useSock();
@@ -62,6 +68,12 @@ export function ImageChip({
       // the ratio holds the peek's shape until the image is in
       peek={<img src={src} alt={name} style={{ aspectRatio: `${width} / ${height}` }} />}
       full={<img src={src} alt={name} />}
+      draw={
+        onDrawn && {
+          label: "Draw on image",
+          view: (close) => <DrawImage src={src} name={name} onClose={close} onDone={onDrawn} />,
+        }
+      }
       menu={(ui) => imageItems(src, ui, kept && { ...kept, sock })}
       removeLabel="Remove image"
       onRemove={onRemove}

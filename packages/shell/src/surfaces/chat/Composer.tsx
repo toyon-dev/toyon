@@ -1687,7 +1687,8 @@ export function Composer({
         <AttachmentSet>
           {numbered(attachments, numbersAfter(nextNumbers(sentBefore), queued)).map(([item, n]) => {
             const detach = () => dispatch({ a: "detach", id: boxId, key: item.key });
-            if (item.kind !== "pick") return <DraftChip key={item.key} item={item} n={n} onRemove={detach} />;
+            if (item.kind !== "pick")
+              return <DraftChip key={item.key} item={item} n={n} boxId={boxId} onRemove={detach} />;
             return (
               <PickChip
                 key={item.key}

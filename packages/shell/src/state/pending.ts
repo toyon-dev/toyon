@@ -55,6 +55,19 @@ export function toInput(a: PendingAttachment): AttachmentInput {
 export const settledInputs = (list: readonly PendingAttachment[]): AttachmentInput[] =>
   list.filter((a) => !isUploading(a)).map(toInput);
 
+/** A box's list with `items` joining it: after what is waiting, or where the chip keyed `over`
+ * stands, which they replace. A picture drawn on keeps the place and the number of the one it
+ * was drawn from. With that chip gone meanwhile they join at the end, like any other. */
+export function attachedOver(
+  list: readonly PendingAttachment[],
+  items: readonly PendingAttachment[],
+  over?: string,
+): PendingAttachment[] {
+  const at = over === undefined ? -1 : list.findIndex((a) => a.key === over);
+  if (at < 0) return [...list, ...items];
+  return [...list.slice(0, at), ...items, ...list.slice(at + 1)];
+}
+
 let keySeq = 0;
 
 /** A box's list as the daemon holds it, laid over what the box has. An item already waiting keeps

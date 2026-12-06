@@ -2,16 +2,29 @@
 // way wherever the box is (the composer's field, an ask card). An element pick is the composer's
 // own, since it lights the preview up on hover and opens the source, so the composer draws that one.
 
-import { useUrls } from "../../state/context.tsx";
+import { useStoreInstance, useUrls } from "../../state/context.tsx";
 import type { PendingAttachment } from "../../state/store.ts";
 import { FileChip } from "./FileChip.tsx";
 import { ImageChip } from "./ImageChip.tsx";
 import { PasteChip } from "./PasteChip.tsx";
+import { attachDrawn } from "./useIntake.ts";
 
 export type DraftItem = Exclude<PendingAttachment, { kind: "pick" }>;
 
-export function DraftChip({ item, n, onRemove }: { item: DraftItem; n: number; onRemove: () => void }) {
+export function DraftChip({
+  item,
+  n,
+  boxId,
+  onRemove,
+}: {
+  item: DraftItem;
+  n: number;
+  /** the box it waits in, where a picture drawn on goes back in its place */
+  boxId: string;
+  onRemove: () => void;
+}) {
   const urls = useUrls();
+  const store = useStoreInstance();
   if (item.kind === "image")
     return (
       <ImageChip
@@ -24,6 +37,7 @@ export function DraftChip({ item, n, onRemove }: { item: DraftItem; n: number; o
         uploading={item.uploading}
         progress={item.progress}
         onRemove={onRemove}
+        onDrawn={(drawn) => attachDrawn(store, boxId, item.key, drawn)}
       />
     );
   if (item.kind === "file")

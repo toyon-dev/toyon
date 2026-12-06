@@ -1,5 +1,5 @@
 import type { Store } from "../state/context.tsx";
-import { archivedPageOf, rowById, type State } from "../state/store.ts";
+import { archivedPageOf, firstRunBack, firstRunView, rowById, type State } from "../state/store.ts";
 import { type Entry, type FloatStack, floats } from "../ui/floats.ts";
 
 /**
@@ -9,7 +9,9 @@ import { type Entry, type FloatStack, floats } from "../ui/floats.ts";
  * a blank page.
  *
  * The screens stack three deep: the list, a worktree over it, and a file's diff over whichever of
- * the worktree's faces it opened from. Each level stands on an entry of its own, marked with its
+ * the worktree's faces it opened from. A first-run view with something under it (the new-project
+ * view over a project, a clone being watched) is one level over the list, and back closes it onto
+ * whatever it opened over; one with nothing under it is the list's own level. Each level stands on an entry of its own, marked with its
  * depth, so going back is the browser moving one entry down and this module closing whatever
  * stands above the entry it landed on. A worktree's faces (chat, app, code) share its one level,
  * because moving between them is a choice of what to look at, made on the control or by a drag
@@ -56,6 +58,9 @@ const FLOOR = -1;
  * is not listed yet and the depth would read as the list for a moment. */
 export function depthOf(s: State): number | null {
   if (s.frame !== "phone" || (!s.heard && s.recalledAt === null)) return null;
+  // a first-run view has the page whatever screen is behind it, and is a level only while it
+  // has a way back
+  if (firstRunView(s)) return firstRunBack(s) ? 1 : 0;
   // the same test PhoneFrame draws by: a row that went while its screen was open is the list, and
   // a row toyon does not own has a page of its own, as an archived one has
   const onWorktree = s.screen !== "home" && (rowById(s, s.activeId) !== null || archivedPageOf(s) !== null);
@@ -179,6 +184,13 @@ export function installPhoneHistory(
       // back while another is still open
       shutting = box;
       boxes.shut(box);
+      return;
+    }
+    // a first-run view closes onto what it opened over, which may be a worktree: the sync that
+    // follows lays that level again
+    const leave = firstRunBack(s);
+    if (leave) {
+      store.dispatch(leave);
       return;
     }
     // the diff shuts onto the face under it (a move to the face already open does that), and

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorktreeStatus } from "@toyon/shared";
 import type { Store } from "../state/context.tsx";
-import { type Action, initialState, reducer, type State } from "../state/store.ts";
+import { type Action, initialState, newProjectState, reducer, type State } from "../state/store.ts";
 import type { Entry } from "../ui/floats.ts";
 import { depthOf, type FrameWalk, type FrameWalks, type HistoryHost, installPhoneHistory } from "./phoneHistory.ts";
 
@@ -175,6 +175,40 @@ describe("phone history", () => {
     t.back();
     expect(store.getState().screen).toBe("home");
     expect(t.index()).toBe(1);
+  });
+
+  test("the new-project view over a project is a level, and back closes it onto what it opened over", () => {
+    const repos = [{ id: "r", name: "r", path: "/r" }] as unknown as State["repos"];
+    const view = newProjectState({ mode: "create", name: "", parent: "~/Projects" });
+    const { store } = storeOf(phone({ repos, screen: "chat" }));
+    const t = tab();
+    installPhoneHistory(store, t.host);
+    expect(t.depths()).toEqual([-1, 0, 1]);
+    // the view takes the worktree's level rather than standing on one more
+    store.dispatch({ a: "new-project", v: view });
+    expect(depthOf(store.getState())).toBe(1);
+    expect(t.depths()).toEqual([-1, 0, 1]);
+    t.back();
+    expect(store.getState().newProject).toBeNull();
+    // the chat it opened over is the screen again, on an entry of its own
+    expect(store.getState().screen).toBe("chat");
+    expect(t.depths()).toEqual([-1, 0, 1]);
+    expect(t.index()).toBe(2);
+  });
+
+  test("a view with nothing under it is the list's own level, and back leaves it standing", () => {
+    const view = newProjectState({ mode: "create", name: "", parent: "~/Projects" });
+    // no project yet: the view is all there is
+    const { store } = storeOf(phone({ rows: [], activeId: null, activeRepoId: null, newProject: view }));
+    const t = tab();
+    installPhoneHistory(store, t.host);
+    expect(t.depths()).toEqual([-1, 0]);
+    t.back();
+    expect(store.getState().newProject).toEqual(view);
+    expect(t.index()).toBe(1);
+    // and one waiting on its answer has no way back either
+    const repos = [{ id: "r", name: "r", path: "/r" }] as unknown as State["repos"];
+    expect(depthOf(phone({ repos, newProject: { ...view, phase: "creating" } }))).toBe(0);
   });
 
   test("back from the list stays on the list", () => {

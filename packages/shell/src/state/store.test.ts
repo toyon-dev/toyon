@@ -46,6 +46,8 @@ import {
   type EditorDisk,
   type EditorView,
   EMPTY_LOCAL,
+  firstRunBack,
+  firstRunView,
   guestOf,
   hasPage,
   initialState,
@@ -3234,6 +3236,64 @@ describe("new-project view", () => {
     );
     expect(s.newProject).toBeNull();
     expect(s.activeImportId).toBe("p1");
+  });
+
+  const cloning = (id: string): Action =>
+    server({
+      t: "pending-repos",
+      pending: [
+        { id, name: "my-app", parent: "~/Projects", url: "https://example.com/my-app.git", startedAt: 0, lines: [] },
+      ],
+    });
+
+  test("the phone's page is the view, then a clone being watched, then an empty project's box", () => {
+    expect(firstRunView(run([one()]))).toBeNull();
+    expect(firstRunView(run([one(), { a: "new-project", v: page() }]))).toBe("new-project");
+    const watched = run([one(), cloning("p1"), { a: "watch-import", id: "p1" }]);
+    expect(firstRunView(watched)).toBe("import");
+    // the view stands for everything, a clone under it included
+    expect(firstRunView(reducer(watched, { a: "new-project", v: page() }))).toBe("new-project");
+    // a clone nobody is watching, and one that went, cover nothing
+    expect(firstRunView(run([one(), cloning("p1")]))).toBeNull();
+    expect(firstRunView(reducer(watched, server({ t: "pending-repos", pending: [] })))).toBeNull();
+  });
+
+  test("the way back is there only when something is under the view", () => {
+    // with no project the view is all there is
+    expect(firstRunBack(run([hello()]))).toBeNull();
+    expect(firstRunBack(run([one(), { a: "new-project", v: page() }]))).toEqual({ a: "close-new-project" });
+    // waiting on the daemon's answer, as escape is on the desk
+    expect(firstRunBack(run(creating()))).toBeNull();
+    // a clone stops being watched and runs on
+    const watched = run([one(), cloning("p1"), { a: "watch-import", id: "p1" }]);
+    expect(firstRunBack(watched)).toEqual({ a: "watch-import", id: null });
+    expect(firstRunBack(run([one()]))).toBeNull();
+  });
+
+  test("letting go of a first project's clone brings the view back, since nothing else is there", () => {
+    let s = run([
+      hello(),
+      { a: "new-project-set", v: { mode: "clone", phase: "creating" } },
+      { a: "open-repo" },
+      cloning("p1"),
+    ]);
+    expect(s.newProject).toBeNull();
+    expect(firstRunView(s)).toBe("import");
+    s = reducer(s, { a: "watch-import", id: null });
+    expect(s.newProject?.parent).toBe("~/Projects");
+    // with a project behind it, the project is what is left
+    expect(
+      run([one(), cloning("p1"), { a: "watch-import", id: "p1" }, { a: "watch-import", id: null }]).newProject,
+    ).toBeNull();
+  });
+
+  test("a first message sent from the phone lands on the chat and writes no layout", () => {
+    const from = initialState({ clientId: ME, frame: "phone" });
+    const s = run([one()], from);
+    const hidden = { ...s, layout: { ...s.layout, chat: false } };
+    const sent = reducer(hidden, { a: "show-chat" });
+    expect(sent.screen).toBe("chat");
+    expect(sent.layout).toBe(hidden.layout);
   });
 });
 

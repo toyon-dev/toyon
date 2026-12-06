@@ -1363,6 +1363,30 @@ export function isFirstRun(s: State): boolean {
   return s.newProject !== null || isGreenfield(s);
 }
 
+/** The views a phone draws as a page of its own, where the desk gives them the centre: the
+ * new-project view, a clone being watched, and an empty project's first box. */
+export type FirstRunView = "new-project" | "import" | "greenfield";
+
+/** Which of them stands on the phone's page, in the order the centre gives them its slot: the
+ * new-project view stands for everything, a clone being watched covers the project behind it, and
+ * an empty project is its one box. An archived worktree's page is about something else. */
+export function firstRunView(s: State): FirstRunView | null {
+  if (s.newProject) return "new-project";
+  if (s.activeImportId && s.pending.some((p) => p.id === s.activeImportId)) return "import";
+  return isGreenfield(s) && !archivedPageOf(s) ? "greenfield" : null;
+}
+
+/** The way back from the view on the phone's page, or null when nothing is under it: the
+ * new-project view closes onto the project behind it unless it is waiting on an answer, and a
+ * clone stops being watched and runs on. With no project yet the view is all there is, and an
+ * empty project has only its box. */
+export function firstRunBack(s: State): Action | null {
+  if (s.repos.length === 0) return null;
+  const view = firstRunView(s);
+  if (view === "new-project") return s.newProject?.phase === "editing" ? { a: "close-new-project" } : null;
+  return view === "import" ? { a: "watch-import", id: null } : null;
+}
+
 /** The window shows one thing and nothing beside it: either first-run screen, or a page served by a
  * daemon it cannot talk to. Nothing was read off that daemon's socket, so the rail, the docks and
  * the panes would all stand empty around the card that offers the restart, and an empty rail beside
@@ -2604,7 +2628,13 @@ function reduce(s: State, action: Action): State {
     case "auto-sent":
       return s.autoSend ? { ...s, autoSend: null } : s;
     case "watch-import":
-      return { ...s, activeImportId: action.id };
+      return {
+        ...s,
+        activeImportId: action.id,
+        // letting go of a first project's clone, stopped or left running, leaves no project to
+        // stand on: the view is what there is again
+        newProject: s.newProject ?? (action.id === null && s.repos.length === 0 ? firstProject() : null),
+      };
     case "close-editor":
       return { ...s, editor: null };
     case "open-file": {
@@ -2872,7 +2902,9 @@ function reduce(s: State, action: Action): State {
     case "walked":
       return { ...s, walked: s.walked + 1 };
     case "show-chat":
-      return revealChat(s);
+      // the phone has no dock to bring back: the reply is read on the chat's screen, which is
+      // where the worktree the message starts comes up
+      return s.frame === "phone" ? { ...s, screen: "chat" } : revealChat(s);
     case "hold-unread":
       return { ...s, unreadHold: action.id };
     case "toggle-rail":

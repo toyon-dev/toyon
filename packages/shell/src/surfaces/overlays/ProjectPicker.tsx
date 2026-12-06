@@ -64,8 +64,9 @@ export function ProjectPicker({
   const paths = useStore((s) => s.paths);
   const home = useStore((s) => s.home);
   const pending = useStore((s) => s.pending);
-  // the daemon can put a Finder dialog where the person is: a local macOS daemon
-  const canAskFinder = useStore((s) => s.folderDialog);
+  // the daemon can put a Finder dialog where the person is: a local macOS daemon, and never a
+  // phone, whose person is not at that Mac's screen
+  const canAskFinder = useStore((s) => s.folderDialog && s.frame === "desk");
   const fromUrl = form === "url";
   // what is typed, for the Finder dialog to open in the folder being walked
   const typed = useRef("");

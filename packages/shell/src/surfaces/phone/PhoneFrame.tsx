@@ -2,8 +2,15 @@ import { type RefObject, useRef, useState } from "react";
 import { framedNow } from "../../app/phone.ts";
 import { useDispatch, useMachine, useMachines, useStore, useUrls } from "../../state/context.tsx";
 import { openPreview, previewsGated } from "../../state/previewGrant.ts";
-import { useActive, useArchivedPage, useFoundPage, useHasPage, useTouch } from "../../state/selectors.ts";
-import { backFace, type Screen } from "../../state/store.ts";
+import {
+  useActive,
+  useArchivedPage,
+  useFoundPage,
+  useHasPage,
+  useNewProject,
+  useTouch,
+} from "../../state/selectors.ts";
+import { backFace, firstRunView, type Screen } from "../../state/store.ts";
 import { IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { useVisibleHeight, useZoomMark } from "../../ui/hooks.ts";
@@ -13,6 +20,9 @@ import { type TabItem, Tabs } from "../../ui/Tabs.tsx";
 import { Tooltips } from "../../ui/Tooltip.tsx";
 import { View } from "../../ui/View.tsx";
 import { hasToken } from "../../ws.ts";
+import { Greenfield } from "../center/Greenfield.tsx";
+import { Import } from "../center/Import.tsx";
+import { NewProject } from "../center/NewProject.tsx";
 import { UpdatedCard } from "../center/UpdatedCard.tsx";
 import { connectionText } from "../center/waiting.ts";
 import { ChangesDock } from "../changes/ChangesDock.tsx";
@@ -25,6 +35,8 @@ import { FACES, sideOf, swipeTo } from "./faces.ts";
 import { PhoneBar } from "./PhoneBar.tsx";
 import { PhonePreview } from "./PhonePreview.tsx";
 import { phoneScreen } from "./screen.ts";
+// the first-run views' own rules (the name's row, the clone's source) live with the centre
+import "../center/center.css";
 import "./phone.css";
 
 /** read once at load (the token arrives in the URL fragment); calling it during render would write storage */
@@ -35,8 +47,11 @@ const SWIPES = !framedNow();
 const NO_ROOT: RefObject<HTMLDivElement | null> = { current: null };
 
 /**
- * The shell on a phone. It controls the agents and never sets a project up, imports or makes one:
- * those happen where the daemon is, and none of the centre's own views mount here.
+ * The shell on a phone. It controls the agents, and a project is set up where the daemon is: the
+ * setup pane, the terminal and the release notes never mount here. A project can be started from
+ * here all the same, since the machine it is made on may be one nobody is sitting at: the three
+ * first-run views (the new-project view, a clone being watched, an empty project's first box) are
+ * the centre's own components, drawn as the page under the list's bar.
  *
  * One screen at a time: the list, or a worktree with three faces under the bar and a diff over any
  * of them. The same components as the desk, at the tier this frame's root swaps in (phone.css), so
@@ -74,6 +89,11 @@ export function PhoneFrame() {
   const left = useStore((s) => s.left);
   const remote = useStore((s) => s.remote);
   const hasPage = useHasPage();
+  // a first-run view has the page, whatever screen it opened over: the list and the worktree
+  // behind it come back when it goes
+  const first = useStore(firstRunView);
+  const newProject = useNewProject();
+  const watching = useStore((s) => s.pending.find((p) => p.id === s.activeImportId) ?? null);
   const connected = useStore((s) => s.connected);
   const heard = useStore((s) => s.heard);
   // what the screen had stands through a drop: a phone in a pocket loses its socket often, and
@@ -101,13 +121,15 @@ export function PhoneFrame() {
     // another machine's token came with its pairing, so a page listing it always has one
     hasToken: machine.serving ? HAS_TOKEN : true,
     projectChord: chord("project"),
-    title: active?.worktree.title ?? null,
+    // a project being made or cloned is something open, with no row to name yet
+    title: active?.worktree.title ?? newProject?.name ?? watching?.name ?? null,
     machine: machine.serving ? null : machines.displayName(machine.origin),
   });
 
   // a row that went while its screen was open (archived from the desk, or removed) leaves the
   // screen pointing at nothing; the list is where that lands
-  const onWorktree = screen !== "home" && (active !== null || archivedPage !== null || foundPage !== null);
+  const onWorktree =
+    first === null && screen !== "home" && (active !== null || archivedPage !== null || foundPage !== null);
   // the worktree the list just came from, mounted beside it for a drag back in (faces.ts): the
   // row is still the active one, so its page is the same page, on the face it was left on
   const returning = !onWorktree && aside !== null && aside !== "home";
@@ -125,18 +147,19 @@ export function PhoneFrame() {
     serving: machine.serving,
     machine: machines.displayName(machine.origin),
     said: say !== null,
+    first,
     onWorktree,
     editor: editor !== null,
     tab,
   });
   // the face in flow: the list, or the open tab; null under a cover (the sentence, the updated
-  // card, a diff), when no face is the screen
+  // card, a first-run view, a diff), when no face is the screen
   const face: Screen | null = shown.kind === "home" ? "home" : shown.kind === "tab" ? shown.tab : null;
   const keepPreview = previewed !== null && url !== null;
 
   const onFrameTouch = useSwipe(SWIPES ? rootRef : NO_ROOT, {
     take: (target, way) => {
-      // a diff, the sentence, the updated card: no swipe; the list only for the moment it can go
+      // a diff, the sentence, the updated card, a first-run view: no swipe; the list only for the moment it can go
       // back; and never a second neighbour while one is still beside the screen (a drop-back's
       // settle has not called onEnd yet)
       if (aside !== null) return null;
@@ -192,9 +215,19 @@ export function PhoneFrame() {
     />
   );
 
-  /** what stands in place of a face: the updated card, the connection's sentence, or a diff */
+  /** what stands in place of a face: the updated card, the connection's sentence, a first-run
+   * view, or a diff */
   const cover =
-    shown.kind === "updated" ? (
+    shown.kind === "first" ? (
+      // the centre's own views, each a column with its box at the foot, which is the page here
+      shown.view === "new-project" && newProject ? (
+        <NewProject project={newProject} />
+      ) : shown.view === "import" && watching ? (
+        <Import key={watching.id} pending={watching} />
+      ) : active ? (
+        <Greenfield key={active.worktree.id} active={active} />
+      ) : null
+    ) : shown.kind === "updated" ? (
       // the card asks this machine's daemon for the restart itself, over HTTP, and reloads when
       // the new one answers; for another machine it says where the update is to be done
       <UpdatedCard foreign={shown.foreign ?? undefined} />
@@ -252,7 +285,8 @@ export function PhoneFrame() {
           <div className="phone-track" ref={pageRef}>
             {/* the list: the page, or beside the worktree's for a drag back to it. This machine's
                 worktrees, with the bar saying which machine and which project it is and the other
-                machines a tap into the switcher away; or, with nothing to list, the cover. */}
+                machines a tap into the switcher away; or, with nothing to list or a project
+                being started, the cover. */}
             {(!onWorktree || aside === "home") && (
               <div key="home" className="phone-face" data-side={onWorktree ? "left" : undefined}>
                 {bar("home", onWorktree)}

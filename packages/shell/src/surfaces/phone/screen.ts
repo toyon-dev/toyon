@@ -1,4 +1,4 @@
-import type { Screen } from "../../state/store.ts";
+import type { FirstRunView, Screen } from "../../state/store.ts";
 
 /**
  * Which screen the phone's one column draws under the bar.
@@ -11,13 +11,16 @@ import type { Screen } from "../../state/store.ts";
  *
  * Order is the logic. A protocol the page cannot read wins over everything, since nothing further
  * can be known off that socket. Then the socket being down, or nothing open, said in a sentence.
- * Then the list, while no worktree is on screen. Then a file opened over whichever tab is open, and
- * last the tab itself.
+ * Then a first-run view, which stands for the list and for whatever worktree is behind it, as it
+ * stands for every pane on the desk. Then the list, while no worktree is on screen. Then a file
+ * opened over whichever tab is open, and last the tab itself.
  */
 export type PhoneScreen =
   /** the daemon was updated under this page; `foreign` names another machine, null is this one */
   | { kind: "updated"; foreign: string | null }
   | { kind: "say" }
+  /** a project being made, a clone being watched, or an empty project's first box */
+  | { kind: "first"; view: FirstRunView }
   | { kind: "home" }
   | { kind: "editor" }
   | { kind: "tab"; tab: Screen };
@@ -31,6 +34,8 @@ export interface PhoneState {
   machine: string;
   /** the connection has a sentence to say */
   said: boolean;
+  /** the first-run view that has the page, if one does */
+  first: FirstRunView | null;
   /** a worktree is on screen, or a page for one that went */
   onWorktree: boolean;
   /** a file is open over the tab */
@@ -41,6 +46,7 @@ export interface PhoneState {
 export function phoneScreen(s: PhoneState): PhoneScreen {
   if (s.incompatible) return { kind: "updated", foreign: s.serving ? null : s.machine };
   if (s.said) return { kind: "say" };
+  if (s.first) return { kind: "first", view: s.first };
   if (!s.onWorktree) return { kind: "home" };
   if (s.editor) return { kind: "editor" };
   return { kind: "tab", tab: s.tab };

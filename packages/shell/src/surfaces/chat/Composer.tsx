@@ -1086,8 +1086,9 @@ export function Composer({
         ? `held by ${found.lockReason ?? "another tool"}; Toyon takes it over once the lock goes`
         : `message agent on ${found.name}; sending takes it over first`;
     }
-    // return makes the project: the one thing this box does that no other does, said in its line
-    if (project) return `describe ${project.name || "the app"}; return makes it`;
+    // return makes the project: the one thing this box does that no other does, said in its line.
+    // On a touch window return breaks the line, and the send at the box's end is what makes it.
+    if (project) return `describe ${project.name || "the app"}; ${touch ? "send" : "return"} makes it`;
     if (!active) return "no worktree selected";
     if (verb) return "";
     // a verdict only exists for work the PR is missing, so the check's word comes before the PR's

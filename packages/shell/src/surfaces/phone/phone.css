@@ -216,6 +216,16 @@
     background: var(--surface0);
   }
 
+  /* A first-run view's title line, one column wide: what sits beside the title on the desk (where
+     a new project goes) stands under it here. Beside it, a name of any length squeezed the folder
+     to a letter, and the row beside it is a thumb's height, which sat the name lower than the
+     title of the project it becomes: under it, the name starts where that title reads. */
+  .phone .form-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
   /* a pane on a screen is the column: the diff a changed file opens as, over whichever tab was
      open, until its close returns there */
   .phone-face > .pane {

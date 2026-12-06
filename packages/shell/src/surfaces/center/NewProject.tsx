@@ -53,7 +53,9 @@ export function NewProject({ project }: { project: NewProjectState }) {
   const cm = useContextMenu("new-project");
   const repos = useStore((s) => s.repos);
   const home = useStore((s) => s.home);
-  const canAskFinder = useStore((s) => s.folderDialog);
+  // a Finder dialog opens on the daemon's Mac, which a phone is never the screen of: it walks the
+  // folders in the page instead
+  const canAskFinder = useStore((s) => s.folderDialog && s.frame === "desk");
   const knowsIdentity = useStore((s) => s.gitIdentity);
   const asking = useStore((s) => s.choosingFolder);
   const chosen = useStore((s) => s.chosenFolder);

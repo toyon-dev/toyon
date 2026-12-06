@@ -6,6 +6,7 @@ const base: PhoneState = {
   serving: true,
   machine: "laptop",
   said: false,
+  first: null,
   onWorktree: true,
   editor: false,
   tab: "chat",
@@ -31,6 +32,17 @@ describe("phoneScreen", () => {
   test("the connection sentence comes before the list and the tabs", () => {
     expect(phoneScreen({ ...base, said: true }).kind).toBe("say");
     expect(phoneScreen({ ...base, said: true, onWorktree: false }).kind).toBe("say");
+  });
+
+  test("a first-run view has the page, over the list and over a worktree behind it", () => {
+    expect(phoneScreen({ ...base, first: "new-project" })).toEqual({ kind: "first", view: "new-project" });
+    expect(phoneScreen({ ...base, first: "import", onWorktree: false })).toEqual({ kind: "first", view: "import" });
+    expect(phoneScreen({ ...base, first: "greenfield", editor: true }).kind).toBe("first");
+  });
+
+  test("the socket's sentence and the updated card come before a first-run view", () => {
+    expect(phoneScreen({ ...base, first: "new-project", said: true }).kind).toBe("say");
+    expect(phoneScreen({ ...base, first: "new-project", incompatible: true }).kind).toBe("updated");
   });
 
   test("no worktree on screen is the list", () => {

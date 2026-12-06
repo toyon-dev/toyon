@@ -9,6 +9,7 @@ import {
   useMachines,
   useOtherMachinesRows,
   useStore,
+  useStoreInstance,
 } from "../../state/context.tsx";
 import {
   useActive,
@@ -20,7 +21,7 @@ import {
   useOffline,
   useVisibleWorktrees,
 } from "../../state/selectors.ts";
-import { asksSetup } from "../../state/store.ts";
+import { asksSetup, firstRunBack, firstRunView } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { useSecondsSince } from "../../ui/hooks.ts";
@@ -29,6 +30,9 @@ import { CommandPalette } from "../overlays/CommandPalette.tsx";
 import { ProjectPicker } from "../overlays/ProjectPicker.tsx";
 import { LEAD_LINE, rowLine, staleLine } from "../rail/rowLine.ts";
 import { ago, dotClass, shipLabel, shipShown } from "../util.ts";
+
+/** the bar's name for a project not made yet, as the desk's pill says it */
+const NEW_PROJECT_LINE = "new project";
 
 /**
  * The strip at the top of the phone. The list and a worktree are a master and its detail, so the
@@ -50,6 +54,12 @@ import { ago, dotClass, shipLabel, shipShown } from "../util.ts";
  * screen; a tap goes there, switching machine when the row is elsewhere. The rows themselves never
  * reorder for it, since the rail's order is a send's. The menu is the palette: with no chords,
  * every verb without a visible control is reachable only through it.
+ *
+ * A first-run view stands under the list's bar (PhoneFrame), and the bar says what it is: a
+ * project being made is "new project", a clone is its name and how it is going, and an empty
+ * project keeps its own name. Where something is under the view, back leads there, which is the
+ * key Escape is on the desk; the plus goes, since there is no worktree to start until the project
+ * has its first message.
  */
 export function PhoneBar({
   screen,
@@ -74,6 +84,7 @@ export function PhoneBar({
   fold?: boolean;
 }) {
   const dispatch = useDispatch();
+  const store = useStoreInstance();
   const machines = useMachines();
   const here = useMachine();
   const reading = useStore((s) => s.reading);
@@ -100,6 +111,10 @@ export function PhoneBar({
   const owed = needsYouAcross(visible, activeId, elsewhere);
   const lead = visible.find((w) => isLead(w.worktree));
   const home = screen === "home";
+  // the first-run view under this bar, which only the list's bar ever stands over
+  const first = useStore((s) => (screen === "home" ? firstRunView(s) : null));
+  const firstBack = useStore((s) => screen === "home" && firstRunBack(s) !== null);
+  const importing = useStore((s) => s.pending.find((p) => p.id === s.activeImportId) ?? null);
   const onLead = !home && !archivedPage && !!active && isLead(active.worktree);
   const leadOp = useStore((s) => (onLead && active ? shipShown(active, s.shipping[active.id]?.op) : null));
   // the switcher lists the other machines' projects too, so one project here is still a choice
@@ -108,7 +123,11 @@ export function PhoneBar({
   // a machine with no project open yet (just added, or speaking another protocol) is named by
   // the machine, so the list says where it is standing
   const title = home
-    ? (repo?.name ?? hereName)
+    ? first === "new-project"
+      ? NEW_PROJECT_LINE
+      : first === "import" && importing
+        ? importing.name
+        : (repo?.name ?? hereName)
     : onLead
       ? LEAD_LINE
       : (archivedPage?.title ?? active?.worktree.title ?? foundPage?.name ?? null);
@@ -120,13 +139,19 @@ export function PhoneBar({
   const line = home
     ? offline
       ? stale
-      : sharing
-        ? sharing
-        : // with more than one machine listed, where the project is comes before how much is in it:
-          // a machine is the bigger box, and the list under the bar is this machine's alone
-          repo && machineCount > 1
-          ? `${hereName} · ${count}`
-          : count
+      : first === "new-project"
+        ? null
+        : first === "import" && importing
+          ? importing.error
+            ? "import failed"
+            : "importing"
+          : sharing
+            ? sharing
+            : // with more than one machine listed, where the project is comes before how much is in it:
+              // a machine is the bigger box, and the list under the bar is this machine's alone
+              repo && machineCount > 1
+              ? `${hereName} · ${count}`
+              : count
     : archivedPage
       ? archivedHint(archivedPage)
       : offline
@@ -210,9 +235,21 @@ export function PhoneBar({
             onClick={() => dispatch({ a: "screen", to: "home" })}
           />
         )}
+        {firstBack && (
+          <IconButton
+            icon="back"
+            label="Back"
+            tone="chrome"
+            onClick={() => {
+              // read at the press: the way back is an action, and a selector hands out no objects
+              const back = firstRunBack(store.getState());
+              if (back) dispatch(back);
+            }}
+          />
+        )}
         {tabs ? <div className="phone-tabs">{tabs}</div> : titleBlock}
         {!tabs && owedButton}
-        {home && lead && (
+        {home && lead && !first && (
           <IconButton
             icon="plus"
             label="New worktree"

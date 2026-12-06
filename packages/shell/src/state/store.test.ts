@@ -4275,6 +4275,14 @@ describe("attach a pick", () => {
     expect(attachMark(store, "gone-1", [picked])).toBeNull();
     expect(store.getState().marking).toBe(false);
   });
+  test("on a phone the mark goes to the app's face, and leaving that face calls it off", () => {
+    const phone = run([hello(wt("a")), { a: "frame", v: "phone" }, { a: "screen", to: "chat" }]);
+    const armed = reducer(phone, { a: "set-marking", v: "armed" });
+    expect(armed).toMatchObject({ screen: "preview", marking: "armed" });
+    expect(reducer(armed, { a: "screen", to: "chat" })).toMatchObject({ screen: "chat", marking: false });
+    // the desk has no faces to go to, and its mark is not theirs to end
+    expect(run([hello(wt("a")), { a: "set-marking", v: "armed" }]).screen).not.toBe("preview");
+  });
   test("the picker and the mark are never armed together: both take the next press on the page", () => {
     expect(run([hello(wt("a")), { a: "set-picking", v: "chat" }, { a: "set-marking", v: "armed" }])).toMatchObject({
       picking: false,

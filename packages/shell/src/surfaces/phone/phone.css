@@ -179,6 +179,8 @@
     min-height: 0;
     display: flex;
     flex-direction: column;
+    /* the mark's sheet lies over the frame, and is placed against this box */
+    position: relative;
   }
   .phone-preview-frame {
     flex: 1;

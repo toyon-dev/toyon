@@ -45,6 +45,27 @@
     /* a drag on a touch screen draws, where it would otherwise scroll the shell */
     touch-action: none;
   }
+  /* on a touch screen the sheet says it is up: an edge around the page it covers, and what a
+     finger does there. Neither is in the picture, which the page draws of itself. */
+  [data-touch] .center-mark {
+    box-shadow: inset 0 0 0 2px var(--accent);
+  }
+  .center-mark-hint {
+    position: absolute;
+    top: 12px;
+    left: 50%;
+    translate: -50% 0;
+    margin: 0;
+    padding: 4px 12px;
+    border-radius: var(--radius-pill);
+    background: var(--element1);
+    --text1: var(--ink0);
+    --text2: var(--ink1);
+    color: var(--text1);
+    font: var(--type-ui);
+    white-space: nowrap;
+    pointer-events: none;
+  }
   .center-mark-ink {
     position: absolute;
     inset: 0;

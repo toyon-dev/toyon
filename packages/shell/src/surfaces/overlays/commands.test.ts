@@ -68,13 +68,23 @@ describe("buildCommands", () => {
     expect(ids.filter((id, i) => ids.indexOf(id) !== i)).toEqual([]);
   });
   test("a project with nothing to run offers none of a page's verbs, and no chat panel to toggle", () => {
-    const pageVerbs = ["pick", "inspect", "reload", "chat", "design", "zen"];
+    const pageVerbs = ["pick", "inspect", "mark", "reload", "chat", "design", "zen"];
     const web = buildCommands(state, () => {}, null, wt, repo).map((c) => c.id);
     for (const id of pageVerbs) expect(web).toContain(id);
     const bare = { ...repo, config: { run: {} } } as RepoInfo;
     const ids = buildCommands({ ...state, repos: [bare] }, () => {}, null, wt, bare).map((c) => c.id);
     for (const id of pageVerbs) expect(ids).not.toContain(id);
     expect(ids).toContain("terminal");
+  });
+  test("the picture's row arms the mark, calls it off once it is up, and names the key only where there is one", () => {
+    const row = (s: typeof state, into: unknown[] = []) =>
+      buildCommands(s, (a) => into.push(a), null, wt, repo).find((c) => c.id === "mark");
+    const actions: unknown[] = [];
+    expect(row(state)).toMatchObject({ label: "attach a picture of the page", hint: "⌥" });
+    row(state, actions)?.run();
+    expect(actions).toEqual([{ a: "set-marking", v: "armed" }]);
+    expect(row({ ...state, marking: "armed" })?.label).toBe("cancel the picture");
+    expect(row({ ...state, frame: "phone" })?.hint).toBeUndefined();
   });
   test("the devices card is a row everywhere, and counts the devices asking to be let in", () => {
     const ids = (s: typeof state) => buildCommands(s, () => {}, null, wt, repo).map((c) => c.id);

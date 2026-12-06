@@ -1,4 +1,5 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { useTouch } from "../../state/selectors.ts";
 import type { MarkMode } from "../../state/store.ts";
 import { type Box, boxOf, type Mark as Made, markOf, type Point } from "./mark.ts";
 
@@ -9,7 +10,7 @@ const CLEAR = 1.5;
  * The mark's sheet over the preview: it takes the next press, so the page takes none of it. A
  * press that goes nowhere points at one thing and a drag draws a box around an area.
  *
- * Armed by its button the sheet holds the keyboard, so Escape reaches the shell from a mode armed
+ * Armed by its button or its verb the sheet holds the keyboard, so Escape reaches the shell from a mode armed
  * while the page had focus. Up under Option it takes nothing but the press: the key is still down,
  * and whatever had the keyboard keeps it.
  *
@@ -29,6 +30,8 @@ export function Mark({
   onMark: (mark: Made, color: string) => void;
 }) {
   const [box, setBox] = useState<Box | null>(null);
+  // a pointer shows the sheet is up by turning into a crosshair; a finger has nothing to turn
+  const touch = useTouch();
   const start = useRef<Point | null>(null);
   // one mark to a sheet: the picture is being taken under a second press
   const done = useRef(false);
@@ -77,6 +80,7 @@ export function Mark({
         setBox(null);
       }}
     >
+      {touch && !box && <p className="center-mark-hint">tap a thing, or drag a box</p>}
       <svg className="center-mark-ink" aria-hidden="true">
         {/* kept in the tree with no box to draw: the colour is read off it */}
         <rect

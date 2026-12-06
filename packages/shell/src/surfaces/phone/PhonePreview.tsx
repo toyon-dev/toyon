@@ -1,11 +1,15 @@
-import { type OwnedWorktree, parseBridgeMsg } from "@toyon/shared";
-import { useEffect, useRef } from "react";
+import { type OwnedWorktree, parseBridgeMsg, type ShellToBridgeMsg } from "@toyon/shared";
+import { useCallback, useEffect, useRef } from "react";
 import { frameWalks } from "../../app/phoneHistory.ts";
-import { useMachine } from "../../state/context.tsx";
+import { previewBus } from "../../app/previewBus.ts";
+import { useDispatch, useMachine } from "../../state/context.tsx";
 import { useGrantedUrl } from "../../state/previewGrant.ts";
 import { previewUp } from "../../state/store.ts";
 import type { FrameTouch } from "../../ui/swipe.ts";
 import { View } from "../../ui/View.tsx";
+import { createAsks } from "../center/asks.ts";
+import { Mark } from "../center/Mark.tsx";
+import { useMark } from "../center/useMark.ts";
 import { stateLabel } from "../util.ts";
 
 /**
@@ -20,6 +24,10 @@ import { stateLabel } from "../util.ts";
  * drag that starts on the app is never seen by the shell and the swipe between the phone's faces
  * would otherwise stop at this one. The rest, the route bar's tracking, is what the phone gives up,
  * for a bar it does not have.
+ *
+ * The mark is made here as it is on the desk: the menu's verb puts its sheet over the frame, a tap
+ * or a box on it asks the page what is under it and for its picture, and the answer goes to the
+ * chat, which on a phone is another face. This frame's page is the one asked while it is mounted.
  *
  * Kept mounted across the faces of one worktree, in a slot the frame hides rather than unmounts
  * (PhoneFrame), so switching to the chat and back does not load the app again; unmounted with the
@@ -49,19 +57,50 @@ export function PhonePreview({
   // first loaded, and the refusal page would reload that dead code forever.
   const up = previewUp(active);
   const src = useGrantedUrl(useMachine(), up ? url : null, gated);
-  const frameRef = useRef<HTMLIFrameElement>(null);
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
   const touch = useRef(onTouch);
   touch.current = onTouch;
+  const id = active.worktree.id;
+  const dispatch = useDispatch();
+  // what the page is asked, and to which address: its proxy origin, never a wildcard
+  const origin = src ? new URL(src, location.href).origin : null;
+  const post = useRef((_msg: ShellToBridgeMsg) => {});
+  post.current = (msg) => {
+    if (origin) frameRef.current?.contentWindow?.postMessage({ __toyon: true, ...msg }, origin);
+  };
+  const asks = useRef(createAsks((_id, msg) => post.current(msg)));
+  // the one frame, under the name the mark knows it by
+  const frames = useRef(new Map<string, HTMLIFrameElement>());
+  const setFrame = useCallback(
+    (el: HTMLIFrameElement | null) => {
+      frameRef.current = el;
+      if (el) frames.current.set(id, el);
+      else frames.current.delete(id);
+    },
+    [id],
+  );
+  // the chat is another face: the mark's picture is in its box, and that is where to go next
+  const toChat = useCallback(() => dispatch({ a: "screen", to: "chat" }), [dispatch]);
+  const mark = useMark(up && src ? id : null, frames, toChat);
   useEffect(() => {
-    if (!src) return;
+    const { marked, shot } = previewBus;
+    previewBus.marked = asks.current.marked;
+    previewBus.shot = asks.current.shot;
+    return () => {
+      previewBus.marked = marked;
+      previewBus.shot = shot;
+    };
+  }, []);
+  useEffect(() => {
+    if (!origin) return;
     // only this frame, at the proxy origin it was given: the shell's own window hears every
     // frame's postMessage, and a page is not trusted to say which it is
-    const origin = new URL(src, location.href).origin;
     const onMsg = (e: MessageEvent) => {
       const frame = frameRef.current?.contentWindow;
       if (!frame || e.source !== frame || e.origin !== origin) return;
       if (!(e.data as { __toyon?: boolean } | null)?.__toyon) return;
       const d = parseBridgeMsg(e.data);
+      if (d && asks.current.hear(d)) return;
       if (d?.type === "traversed") frameWalks.tell({ dir: d.dir ?? null });
       else if (d?.type === "touch") touch.current(d);
       // asked of every load, since a reload brings a bridge that has not been asked
@@ -69,11 +108,14 @@ export function PhonePreview({
     };
     window.addEventListener("message", onMsg);
     return () => window.removeEventListener("message", onMsg);
-  }, [src]);
+  }, [origin]);
   return (
     <div className="phone-preview">
       {up && src ? (
-        <iframe ref={frameRef} className="phone-preview-frame" src={src} title={active.worktree.title} />
+        <>
+          <iframe ref={setFrame} className="phone-preview-frame" src={src} title={active.worktree.title} />
+          {mark && <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />}
+        </>
       ) : (
         <View wide>
           <p className="status-line">{stateLabel(active)}</p>

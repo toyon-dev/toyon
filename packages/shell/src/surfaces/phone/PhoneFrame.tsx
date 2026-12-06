@@ -81,6 +81,7 @@ export function PhoneFrame() {
   const standing = useStore((s) => s.recalledAt !== null || s.heard);
   const connectFailure = useStore((s) => s.connectFailure);
   const touch = useTouch();
+  const marking = useStore((s) => s.marking);
   const machine = useMachine();
   const machines = useMachines();
   /** the neighbour mounted beside the screen for the length of a drag */
@@ -138,6 +139,8 @@ export function PhoneFrame() {
       // back; and never a second neighbour while one is still beside the screen (a drop-back's
       // settle has not called onEnd yet)
       if (aside !== null) return null;
+      // under the mark's sheet a drag draws a box
+      if (marking) return null;
       const from = shown.kind === "tab" ? shown.tab : shown.kind === "home" ? "home" : null;
       if (!from) return null;
       const back = from === "home" ? backFace({ left }, Date.now()) : null;

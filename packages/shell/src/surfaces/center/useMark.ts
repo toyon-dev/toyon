@@ -19,6 +19,8 @@ import { canvasOf, cut, leftOut, pngOf } from "./picture.ts";
 export function useMark(
   frameId: string | null,
   frames: { readonly current: ReadonlyMap<string, HTMLIFrameElement> },
+  /** the mark is in its chat's box: where the box is not beside the page, the way to it */
+  attached?: () => void,
 ): { mode: MarkMode; press: () => void; lapse: () => void; finish: (mark: Mark, color: string) => void } | null {
   const store = useStoreInstance();
   const dispatch = useDispatch();
@@ -53,8 +55,11 @@ export function useMark(
         async ([elements, made]) => {
           // Escape while the page was drawing
           if (!store.getState().marking) return;
-          const boxId = attachMark(store, frameId, elements);
+          // a mark over bare page names the page itself, which says nothing the picture does not
+          const named = elements.filter((el) => el.tag !== "html" && el.tag !== "body");
+          const boxId = attachMark(store, frameId, named);
           if (!boxId) return;
+          attached?.();
           if (made instanceof Error) return noticeIn(store, boxId, made.message);
           // said once the chip is in: attaching clears what the box said
           await attachShot(store, boxId, made.blob);
@@ -62,7 +67,7 @@ export function useMark(
         },
       );
     },
-    [frameId, frames, store, off],
+    [frameId, frames, store, off, attached],
   );
 
   return marking ? { mode: marking, press, lapse: off, finish } : null;

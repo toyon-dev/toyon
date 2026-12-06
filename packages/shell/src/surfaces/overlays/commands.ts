@@ -7,7 +7,7 @@
 import type { OwnedWorktree, RepoInfo } from "@toyon/shared";
 import { worktreeChord } from "@toyon/shared";
 import { useMemo } from "react";
-import { previewBus, togglePick } from "../../app/previewBus.ts";
+import { previewBus, toggleMark, togglePick } from "../../app/previewBus.ts";
 import { appItems } from "../../state/actions/app.ts";
 import { machineItems } from "../../state/actions/machine.ts";
 import { procItems } from "../../state/actions/proc.ts";
@@ -89,6 +89,13 @@ export function buildCommands(
       () => togglePick(id, state.picking, dispatch, "code"),
       chord("inspect"),
     );
+    // a phone has no key to hold and no button for it: this row is the way in there
+    add(
+      "mark",
+      state.marking ? "cancel the picture" : "attach a picture of the page",
+      () => toggleMark(id, state.picking, state.marking, dispatch),
+      state.frame === "phone" ? undefined : "⌥",
+    );
     // the same verb as ⌘R: the frame while the app is up, the app itself while it is down
     const reload = previewReload(state);
     if (reload?.act === "start") {
@@ -144,6 +151,7 @@ export function buildCommands(
 export type CommandState = Pick<
   State,
   | "picking"
+  | "marking"
   | "layout"
   | "chatSide"
   | "blackGround"
@@ -182,6 +190,7 @@ export function useCommands(): Command[] {
   const machines = useMachines();
   const others = useOtherMachines();
   const picking = useStore((s) => s.picking);
+  const marking = useStore((s) => s.marking);
   const layout = useStore((s) => s.layout);
   const chatSide = useStore((s) => s.chatSide);
   const blackGround = useStore((s) => s.blackGround);
@@ -211,6 +220,7 @@ export function useCommands(): Command[] {
   return useMemo(() => {
     const st: CommandState = {
       picking,
+      marking,
       layout,
       chatSide,
       blackGround,
@@ -253,6 +263,7 @@ export function useCommands(): Command[] {
     return buildCommands(st, dispatch, sock, worktreeById(st, activeId), repoById(st, activeRepoId), cross);
   }, [
     picking,
+    marking,
     layout,
     chatSide,
     blackGround,

@@ -2763,8 +2763,13 @@ function reduce(s: State, action: Action): State {
       return s.sharing === action.v ? s : { ...s, sharing: action.v };
     case "set-picking":
       return { ...s, picking: action.v, marking: action.v ? false : s.marking };
-    case "set-marking":
-      return s.marking === action.v ? s : { ...s, marking: action.v, picking: action.v ? false : s.picking };
+    case "set-marking": {
+      if (s.marking === action.v) return s;
+      const next = { ...s, marking: action.v, picking: action.v ? false : s.picking };
+      // the mark is made over the app, and a phone shows one face at a time: arming it is going
+      // to the app's
+      return action.v && s.frame === "phone" ? { ...next, screen: "preview", editor: null } : next;
+    }
     case "preview-size":
       return s.previewSize === action.text ? s : { ...s, previewSize: action.text };
     case "open":
@@ -2837,6 +2842,8 @@ function reduce(s: State, action: Action): State {
       return {
         ...(action.to === "changes" && s.screen !== "changes" ? withLayout(s, { changesTab: "changes" }) : s),
         screen: action.to,
+        // a mark is over the app's face, and leaving that face is the phone's way to call it off
+        marking: action.to === "preview" ? s.marking : false,
         editor: null,
         left: action.to === "home" && s.screen !== "home" ? { face: s.screen, at: Date.now() } : s.left,
       };

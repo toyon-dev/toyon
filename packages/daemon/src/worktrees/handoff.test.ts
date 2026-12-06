@@ -1,15 +1,16 @@
-import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { AgentEvent, PieceOutcome, RepoInfo } from "@toyon/shared";
 import type { FakeAgent } from "../../test/helpers/fakes.ts";
 import { sh } from "../../test/helpers/tmp-repo.ts";
 import { planReader, registered, settle, until, useWorld, w } from "../../test/helpers/world.ts";
 import { excludePlans, listDoc, writePlanDocNow } from "../agent/planDoc.ts";
+import { UserError } from "../core/errors.ts";
 import { StateStore } from "../core/state.ts";
 import { GIT } from "../git/exec.ts";
-import { PIECES_MAX, type RawPiece, sectionText } from "./handoff.ts";
+import { type HandoffDeps, HandoffService, PIECES_MAX, type RawPiece, sectionText } from "./handoff.ts";
 
 // A plan's pieces across worktrees: the tool's answers to the agent, the list's state on the
 // origin's transcript, what go makes, queues and sends, and the word back when a sibling lands.
@@ -1751,5 +1752,229 @@ describe("another project", () => {
     agentOf(a.id).mcpTools = false;
     await w.handoff.ask(a.id, acp.id, "fix the form");
     expect(lastProposal(a.id).pieces[0]).toMatchObject({ title: "Fix the form", project: { id: acp.id } });
+  });
+});
+
+describe("a new project", () => {
+  // the project's first commit is made with git's global identity, which is the test's own here:
+  // the developer's config is neither depended on nor written to
+  const IDENTITY = "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n";
+  let configDir = "";
+  let savedConfig: string | undefined;
+  const gitConfig = (content: string) => writeFileSync(join(configDir, "gitconfig"), content);
+  beforeEach(() => {
+    configDir = mkdtempSync(join(tmpdir(), "toyon-cfg-"));
+    gitConfig(IDENTITY);
+    savedConfig = process.env.GIT_CONFIG_GLOBAL;
+    process.env.GIT_CONFIG_GLOBAL = join(configDir, "gitconfig");
+  });
+  afterEach(() => {
+    if (savedConfig === undefined) delete process.env.GIT_CONFIG_GLOBAL;
+    else process.env.GIT_CONFIG_GLOBAL = savedConfig;
+    rmSync(configDir, { recursive: true, force: true });
+  });
+
+  /** the folder the world's project sits in, which is where a new one goes beside it; the
+   * world's cleanup takes it, and whatever was made in it */
+  const parentOf = (repoId: string) => dirname(w.state.repo(repoId)!.path);
+  const builder = (over: Partial<RawPiece> = {}) =>
+    piece({ title: "Site builder", plan: "Lift builder/ out of this project.", newProject: "site-builder", ...over });
+
+  /** a service whose worktrees are made by `create`, on the world's own records and registry */
+  const serviceWith = (create: HandoffDeps["create"]) =>
+    new HandoffService({
+      state: w.state,
+      hub: w.hub,
+      runtime: w.runtime,
+      attachments: w.attachments,
+      create,
+      prompted: () => {},
+      counts: () => undefined,
+      reader: async () => null,
+      archivedTitle: () => undefined,
+      project: {
+        plan: (opts) => w.repos.planNew(opts),
+        make: (opts) => w.repos.create({ ...opts, mode: "create" }),
+        unmake: (id) => w.repos.unmake(id),
+      },
+    });
+
+  test("a piece may name a project that does not exist: go makes it beside the others and starts its first worktree", async () => {
+    const repoId = await registered();
+    const parent = parentOf(repoId);
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail", mode: "ask" });
+    await until(() => a.branch === "toyon/rail");
+    expect(w.handoff.tool(a.id).description).toContain("or of a new project Toyon makes");
+    const r = await call(a.id, builder({ newProject: "  site-builder " }));
+    expect(r.isError).toBeUndefined();
+    // none of it is this worktree's, so the agent goes on with its own work
+    expect(r.text).toBe(SHOWN_AWAY);
+    const proposed = lastProposal(a.id);
+    expect(proposed.pieces[0]!.project).toEqual({ name: "site-builder", parent });
+    // proposed is not made: nothing is on disk or on record until the person says go
+    expect(existsSync(join(parent, "site-builder"))).toBe(false);
+    expect(w.state.repos).toHaveLength(1);
+    await w.handoff.answer(a.id, proposed.id, true, "keep it one file");
+    const repo = w.state.repos.find((x) => x.name === "site-builder")!;
+    expect(repo).toMatchObject({ path: join(parent, "site-builder"), made: "folder" });
+    expect(sh(repo.path, GIT, "rev-list", "--count", "HEAD")).toBe("1");
+    const b = w.state.worktrees.find((x) => x.repoId === repo.id && x.kind === "worktree")!;
+    expect(b).toMatchObject({
+      title: "Site builder",
+      mode: "ask",
+      plan: ".toyon/plans/1.md",
+      from: { kind: "worktree", ref: a.branch, origin: { id: a.id, repoId } },
+    });
+    expect(readFileSync(join(b.path, ".toyon/plans/1.md"), "utf8")).toContain("Lift builder/ out of this project.");
+    expect(outcomesOf(a.id)).toEqual([
+      { pieceId: "p1", fate: "worktree", worktreeId: b.id, title: "Site builder", repoName: "site-builder" },
+    ]);
+    const first = agentOf(b.id).sent[0]!;
+    expect(first.text).toContain(
+      "as the first work of this project, which Toyon made for it a moment ago: main holds one empty commit and nothing else.",
+    );
+    expect(first.text).toContain(`the worktree at ${a.path} (the project repo, on its branch ${a.branch})`);
+    expect(first.handed).toMatchObject({
+      via: "plan",
+      note: "keep it one file",
+      origin: { id: a.id, project: "repo" },
+    });
+  });
+
+  test("the origin's own piece may wait for the new project's worktree, and is started when it lands there", async () => {
+    const repoId = await registered();
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    await until(() => a.branch === "toyon/rail");
+    const r = await call(
+      a.id,
+      builder(),
+      piece({ title: "Use it", plan: "Install the builder.", where: "here", after: "Site builder" }),
+    );
+    expect(r.text).toBe(SHOWN);
+    await w.handoff.answer(a.id, lastProposal(a.id).id, true);
+    const b = madeTitled("Site builder")!;
+    expect(w.state.repo(b.repoId)!.name).toBe("site-builder");
+    expect(w.state.worktree(a.id)!.watches).toEqual([{ id: b.id, as: "await", pieces: ["Use it"] }]);
+    await until(() => b.branch === "toyon/site-builder");
+    const before = agentOf(a.id).sent.length;
+    await land(b.id, "site.ts");
+    await until(() => recorded(a.id, "piece-landed").length === 1);
+    expect(recorded(a.id, "piece-landed")[0]).toMatchObject({
+      worktreeId: b.id,
+      repoName: "site-builder",
+      pieces: ["Use it"],
+    });
+    expect(recorded(a.id, "piece-landed")[0]).not.toHaveProperty("same");
+    await until(() => agentOf(a.id).sent.length === before + 1);
+    expect(agentOf(a.id).sent.at(-1)!.text).toContain("Use it");
+  });
+
+  test("what cannot be a new project is refused in words, before the person is asked", async () => {
+    const repoId = await registered();
+    const parent = parentOf(repoId);
+    await otherProject("claude-agent-acp");
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    const said = async (...pieces: RawPiece[]) => {
+      const r = await call(a.id, ...pieces);
+      expect(r.isError).toBe(true);
+      return r.text;
+    };
+    expect(await said(builder({ project: "claude-agent-acp" }))).toBe(
+      'Piece 1 ("Site builder") names both `project` and `newProject`; one or the other.',
+    );
+    expect(await said(builder({ where: "here" }))).toContain(
+      "names a new project, which only a `worktree` piece takes.",
+    );
+    expect(await said(builder({ where: "send", to: "x" }))).toContain("which only a `worktree` piece takes.");
+    expect(await said(builder({ after: "this" }))).toContain(
+      "names a new project and an `after`. A new project is made when the person says go",
+    );
+    expect(await said(builder({ newProject: "my project" }))).toBe(
+      'Piece 1 ("Site builder") names a new project, but a project name cannot contain spaces.',
+    );
+    expect(await said(builder({ newProject: "../up" }))).toContain("cannot contain a slash");
+    expect(await said(builder({ newProject: "Claude-Agent-ACP" }))).toContain(
+      "which is already open in Toyon; name it in `project`.",
+    );
+    expect(await said(builder({ newProject: "repo" }))).toContain("which is this worktree's own project");
+    expect(await said(builder(), builder({ title: "Its docs", newProject: "Site-Builder" }))).toBe(
+      'Piece 2 ("Its docs") names the new project "Site-Builder", which the list already has a piece for. A new project starts with one worktree; what follows is that worktree\'s to hand on, or a `here` piece that waits for it.',
+    );
+    mkdirSync(join(parent, "taken"));
+    expect(await said(builder({ newProject: "taken" }))).toBe(
+      `Piece 1 ("Site builder") names a new project that cannot be made: ${join(parent, "taken")} already exists. If that folder is the project, the person opens it in Toyon and you name it in \`project\`; else pick another name.`,
+    );
+    gitConfig("[commit]\n\tgpgsign = false\n");
+    expect(await said(builder())).toBe(
+      'Piece 1 ("Site builder") names a new project that cannot be made: git needs your name and email before it can commit: set user.name and user.email in your git config.',
+    );
+    // nothing was proposed, and nothing was made by asking
+    expect(recorded(a.id, "handoff-proposed")).toHaveLength(0);
+    expect(existsSync(join(parent, "site-builder"))).toBe(false);
+  });
+
+  test("a piece for another project is never done here, whichever way the press arrives", async () => {
+    const repoId = await registered();
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    await call(a.id, builder());
+    const proposed = lastProposal(a.id);
+    expect(() => w.handoff.fate(a.id, proposed.id, "p1", "here")).toThrow(
+      "A piece for another project starts there or is skipped",
+    );
+    w.handoff.fate(a.id, proposed.id, "p1", "skip");
+    await w.handoff.answer(a.id, proposed.id, true);
+    expect(outcomesOf(a.id)).toEqual([{ pieceId: "p1", fate: "skip" }]);
+    expect(w.state.repos).toHaveLength(1);
+  });
+
+  test("a folder that turned up between the card and the go fails that piece alone", async () => {
+    const repoId = await registered();
+    const parent = parentOf(repoId);
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    await call(a.id, builder(), piece({ title: "Theirs" }));
+    mkdirSync(join(parent, "site-builder"));
+    await w.handoff.answer(a.id, lastProposal(a.id).id, true);
+    const theirs = madeTitled("Theirs")!;
+    expect(outcomesOf(a.id)).toEqual([
+      { pieceId: "p1", fate: "worktree", error: `${join(parent, "site-builder")} already exists` },
+      { pieceId: "p2", fate: "worktree", worktreeId: theirs.id, title: "Theirs" },
+    ]);
+    expect(w.state.repos).toHaveLength(1);
+  });
+
+  test("a project made for a worktree that could not be made is taken back", async () => {
+    const repoId = await registered();
+    const parent = parentOf(repoId);
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    const handoff = serviceWith(async () => {
+      throw new UserError("no free port");
+    });
+    await handoff.call(a.id, { pieces: [builder()] });
+    await handoff.answer(a.id, lastProposal(a.id).id, true);
+    expect(outcomesOf(a.id)).toEqual([{ pieceId: "p1", fate: "worktree", error: "no free port" }]);
+    expect(w.state.repos).toHaveLength(1);
+    expect(existsSync(join(parent, "site-builder"))).toBe(false);
+  });
+
+  test("once its worktree is on record the project stays, and the failure says where it is", async () => {
+    const repoId = await registered();
+    const parent = parentOf(repoId);
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
+    const handoff = serviceWith(async (id, prompt, opts) => {
+      await w.worktrees.create(id, prompt, opts);
+      throw new UserError("the agent would not start");
+    });
+    await handoff.call(a.id, { pieces: [builder()] });
+    await handoff.answer(a.id, lastProposal(a.id).id, true);
+    const dir = join(parent, "site-builder");
+    expect(outcomesOf(a.id)).toEqual([
+      {
+        pieceId: "p1",
+        fate: "worktree",
+        error: `the agent would not start; the project site-builder was made at ${dir} and is still open`,
+      },
+    ]);
+    expect(w.state.repos.map((x) => x.name)).toEqual(["repo", "site-builder"]);
+    expect(existsSync(join(dir, ".git"))).toBe(true);
   });
 });

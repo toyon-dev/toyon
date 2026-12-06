@@ -95,6 +95,15 @@ function resolveParent(raw: string): string {
   return realpathSync(typed);
 }
 
+/** Everything that can be known to stop a new project before anything is made: where it would go,
+ * and that git will commit there. What `createRepoDir` starts from, and what is asked on its own
+ * when a project is only proposed, so the refusal comes before anyone is asked to agree to it. */
+export async function checkProject(opts: { parent: string; name: string }, home = homedir()): Promise<Plan> {
+  const plan = planProject(opts, home);
+  await requireGitIdentity(plan.makeParent ? home : plan.parent);
+  return plan;
+}
+
 /**
  * Make the project and hand back its path, ready for `register`.
  *
@@ -105,9 +114,8 @@ function resolveParent(raw: string): string {
  * first thing the person does here is not blocked by a README we left them.
  */
 export async function createRepoDir(opts: { parent: string; name: string }, home = homedir()): Promise<string> {
-  const { parent, dir, makeParent } = planProject(opts, home);
   // checked before anything is made, so the commonest failure has nothing to roll back
-  await requireGitIdentity(makeParent ? home : parent);
+  const { parent, dir, makeParent } = await checkProject(opts, home);
   // NOT recursive, either of them: these two calls are the one-new-leaf rule and its one exception
   if (makeParent) await mkdir(parent);
   await mkdir(dir);

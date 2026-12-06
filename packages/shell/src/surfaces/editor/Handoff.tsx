@@ -28,6 +28,7 @@ import {
   fatesFor,
   fateWord,
   type HandoffItem,
+  inProject,
   ownParts,
   type PieceStanding,
   pieceFate,
@@ -92,8 +93,8 @@ function Chips({ refs, worktreeId }: { refs: AttachmentRef[]; worktreeId: string
 }
 
 /** what the piece became, as the line over its text says it where there is no row to open */
-function standingWords(s: PieceStanding): string {
-  const where = "repoName" in s && s.repoName ? ` in ${s.repoName}` : "";
+function standingWords(s: PieceStanding, piece: Piece): string {
+  const where = inProject(piece, "repoName" in s ? s.repoName : undefined);
   switch (s.kind) {
     case "starting":
       return "Starting.";
@@ -200,14 +201,14 @@ function Standing({ item, piece, worktreeId }: { item: HandoffItem; piece: Piece
   // once its landing came the agent is on it, and the wait is no longer true
   const self = useStore((st) => st.visible.find((r) => r.worktree.id === worktreeId)?.worktree);
   const waitsHere = waitsOnSelf(piece, worktreeId) && !!self && ownParts(self).includes(piece.title);
-  const where = "repoName" in s && s.repoName ? ` in ${s.repoName}` : "";
+  const where = inProject(piece, "repoName" in s ? s.repoName : undefined);
   switch (s.kind) {
     case "starting":
       return <span className="live-text">starting</span>;
     case "failed":
     case "skipped":
     case "dropped":
-      return <>{standingWords(s)}</>;
+      return <>{standingWords(s, piece)}</>;
     case "sent":
       return (
         <>

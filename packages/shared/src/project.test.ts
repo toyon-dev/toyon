@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { gitUrl, projectNameError } from "./project.ts";
+import { collapseHome, defaultParent, gitUrl, projectNameError } from "./project.ts";
+
+const HOME = "/Users/k";
+const repo = (id: string, path: string) => ({ id, path });
 
 const ok = (name: string) => expect(projectNameError(name)).toBeNull();
 const bad = (name: string) => expect(projectNameError(name)).toBeString();
@@ -34,6 +37,45 @@ describe("projectNameError", () => {
     bad(`a${String.fromCharCode(0)}b`);
     bad(`a${String.fromCharCode(27)}b`);
     bad(`a${String.fromCharCode(127)}b`);
+  });
+
+  test("refuses characters that draw nothing, which would make one name read as another", () => {
+    bad(`site${String.fromCharCode(0x200b)}builder`); // zero-width space
+    bad(`${String.fromCharCode(0x202e)}redliub`); // right-to-left override
+    bad(`a${String.fromCharCode(0xfeff)}b`); // byte order mark
+  });
+});
+
+describe("collapseHome", () => {
+  test("writes a path the way it would be typed back in", () => {
+    expect(collapseHome("/Users/k/Projects", HOME)).toBe("~/Projects");
+    expect(collapseHome("/Users/k", HOME)).toBe("~");
+    expect(collapseHome("/opt/src", HOME)).toBe("/opt/src");
+    // a segment boundary, not a prefix: another person's home is not inside this one
+    expect(collapseHome("/Users/kate/src", HOME)).toBe("/Users/kate/src");
+    expect(collapseHome("/Users/k/Projects", "")).toBe("/Users/k/Projects");
+  });
+});
+
+describe("defaultParent", () => {
+  test("is wherever this person already keeps projects", () => {
+    const repos = [repo("a", "/Users/k/Projects/a"), repo("b", "/Users/k/Projects/b"), repo("c", "/opt/c")];
+    expect(defaultParent(repos, null, HOME)).toBe("~/Projects");
+  });
+
+  test("does not assume a Projects folder: it follows whatever is actually there", () => {
+    const repos = [repo("a", "/opt/src/a"), repo("b", "/opt/src/b")];
+    expect(defaultParent(repos, null, HOME)).toBe("/opt/src");
+  });
+
+  test("a tie goes to the open project's folder, and is stable without one", () => {
+    const repos = [repo("a", "/opt/x/a"), repo("b", "/opt/y/b")];
+    expect(defaultParent(repos, "b", HOME)).toBe("/opt/y");
+    expect(defaultParent(repos, null, HOME)).toBe("/opt/x"); // first by name, not by registration order
+  });
+
+  test("with no project to learn from, offers the Projects folder a first project goes in", () => {
+    expect(defaultParent([], null, HOME)).toBe("~/Projects");
   });
 });
 

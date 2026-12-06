@@ -1,9 +1,9 @@
+import { collapseHome } from "@toyon/shared";
 import { Fragment, useEffect, useMemo } from "react";
 import { listFiles } from "../../state/actions/file.ts";
 import { useSock, useStore, useStoreInstance } from "../../state/context.tsx";
 import { chatRepoOf, rowById } from "../../state/store.ts";
 import { tip } from "../../ui/Tooltip.tsx";
-import { collapseHome } from "../overlays/projectPicker.ts";
 import { codeLink } from "./markdownGithub.ts";
 import { mentionableWorktrees, mentionIndex, mentionSpans, mentionTip, namedPaths } from "./mentions.ts";
 import { Painted } from "./Painted.tsx";

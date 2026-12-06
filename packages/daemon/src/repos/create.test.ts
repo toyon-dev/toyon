@@ -5,7 +5,15 @@ import { join } from "node:path";
 import { sh, tmpRepo } from "../../test/helpers/tmp-repo.ts";
 import { UserError } from "../core/errors.ts";
 import { GIT, git } from "../git/exec.ts";
-import { cloneInto, createRepoDir, initRepoInPlace, isInside, planInPlace, planProject } from "./create.ts";
+import {
+  checkProject,
+  cloneInto,
+  createRepoDir,
+  initRepoInPlace,
+  isInside,
+  planInPlace,
+  planProject,
+} from "./create.ts";
 
 // Identity comes from global git config, which the daemon reads and must not invent. Point git at
 // a config of our own so these tests neither depend on the developer's nor write to it.
@@ -131,6 +139,24 @@ describe("createRepoDir: create", () => {
     await expect(createRepoDir({ parent, name: "fresh" })).rejects.toBeInstanceOf(UserError);
     // checked before mkdir, so there is nothing half-made to find
     expect(existsSync(join(parent, "fresh"))).toBe(false);
+    writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
+    cleanup();
+  });
+
+  test("what would stop it can be asked on its own, with nothing made either way", async () => {
+    const { parent, cleanup } = parentDir();
+    expect(await checkProject({ parent, name: "fresh" })).toEqual({
+      parent,
+      dir: join(parent, "fresh"),
+      makeParent: false,
+    });
+    expect(existsSync(join(parent, "fresh"))).toBe(false);
+    await expect(checkProject({ parent, name: "my project" })).rejects.toThrow("cannot contain spaces");
+    mkdirSync(join(parent, "taken"));
+    await expect(checkProject({ parent, name: "taken" })).rejects.toThrow("already exists");
+    const file = join(configHome, "gitconfig");
+    writeFileSync(file, "[commit]\n\tgpgsign = false\n");
+    await expect(checkProject({ parent, name: "fresh" })).rejects.toThrow("git needs your name and email");
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
     cleanup();
   });

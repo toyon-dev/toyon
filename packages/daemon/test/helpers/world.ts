@@ -121,6 +121,11 @@ export function world() {
     // a test plants what the quick model would read off a plan; nothing, by default
     reader: async (wt, markdown) => planReader.fn?.(wt, markdown) ?? null,
     archivedTitle: (id) => worktrees.archivedTitle(id),
+    project: {
+      plan: (opts) => repos.planNew(opts),
+      make: (opts) => repos.create({ ...opts, mode: "create" }),
+      unmake: (id) => repos.unmake(id),
+    },
   });
   f.rest.of = (id) => handoff.atRest(id);
   return {

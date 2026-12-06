@@ -1,4 +1,4 @@
-import { isOwned, projectOrder } from "@toyon/shared";
+import { defaultParent, isOwned, projectOrder } from "@toyon/shared";
 import { useCallback, useMemo, useRef } from "react";
 import { machineLine } from "../../app/machineLine.ts";
 import { machineItems } from "../../state/actions/machine.ts";
@@ -22,7 +22,7 @@ import { Icon } from "../../ui/Icon.tsx";
 import { ListPicker } from "../../ui/ListPicker.tsx";
 import type { Anchored } from "../../ui/Overlay.tsx";
 import { PaletteRow } from "./PaletteRow.tsx";
-import { defaultParent, looksLikePath, type Row, rowsFor } from "./projectPicker.ts";
+import { looksLikePath, type Row, rowsFor } from "./projectPicker.ts";
 
 /** ⌘O / the top-left pill: switch the shell to another registered repo, type a path to open one
  * (or a file), or make one that is not there yet. Switching only changes what is on screen; the

@@ -321,6 +321,12 @@ const handoff = new HandoffService({
   counts: (id) => worktrees.tree.counts(id),
   reader: makePiecesReader(runtime, agents, state),
   archivedTitle: (id) => worktrees.archivedTitle(id),
+  // read per call, like the closures above: the registry is made further down
+  project: {
+    plan: (opts) => repos.planNew(opts),
+    make: (opts) => repos.create({ ...opts, mode: "create" }),
+    unmake: (id) => repos.unmake(id),
+  },
 });
 tools.add(handoff);
 // which worktrees of the project exist and what each was about, for a question asked by topic

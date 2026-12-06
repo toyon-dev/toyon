@@ -5,8 +5,7 @@
 // with the repository filled in, as the picker's clone row does. A row `toyon send` made or
 // reached is selected.
 
-import type { ServerMsg } from "@toyon/shared";
-import { collapseHome } from "../surfaces/overlays/projectPicker.ts";
+import { collapseHome, type ServerMsg } from "@toyon/shared";
 import type { DaemonSocket } from "../ws.ts";
 import { nextSeq, openFile } from "./actions/file.ts";
 import type { Store } from "./context.tsx";

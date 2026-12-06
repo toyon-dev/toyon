@@ -37,6 +37,7 @@ import { expandTilde } from "./browse.ts";
 import { configFor, configTarget, configText, detectConfig, detectServices, readConfigFile, tierOf } from "./config.ts";
 import {
   type CreateOpts,
+  checkProject,
   cloneInto,
   createRepoDir,
   type GitIdentity,
@@ -151,6 +152,14 @@ export class RepoRegistry {
     }
   }
 
+  /** The folder a new project would be, with nothing made: every refusal `create` would give for
+   * the same name and place, in the same words. For a project that is proposed before it is made. */
+  async planNew(opts: { parent: string; name: string }): Promise<string> {
+    const { dir } = await checkProject(opts);
+    this.refuseIfManaged(dir);
+    return dir;
+  }
+
   gitIdentity(): Promise<boolean> {
     this.identity ??= hasGitIdentity(homedir());
     return this.identity;
@@ -174,6 +183,10 @@ export class RepoRegistry {
     const mine = this.d.state.worktrees.filter((w) => w.repoId === repo.id);
     const main = mine.find((w) => w.kind === "main");
     if (!main || mine.length > 1) return `${repo.name} has worktrees now`;
+    // a worktree that was archived left its work on a ref here, and no record above to say so
+    if ((await git(repo.path, "for-each-ref", "--count=1", "refs/toyon/archive/")).out) {
+      return `${repo.name} has archived work`;
+    }
     if (!repo.needsSetup) return `${repo.name} is set up now`;
     if (main.promptedAt || main.lastTurn) return `${repo.name} has a chat now`;
     // an adapter writes its settings here on its first spawn, which is excluded from git's view

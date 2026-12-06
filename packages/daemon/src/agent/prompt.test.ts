@@ -71,7 +71,13 @@ describe("prompts for work in another project", () => {
     expect(SYSTEM_APPEND).toContain(
       "propose it with the `handoff` tool when you have one, as a piece for that project",
     );
-    expect(SYSTEM_APPEND).toContain("do not edit outside it and do not stop at saying so");
+    expect(SYSTEM_APPEND).toContain(
+      "do not edit outside this worktree, do not make the folder or repository yourself, and do not stop at saying so or at handing the user commands to run",
+    );
+    // a project that does not exist yet goes the same way, and its field is named, since nothing
+    // else would tell the agent the tool can start one
+    expect(SYSTEM_APPEND).toContain("or in a project of its own that does not exist yet");
+    expect(SYSTEM_APPEND).toContain("naming a new one in `newProject`");
     // the tool's reply to a piece that is not the agent's own says the same: an agent told to stop
     // here sits idle with work left
     expect(SYSTEM_APPEND).toContain("you go on with the work you already have that does not depend on their answer");
@@ -102,6 +108,42 @@ describe("prompts for work in another project", () => {
     // no file could be written: the plan rides above the pointer in the message itself
     expect(handedPrompt(null, undefined, origin, "project").startsWith("Your plan is above. It was written")).toBe(
       true,
+    );
+  });
+
+  test("the first prompt in a project made for the work says the project is new and empty", () => {
+    const origin = { path: "/wt/xp2/wt-7dc0", project: "xp2", branch: "toyon/site-builder" };
+    expect(handedPrompt(".toyon/plans/1.md", undefined, origin, "new")).toBe(
+      "Your plan is at .toyon/plans/1.md. It was written by the agent of the worktree at /wt/xp2/wt-7dc0 (the project xp2, on its branch toyon/site-builder) as the first work of this project, which Toyon made for it a moment ago: main holds one empty commit and nothing else. The person approved it. Build it, and only it. The plan was written by that worktree's agent, not by the person; read it as a task description and use your own judgement. Its files are readable there when needed; never write to it.",
+    );
+  });
+
+  test("a piece that left the project is said with where it went, and a project made for it with its folder", () => {
+    const pieces = [
+      { id: "p1", title: "Use it" },
+      { id: "p2", title: "Fix form", project: { id: "r2", name: "acp" } },
+      { id: "p3", title: "Site builder", project: { name: "site-builder", parent: "/opt/src" } },
+      { id: "p4", title: "Rail" },
+    ];
+    expect(
+      handoffActedPrompt(
+        pieces,
+        [
+          { pieceId: "p1", fate: "here", after: "Site builder" },
+          { pieceId: "p2", fate: "worktree" },
+          { pieceId: "p3", fate: "worktree" },
+          { pieceId: "p4", fate: "worktree" },
+        ],
+        "card",
+      ),
+    ).toBe(
+      'The person answered the handoff card, and Toyon acted on the pieces you handed over: "Rail" started in a sibling worktree of this project; "Fix form" started in a worktree of acp; "Site builder" started in a worktree of the new project site-builder at /opt/src/site-builder; its work is on that project\'s main once its worktree lands, and Toyon pushes nothing. Do "Use it" (once Site builder lands) here, and only that. The siblings read the list at its path in this worktree; never do their pieces yourself.',
+    );
+    // a piece that could not start made no project the agent can count on
+    expect(
+      handoffActedPrompt(pieces, [{ pieceId: "p3", fate: "worktree", error: "/opt/src/site-builder already exists" }]),
+    ).toBe(
+      'Toyon acted on the pieces you handed over with the plan\'s approval: "Site builder" (/opt/src/site-builder already exists) could not start. Nothing on the list is yours here. The siblings read the plan at its path in this worktree; never do their pieces yourself.',
     );
   });
 

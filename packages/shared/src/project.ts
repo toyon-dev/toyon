@@ -7,6 +7,43 @@
  * the same way. */
 export const PROJECTS_FOLDER = "Projects";
 
+/** the folder most of this person's projects already live in, so a new one is offered beside them.
+ * Derived rather than configured: there is no "projects directory" setting to get wrong, and no
+ * assumption that anyone keeps them in ~/Projects. With no project yet there is nothing to follow,
+ * and ~/Projects is offered because the daemon makes that one folder when it is not there. Here
+ * because the shell offers it on the new-project page and the daemon names it on a piece that
+ * starts a project, and the two must be the same folder. */
+export function defaultParent(
+  repos: ReadonlyArray<{ id: string; path: string }>,
+  activeRepoId: string | null,
+  home: string,
+): string {
+  const dirs = repos.map((r) => r.path.slice(0, r.path.lastIndexOf("/"))).filter(Boolean);
+  const active = repos.find((r) => r.id === activeRepoId);
+  const activeDir = active?.path.slice(0, active.path.lastIndexOf("/"));
+  const counts = new Map<string, number>();
+  for (const d of dirs) counts.set(d, (counts.get(d) ?? 0) + 1);
+  let best = "";
+  let bestCount = 0;
+  for (const [dir, n] of [...counts].sort(([a], [b]) => a.localeCompare(b))) {
+    // ties go to the open project's own folder, then to whichever sorts first, so the answer is
+    // stable rather than dependent on the order repos happened to be registered in
+    const wins = n > bestCount || (n === bestCount && dir === activeDir);
+    if (wins) {
+      best = dir;
+      bestCount = n;
+    }
+  }
+  return best ? collapseHome(best, home) : `~/${PROJECTS_FOLDER}`;
+}
+
+/** `/Users/k/Projects` as `~/Projects`, the way it would be typed back in. Only on a segment
+ * boundary: `/Users/kshaya` is not inside `/Users/kshay`. */
+export function collapseHome(abs: string, home: string): string {
+  if (!home) return abs;
+  return abs === home || abs.startsWith(`${home}/`) ? `~${abs.slice(home.length)}` : abs;
+}
+
 /** Control characters and DEL. `\s` does not cover them and a filesystem will happily take one, so
  * a name carrying one would render as something other than what it is everywhere it appeared.
  * Written as a code-point scan rather than a regex: the character class would need literal control
@@ -29,6 +66,9 @@ export function projectNameError(raw: string): string | null {
   if (name.includes("/") || name.includes("\\")) return "a project name cannot contain a slash";
   if (/\s/.test(name)) return "a project name cannot contain spaces";
   if (hasControlChar(name)) return "a project name cannot contain control characters";
+  // Format characters draw nothing: a zero-width joiner or a direction override makes a name
+  // read as another one, on a card where the name is what the person is agreeing to
+  if (/\p{Cf}/u.test(name)) return "a project name cannot contain invisible characters";
   if (name === "." || name === "..") return `"${name}" is not a project name`;
   // a leading dash reads as a flag to git, and a leading dot hides the folder from the person who made it
   if (name.startsWith("-") || name.startsWith(".")) return "a project name cannot start with a dot or a dash";

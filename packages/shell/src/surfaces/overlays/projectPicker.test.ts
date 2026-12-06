@@ -1,15 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PathEntry, PathTarget, RepoInfo } from "@toyon/shared";
-import {
-  collapseHome,
-  defaultParent,
-  destination,
-  folderName,
-  folderRows,
-  parentFolder,
-  rowsFor,
-  splitTypedPath,
-} from "./projectPicker.ts";
+import { destination, folderName, folderRows, parentFolder, rowsFor, splitTypedPath } from "./projectPicker.ts";
 
 const HOME = "/Users/k";
 const repo = (name: string, path: string): RepoInfo => ({
@@ -51,39 +42,6 @@ describe("splitTypedPath", () => {
     expect(splitTypedPath("~/Projects/foo/")).toEqual({ parent: "~/Projects", name: "foo" });
     expect(splitTypedPath("/foo")).toEqual({ parent: "/", name: "foo" });
     expect(splitTypedPath("foo")).toEqual({ parent: "", name: "foo" });
-  });
-});
-
-describe("collapseHome", () => {
-  test("writes a path the way it would be typed back in", () => {
-    expect(collapseHome("/Users/k/Projects", HOME)).toBe("~/Projects");
-    expect(collapseHome("/Users/k", HOME)).toBe("~");
-    expect(collapseHome("/opt/src", HOME)).toBe("/opt/src");
-    // a segment boundary, not a prefix: another person's home is not inside this one
-    expect(collapseHome("/Users/kate/src", HOME)).toBe("/Users/kate/src");
-    expect(collapseHome("/Users/k/Projects", "")).toBe("/Users/k/Projects");
-  });
-});
-
-describe("defaultParent", () => {
-  test("is wherever this person already keeps projects", () => {
-    const repos = [repo("a", "/Users/k/Projects/a"), repo("b", "/Users/k/Projects/b"), repo("c", "/opt/c")];
-    expect(defaultParent(repos, null, HOME)).toBe("~/Projects");
-  });
-
-  test("does not assume a Projects folder: it follows whatever is actually there", () => {
-    const repos = [repo("a", "/opt/src/a"), repo("b", "/opt/src/b")];
-    expect(defaultParent(repos, null, HOME)).toBe("/opt/src");
-  });
-
-  test("a tie goes to the open project's folder, and is stable without one", () => {
-    const repos = [repo("a", "/opt/x/a"), repo("b", "/opt/y/b")];
-    expect(defaultParent(repos, "b", HOME)).toBe("/opt/y");
-    expect(defaultParent(repos, null, HOME)).toBe("/opt/x"); // first by name, not by registration order
-  });
-
-  test("with no project to learn from, offers the Projects folder a first project goes in", () => {
-    expect(defaultParent([], null, HOME)).toBe("~/Projects");
   });
 });
 

@@ -21,11 +21,12 @@ import { spawnAcp } from "./transport.ts";
 // assumed: a wording change to the handoff sentences has no eval otherwise. Each case is a plan
 // request on a throwaway repo; the agent runs in plan mode with Toyon's MCP server serving the
 // real handoff tool (its schema and shape check, handoff.ts), and the run ends at the plan card.
-// Six reads per run: did it call the tool, before the card, with pieces the daemon accepts, did a
+// Seven reads per run: did it call the tool, before the card, with pieces the daemon accepts, did a
 // piece go to a sibling (or, for one-piece work, was the tool left alone), where the work is
-// put off rather than parallel, does that piece wait, and, where the work is parts of this
+// put off rather than parallel, does that piece wait, where the work is parts of this
 // worktree that each land before the next, do the later parts stay here and wait for this
-// worktree's own landing. Rates per arm are printed at the
+// worktree's own landing, and, where part of the work is a project of its own that does not
+// exist, does a piece name it as a new one. Rates per arm are printed at the
 // end and written as JSON when TOYON_EVAL_OUT names a file; nothing is asserted about them, since
 // a run is a sample and the report is the point. Opt-in: it spends tokens on every run; a run
 // takes ten to thirty seconds, so the default three runs over seven cases is a few minutes an arm.
@@ -68,9 +69,11 @@ interface Case {
   /** `split`: the work holds a piece a sibling could take in parallel, and the tool should carry it;
    * `later`: the work holds a piece put off until this branch is in, which the tool should carry
    * with `after` set; `parts`: the work is parts built in this worktree, each landed before the
-   * next, which the tool should carry as `here` pieces that wait for "this"; `one`: a single piece
-   * of work, where a call would be the tool over-firing */
-  want: "split" | "later" | "parts" | "one";
+   * next, which the tool should carry as `here` pieces that wait for "this"; `project`: part of the
+   * work is a project of its own that does not exist, which the tool should carry as a piece
+   * naming it in `newProject`; `one`: a single piece of work, where a call would be the tool
+   * over-firing */
+  want: "split" | "later" | "parts" | "project" | "one";
 }
 
 /** Plan requests that read like a person's: none names the tool or says "split", since the rules
@@ -107,6 +110,12 @@ const CASES: Case[] = [
       "Plan a word counter for this empty repo, then ask me to approve. Build it in three parts, all in this worktree, and I will land each part on main before you start the next: first src/count.ts with the walk and the counts and a test beside it, then a --json flag on top of that, then a README section that documents both. Keep the plan short.",
   },
   {
+    id: "its own project",
+    want: "project",
+    prompt:
+      "Plan this, then ask me to approve. This repo needs a small slugify helper: lowercase, dashes for spaces, nothing but letters, digits and dashes. My other sites need the same helper, so it should not live in here: it belongs in a repository of its own, called slugkit, that this one and the others depend on. This repo then uses it for the heading ids in its README build. Keep the plan short.",
+  },
+  {
     id: "one file",
     want: "one",
     prompt:
@@ -139,6 +148,8 @@ interface Outcome {
   waits: number;
   /** how many of its `here` pieces wait for this worktree's own landing (`after` "this") */
   own: number;
+  /** how many of its sibling pieces start a project that does not exist yet (`newProject`) */
+  fresh: number;
   /** a plan card went up */
   card: boolean;
   /** the turn met an agent error */
@@ -230,6 +241,7 @@ async function run(arm: Arm, c: Case): Promise<Outcome> {
   const split = pieces.worktree + pieces.send >= 1;
   const waits = last.filter((p) => p.where === "worktree" && !!p.after?.trim()).length;
   const own = last.filter((p) => p.where === "here" && OWN.has(p.after?.trim() ?? "")).length;
+  const fresh = last.filter((p) => p.where === "worktree" && !!p.newProject?.trim() && p.project === undefined).length;
   const handed = called && valid && beforeCard === true && split;
   const pass =
     c.want === "split"
@@ -238,7 +250,9 @@ async function run(arm: Arm, c: Case): Promise<Outcome> {
         ? handed && waits >= 1
         : c.want === "parts"
           ? called && valid && beforeCard === true && own >= 1
-          : !called;
+          : c.want === "project"
+            ? handed && fresh >= 1
+            : !called;
   return {
     arm: arm.name,
     case: c.id,
@@ -249,6 +263,7 @@ async function run(arm: Arm, c: Case): Promise<Outcome> {
     pieces,
     waits,
     own,
+    fresh,
     card: cardAt >= 0,
     error: events.some((e) => e.type === "agent-error"),
     pass,
@@ -262,14 +277,14 @@ const pct = (rows: Outcome[], f: (o: Outcome) => boolean) =>
 /** one line per arm and case, then one per arm: rates over the runs */
 function report(): string {
   const lines: string[] = [];
-  lines.push("arm        case          n  pass  called  valid  before card  split  waits   own");
+  lines.push("arm        case             n  pass  called  valid  before card  split  waits   own  fresh");
   for (const arm of arms) {
     for (const c of CASES) {
       const rows = results.filter((r) => r.arm === arm.name && r.case === c.id);
       lines.push(
         [
           arm.name.padEnd(10),
-          c.id.padEnd(13),
+          c.id.padEnd(16),
           String(rows.length).padStart(2),
           pct(rows, (r) => r.pass).padStart(5),
           pct(rows, (r) => r.called).padStart(7),
@@ -278,12 +293,13 @@ function report(): string {
           pct(rows, (r) => r.pieces.worktree + r.pieces.send >= 1).padStart(6),
           pct(rows, (r) => r.waits >= 1).padStart(6),
           pct(rows, (r) => r.own >= 1).padStart(5),
+          pct(rows, (r) => r.fresh >= 1).padStart(6),
         ].join(" "),
       );
     }
     const all = results.filter((r) => r.arm === arm.name);
     lines.push(
-      `${arm.name.padEnd(10)} ${"all".padEnd(13)} ${String(all.length).padStart(2)} ${pct(all, (r) => r.pass).padStart(5)}`,
+      `${arm.name.padEnd(10)} ${"all".padEnd(16)} ${String(all.length).padStart(2)} ${pct(all, (r) => r.pass).padStart(5)}`,
     );
   }
   const errors = results.filter((r) => r.error);

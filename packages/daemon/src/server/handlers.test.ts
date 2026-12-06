@@ -2149,6 +2149,23 @@ describe("handlers", () => {
     });
   });
 
+  test("the folder a project would be can be asked for with nothing made, and is refused as a create would be", async () => {
+    const { services, ctx, repo } = make();
+    const parent = realpathSync(dirname(repo));
+    await withGitConfig(IDENTITY, async () => {
+      expect(await services.repos.planNew({ parent, name: "fresh" })).toBe(join(parent, "fresh"));
+      expect(existsSync(join(parent, "fresh"))).toBe(false);
+      expect(services.state.repos).toHaveLength(0);
+      await dispatch({ t: "register-repo", path: repo }, ctx, services);
+      await expect(services.repos.planNew({ parent: repo, name: "inner" })).rejects.toThrow(
+        "is inside a project Toyon already manages",
+      );
+    });
+    await withGitConfig("[commit]\n\tgpgsign = false\n", async () => {
+      await expect(services.repos.planNew({ parent, name: "fresh" })).rejects.toThrow("git needs your name and email");
+    });
+  });
+
   test("unmake-repo refuses a project that has been used, and one it did not make", async () => {
     const { services, ctx, repo } = make();
     const parent = dirname(repo);
@@ -2172,6 +2189,10 @@ describe("handlers", () => {
       const agent = await made("agent");
       mkdirSync(join(agent.path, ".claude"));
       await refused(agent, /agent has already run/);
+      // a worktree archived without landing leaves no record and no commit on main: only its ref
+      const archived = await made("archived");
+      sh(archived.path, GIT, "update-ref", "refs/toyon/archive/wt-1a2b", "HEAD");
+      await refused(archived, /has archived work/);
       await dispatch({ t: "register-repo", path: repo }, ctx, services);
       await refused(services.state.repos.find((r) => !r.made)!, /was opened/);
     });

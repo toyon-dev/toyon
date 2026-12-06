@@ -450,7 +450,7 @@ export interface QueuedPiece {
    * land, by that piece's title, so the landing that starts the part is not its landing and the
    * one after is */
   after: { id: string; part?: string } | { piece: string };
-  /** another open project the worktree is made in */
+  /** another open project the worktree is made in; never one still to be made, which takes no wait */
   project?: { id: string; name: string };
   /** what the origin's chat attached, re-attached when the worktree is made */
   attachments: AttachmentRef[];

@@ -12,7 +12,7 @@
 // with a fate go to every agent a piece is sent to, this one's for a piece kept here; words with
 // not now go to this worktree's agent, which is otherwise told nothing.
 
-import { type AskAnswer, modeForHandoff } from "@toyon/shared";
+import { type AskAnswer, makesProject, modeForHandoff } from "@toyon/shared";
 import { useMemo, useRef, useState } from "react";
 import { openFile } from "../../state/actions/file.ts";
 import { useDispatch, useSock, useStore } from "../../state/context.tsx";
@@ -31,6 +31,7 @@ import {
   handoffCounts,
   handoffQuestion,
   LIST_ROWS,
+  makesLine,
   notePlaceholder,
   notNowRow,
   type OneRow,
@@ -200,9 +201,11 @@ export function HandoffCard({
         <CardHead
           sub={
             <>
-              {only.project
-                ? `Starts a worktree in ${only.project.name}, in ${mode} mode${runs}, with this as its plan. `
-                : ""}
+              {makesProject(only.project)
+                ? `Makes ${only.project.parent}/${only.project.name}, an empty project, and starts a worktree in it, in ${mode} mode${runs}, with this as its plan. `
+                : only.project
+                  ? `Starts a worktree in ${only.project.name}, in ${mode} mode${runs}, with this as its plan. `
+                  : ""}
               Nothing has started yet.
             </>
           }
@@ -241,6 +244,7 @@ export function HandoffCard({
         sub={
           <>
             {open}. {makes ? `New worktrees start in ${mode} mode${runs}. ` : ""}
+            {makesLine(item)}
             Nothing has started yet.
           </>
         }

@@ -2,11 +2,11 @@
 // decide whether a row promises something the daemon will actually do are testable on their own.
 
 import {
+  collapseHome,
   gitUrl,
   type PathEntry,
   type PathTarget,
   type PendingRepo,
-  PROJECTS_FOLDER,
   projectNameError,
   type RepoInfo,
 } from "@toyon/shared";
@@ -54,37 +54,6 @@ export function splitTypedPath(q: string): { parent: string; name: string } {
   if (cut < 0) return { parent: "", name: typed };
   // "/foo" lives in "/", which is the one parent whose name is its separator
   return { parent: typed.slice(0, cut) || "/", name: typed.slice(cut + 1) };
-}
-
-/** the folder most of this person's projects already live in, so a new one is offered beside them.
- * Derived rather than configured: there is no "projects directory" setting to get wrong, and no
- * assumption that anyone keeps them in ~/Projects. With no project yet there is nothing to follow,
- * and ~/Projects is offered because the daemon makes that one folder when it is not there. */
-export function defaultParent(repos: RepoInfo[], activeRepoId: string | null, home: string): string {
-  const dirs = repos.map((r) => r.path.slice(0, r.path.lastIndexOf("/"))).filter(Boolean);
-  const active = repos.find((r) => r.id === activeRepoId);
-  const activeDir = active?.path.slice(0, active.path.lastIndexOf("/"));
-  const counts = new Map<string, number>();
-  for (const d of dirs) counts.set(d, (counts.get(d) ?? 0) + 1);
-  let best = "";
-  let bestCount = 0;
-  for (const [dir, n] of [...counts].sort(([a], [b]) => a.localeCompare(b))) {
-    // ties go to the open project's own folder, then to whichever sorts first, so the answer is
-    // stable rather than dependent on the order repos happened to be registered in
-    const wins = n > bestCount || (n === bestCount && dir === activeDir);
-    if (wins) {
-      best = dir;
-      bestCount = n;
-    }
-  }
-  return best ? collapseHome(best, home) : `~/${PROJECTS_FOLDER}`;
-}
-
-/** `/Users/k/Projects` as `~/Projects`, the way it would be typed back in. Only on a segment
- * boundary: `/Users/kshaya` is not inside `/Users/kshay`. */
-export function collapseHome(abs: string, home: string): string {
-  if (!home) return abs;
-  return abs === home || abs.startsWith(`${home}/`) ? `~${abs.slice(home.length)}` : abs;
 }
 
 /** the path a name and a folder would make, for the form to show before it commits to anything */

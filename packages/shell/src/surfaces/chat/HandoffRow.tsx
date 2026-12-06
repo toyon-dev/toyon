@@ -14,7 +14,7 @@ import type { ChatItem } from "../../state/store.ts";
 import { openOut } from "../../ui/links.ts";
 import { landedWhat, prWord } from "../recap.ts";
 import { type DaemonPress, DaemonRow } from "./DaemonRow.tsx";
-import { type HandoffItem, handoffWord, sentPieces, startingPieces } from "./handoff.ts";
+import { type HandoffItem, handoffWord, inProject, sentPieces, startingPieces } from "./handoff.ts";
 import { WorktreeChip } from "./WorktreeChip.tsx";
 
 export function HandoffRow({ item, worktreeId }: { item: HandoffItem; worktreeId?: string | null }) {
@@ -54,7 +54,10 @@ export function HandoffRow({ item, worktreeId }: { item: HandoffItem; worktreeId
                   <span className="dot idle" />
                 </span>
               )}
-              {n.repoName ? ` in ${n.repoName}` : ""}
+              {inProject(
+                item.pieces.find((p) => p.id === n.pieceId),
+                n.repoName,
+              )}
             </Fragment>
           ))}
         </span>
@@ -87,7 +90,7 @@ export function HandoffRow({ item, worktreeId }: { item: HandoffItem; worktreeId
     parts.push(
       <span key={o.pieceId}>
         <WorktreeChip id={o.worktreeId!} title={o.title ?? titled(o.pieceId)} />
-        {o.repoName ? ` in ${o.repoName}` : ""}
+        {inProject(piece(o.pieceId), o.repoName)}
       </span>,
     );
   for (const o of queued) {
@@ -111,7 +114,7 @@ export function HandoffRow({ item, worktreeId }: { item: HandoffItem; worktreeId
     parts.push(
       <span key={s.pieceId}>
         {s.title} {word === "sent" ? "to" : "sent to"} <WorktreeChip id={s.worktreeId} title={s.to} />
-        {s.repoName ? ` in ${s.repoName}` : ""}
+        {inProject(piece(s.pieceId), s.repoName)}
       </span>,
     );
   if (here) parts.push(<span key="here">{`${here} here`}</span>);

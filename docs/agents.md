@@ -44,7 +44,7 @@ With a query, it returns only the chats whose title, branch or messages mention 
 Splits planned work into tasks. The agent gives you a list, and each task goes to one of:
 
 - this chat,
-- a new chat, in this project or in another open project,
+- a new chat, in this project, in another open project, or in a new project,
 - an open chat that is already working on that part.
 
 A new chat works on a new copy of the project. The app calls it a worktree.
@@ -55,6 +55,8 @@ Before you approve:
 - Outside plan mode, the list is a card in the chat.
 - The list shows any other project involved and the permission mode.
 - Nothing starts until you approve.
+
+**A new project.** The agent can propose a task for a project that does not exist yet, for example a library moved out of this one. The list shows the name and the folder. When you approve, Toyon makes the folder beside your other projects with an empty git repository, opens it, and starts the chat there. Toyon does not create a remote and does not push. A task for a new project cannot wait for a branch.
 
 After you approve:
 

@@ -17,8 +17,10 @@ import {
   handoffSaid,
   handoffWord,
   hereWaits,
+  inProject,
   LIST_ROWS,
   listPage,
+  makesLine,
   notePlaceholder,
   notNowRow,
   oneRows,
@@ -74,6 +76,8 @@ const list = (pieces: Piece[], fates: HandoffItem["fates"] = {}, over: Partial<H
 const after = { id: "b", branch: "toyon/b", title: "B" };
 const to = { id: "c", branch: "toyon/c", title: "C" };
 const project = { id: "r2", name: "acp" };
+/** a project that does not exist yet: Toyon makes it when the piece's worktree is made */
+const fresh = { name: "site-builder", parent: "~/Projects" };
 
 describe("fates", () => {
   test("the person's last press stands over the agent's proposal", () => {
@@ -85,6 +89,7 @@ describe("fates", () => {
     expect(fatesFor(piece("p1"))).toEqual(["here", "worktree", "skip"]);
     expect(fatesFor(piece("p1", { fate: "send", to }))).toEqual(["send", "skip"]);
     expect(fatesFor(piece("p1", { project }))).toEqual(["worktree", "skip"]);
+    expect(fatesFor(piece("p1", { project: fresh }))).toEqual(["worktree", "skip"]);
   });
   test("a press and an answer are the daemon's frames", () => {
     expect(pieceFate(list([]), "a", "p1", "skip")).toEqual({
@@ -192,6 +197,9 @@ describe("the words", () => {
     expect(handoffQuestion(list([piece("p1", { title: "Later", after })]))).toBe("Queue a worktree for Later?");
     expect(handoffQuestion(list([piece("p1", { title: "Notes", fate: "send", to })]))).toBe("Send Notes to C?");
     expect(handoffQuestion(list([piece("p1", { title: "Notes", project })]))).toBe("Continue in acp?");
+    expect(handoffQuestion(list([piece("p1", { title: "Builder", project: fresh })]))).toBe(
+      "Start a new project, site-builder?",
+    );
     // the rows carry the fates, so a press on the plan page does not move the question
     expect(handoffQuestion(list([piece("p1", { title: "Notes" })], { p1: "skip" }))).toBe(
       "Start a worktree for Notes?",
@@ -205,6 +213,7 @@ describe("the words", () => {
     const p = piece("p1", { after });
     expect(fateWord(p, "worktree")).toBe("new worktree");
     expect(fateWord(piece("p1", { project }), "worktree")).toBe("new worktree in acp");
+    expect(fateWord(piece("p1", { project: fresh }), "worktree")).toBe("new worktree in a new project, site-builder");
     expect(fateWord(p, "here")).toBe("here");
     expect(fateWord(p, "skip")).toBe("skip");
     expect(fateWord(piece("p1", { fate: "send", to }), "send")).toBe("sent to C");
@@ -213,6 +222,9 @@ describe("the words", () => {
     );
     expect(fateSentence(piece("p1", { project }), "worktree", null)).toBe(
       "Starts as a new worktree in acp, with this text as its plan.",
+    );
+    expect(fateSentence(piece("p1", { project: fresh }), "worktree", null)).toBe(
+      "Makes the project site-builder in ~/Projects and starts as a new worktree there, with this text as its plan.",
     );
     expect(fateSentence(p, "here", null)).toBe("This worktree's agent does it.");
     // moved here, the piece still waits, and the line says for what
@@ -277,6 +289,39 @@ describe("oneRows", () => {
       ["worktree", "start a worktree in acp"],
       [null, "not now"],
     ]);
+  });
+  test("a piece for a project that is not made yet says so on its row, with the folder it goes in", () => {
+    const made = list([piece("p1", { project: fresh })]);
+    expect(oneRows(made, made.pieces[0]!)).toEqual([
+      {
+        fate: "worktree",
+        label: "start the project site-builder",
+        description: "a new folder in ~/Projects, and a worktree of it with this text as its plan",
+      },
+      { fate: null, label: "not now" },
+    ]);
+  });
+  test("the project a yes would make is said by name and place, for as long as its piece stands at a worktree", () => {
+    const one = [piece("p1", { fate: "here" }), piece("p2", { project: fresh })];
+    expect(makesLine(list([piece("p1"), piece("p2", { project })]))).toBe("");
+    expect(makesLine(list(one))).toBe("Makes the project site-builder in ~/Projects. ");
+    expect(makesLine(list([...one, piece("p3", { project: { name: "kit", parent: "~/Projects" } })]))).toBe(
+      "Makes the projects site-builder and kit in ~/Projects. ",
+    );
+    expect(makesLine(list(one, { p2: "skip" }))).toBe("");
+    // the plan card's byline carries it after what starts
+    expect(handoffLine(list(one), "a")).toBe(
+      "Starts this plan here and 1 worktree now. Makes the project site-builder in ~/Projects.",
+    );
+    expect(handoffLine(list(one, { p2: "skip" }), "a")).toBe("Starts this plan here; 1 skipped.");
+  });
+  test("where a worktree is, after its name: nothing here, the project's name, or that the project is new", () => {
+    expect(inProject(piece("p1"))).toBe("");
+    expect(inProject(piece("p1", { project }))).toBe(" in acp");
+    expect(inProject(piece("p1", { project: fresh }), "site-builder")).toBe(" in the new project site-builder");
+    // a piece that is not at hand is said by the outcome's project name alone
+    expect(inProject(undefined, "acp")).toBe(" in acp");
+    expect(inProject(undefined)).toBe("");
   });
 });
 

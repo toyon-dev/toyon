@@ -2,7 +2,14 @@
 // pieces list is the agent's hand-over of its work: what the plan page draws at its head, what the
 // plan card's byline and Toyon's own card say about it, and what a press on a row sends.
 
-import type { ClientMsg, Piece, PieceFate, PieceOutcome, WorktreeInfo } from "@toyon/shared";
+import {
+  type ClientMsg,
+  makesProject,
+  type Piece,
+  type PieceFate,
+  type PieceOutcome,
+  type WorktreeInfo,
+} from "@toyon/shared";
 import type { ChatItem } from "../../state/store.ts";
 
 export type HandoffItem = Extract<ChatItem, { kind: "handoff" }>;
@@ -216,6 +223,29 @@ const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? o
 const joinAnd = (parts: string[]): string =>
   parts.length <= 1 ? (parts[0] ?? "") : `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
 
+/** Where a piece's worktree is when that is not this project, as the words after its name: read
+ * off the piece, which knows whether the project was made for it, and off the outcome's project
+ * name for a piece that is not at hand. Nothing for this project. */
+export function inProject(piece: Pick<Piece, "project"> | undefined, repoName?: string): string {
+  const project = piece?.project;
+  if (makesProject(project)) return ` in the new project ${project.name}`;
+  const name = project?.name ?? repoName;
+  return name ? ` in ${name}` : "";
+}
+
+/** The projects a yes would make, as a sentence with its trailing space, or nothing: a folder on
+ * disk is more than a worktree, so it is said by name and place wherever the list is answered
+ * without its rows in view. Only pieces whose fate still stands at a worktree. */
+export function makesLine(item: Pick<HandoffItem, "pieces" | "fates">): string {
+  const made = item.pieces.flatMap((p) =>
+    makesProject(p.project) && effectiveFate(item, p) === "worktree" ? [p.project] : [],
+  );
+  if (made.length === 0) return "";
+  // one parent, since Toyon picks it for the whole list
+  const noun = made.length === 1 ? "project" : "projects";
+  return `Makes the ${noun} ${joinAnd(made.map((m) => m.name))} in ${made[0]!.parent}. `;
+}
+
 /** The byline under a plan card that carries a list: what its yes starts, as fact. `selfId` is
  * the worktree the card is in, so a wait on its own branch reads "this branch". */
 export function handoffLine(item: Pick<HandoffItem, "pieces" | "fates">, selfId?: string): string {
@@ -238,7 +268,8 @@ export function handoffLine(item: Pick<HandoffItem, "pieces" | "fates">, selfId?
   if (c.sent) acts.push(`${c.sent} sent on`);
   const skipped = c.skipped ? `; ${c.skipped} skipped` : "";
   if (acts.length === 0) return `Starts nothing${skipped}.`;
-  return `Starts ${joinAnd(acts)}${skipped}.`;
+  const makes = makesLine(item).trimEnd();
+  return `Starts ${joinAnd(acts)}${skipped}.${makes ? ` ${makes}` : ""}`;
 }
 
 /** the question Toyon's own card asks: one piece by what the agent proposed for it, a list by
@@ -248,6 +279,7 @@ export function handoffQuestion(item: Pick<HandoffItem, "pieces" | "fates">): st
   if (only) {
     if (only.fate === "send") return `Send ${only.title} to ${only.to?.title ?? "the worktree"}?`;
     if (only.fate === "here") return `Keep ${only.title} here?`;
+    if (makesProject(only.project)) return `Start a new project, ${only.project.name}?`;
     if (only.project) return `Continue in ${only.project.name}?`;
     return only.after ? `Queue a worktree for ${only.title}?` : `Start a worktree for ${only.title}?`;
   }
@@ -285,17 +317,23 @@ export function oneRows(
 ): OneRow[] {
   const wait = waitOf(item, piece);
   const where = wait ? ` once ${waitName(wait)} lands` : "";
-  const worktree: OneRow = piece.project
+  const worktree: OneRow = makesProject(piece.project)
     ? {
         fate: "worktree",
-        label: `start a worktree in ${piece.project.name}`,
-        description: `a copy of that project, with this text as its plan${where}`,
+        label: `start the project ${piece.project.name}`,
+        description: `a new folder in ${piece.project.parent}, and a worktree of it with this text as its plan`,
       }
-    : {
-        fate: "worktree",
-        label: wait ? "queue a worktree" : "start a worktree",
-        description: `a copy of this project, with this text as its plan${where}`,
-      };
+    : piece.project
+      ? {
+          fate: "worktree",
+          label: `start a worktree in ${piece.project.name}`,
+          description: `a copy of that project, with this text as its plan${where}`,
+        }
+      : {
+          fate: "worktree",
+          label: wait ? "queue a worktree" : "start a worktree",
+          description: `a copy of this project, with this text as its plan${where}`,
+        };
   const here: OneRow = {
     fate: "here",
     label: "do it here",
@@ -345,7 +383,10 @@ export function notePlaceholder(row: OneRow, only: boolean): string {
 
 /** the fate as the row's words: the plain state of the piece before go */
 export function fateWord(piece: Piece, fate: PieceFate): string {
-  if (fate === "worktree") return piece.project ? `new worktree in ${piece.project.name}` : "new worktree";
+  if (fate === "worktree") {
+    if (makesProject(piece.project)) return `new worktree in a new project, ${piece.project.name}`;
+    return piece.project ? `new worktree in ${piece.project.name}` : "new worktree";
+  }
   if (fate === "here") return "here";
   if (fate === "skip") return "skip";
   return `sent to ${piece.to?.title ?? "the worktree"}`;
@@ -356,6 +397,10 @@ export function fateWord(piece: Piece, fate: PieceFate): string {
  * piece waits for this worktree's own landing (waitsOnSelf). */
 export function fateSentence(piece: Piece, fate: PieceFate, wait: Wait | null, self = false): string {
   if (fate === "worktree") {
+    if (makesProject(piece.project)) {
+      const { name, parent } = piece.project;
+      return `Makes the project ${name} in ${parent} and starts as a new worktree there, with this text as its plan.`;
+    }
     const where = piece.project ? ` in ${piece.project.name}` : "";
     const when = wait ? `, once ${waitName(wait)} lands` : "";
     return `Starts as a new worktree${where}${when}, with this text as its plan.`;

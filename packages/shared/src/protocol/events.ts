@@ -39,8 +39,8 @@ export const ASK_TOOL = "AskUserQuestion";
 export const TOYON_MCP_SERVER = "toyon";
 
 /** The agent hands Toyon the pieces of the work it is planning, or one piece it came across.
- * Each goes on this worktree, a new one here or in another open project, or an open worktree
- * already on that part, and the person decides on the list. */
+ * Each goes on this worktree, a new one here, in another open project or in a project Toyon makes
+ * for it, or an open worktree already on that part, and the person decides on the list. */
 export const HANDOFF_TOOL = "handoff";
 
 /** The agent asks Toyon which worktrees of this project exist, open and archived, by title and
@@ -67,6 +67,16 @@ export const SHOT_TOOL = "screenshot";
  * change it, and `skip` is theirs alone */
 export type PieceFate = "here" | "worktree" | "send" | "skip";
 
+/** Where a piece goes when that is not the origin's own project: an open one, by its id, or one
+ * Toyon makes when the piece's worktree is made, by its folder's name and the parent it goes in
+ * (`parent` as it is shown and typed, home collapsed). */
+export type PieceProject = { id: string; name: string } | { name: string; parent: string };
+
+/** Whether the piece starts a project that does not exist yet. Asked of `parent`, not of a missing
+ * `id`: a list forwarded from an old transcript can hold a project with neither. */
+export const makesProject = (p: PieceProject | undefined): p is { name: string; parent: string } =>
+  !!p && "parent" in p;
+
 /** one piece of work the agent handed Toyon beside its plan */
 export interface Piece {
   /** unique within its proposal (`p1`, `p2`, ...) */
@@ -88,9 +98,10 @@ export interface Piece {
   after?: { id: string; branch: string; title: string } | { piece: string };
   /** `send`: the open worktree the text goes to */
   to?: { id: string; branch: string; title: string };
-  /** another open project the piece goes to: its worktree is made there, or `to` is one of its
-   * rows. Absent for the origin's own project. */
-  project?: { id: string; name: string };
+  /** another project the piece goes to: its worktree is made there, or `to` is one of its rows.
+   * One that is not made yet takes a worktree alone, and no wait. Absent for the origin's own
+   * project. */
+  project?: PieceProject;
 }
 
 /** what became of one piece when the person pressed go */

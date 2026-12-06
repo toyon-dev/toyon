@@ -1,19 +1,21 @@
 // Handoff: a plan's work across worktrees. The agent hands Toyon a list of pieces through its own
 // tool (`handoff`), beside its plan or during a reply, and each piece goes on this worktree, a new
-// worktree of this project or of another open one, or an open worktree already working on that
-// part. Nothing starts until the person says so: in plan mode the list rides beside the next plan
-// card and the plan's yes is its yes; otherwise it is a card of Toyon's own. A piece's text is the
-// plan its worktree is born with. The list's whole state lives on the origin's transcript: a
-// proposal is open from its `handoff-proposed` until a `handoff-go`, `handoff` or `handoff-declined`
-// with the same id, and the fates the person pressed are `handoff-fate` events, the last one per
-// piece standing. A piece that waits for a sibling to land is held on the origin's record, so it
-// survives a restart and leaves with the origin. Who hears of a landing is one list on the hearer's
-// own record, its `watches`, beside the `from.origin` of the worktree a piece became. A worktree
-// may watch its own landing: work built here in parts, each landed before the next, where the
-// landing is what starts the agent on the next part. A worktree that goes away before it landed
-// takes every watch on it with it, and its watchers and its origin hear that it is not coming.
+// worktree of this project, of another open one or of a project Toyon makes for it, or an open
+// worktree already working on that part. Nothing starts until the person says so: in plan mode the
+// list rides beside the next plan card and the plan's yes is its yes; otherwise it is a card of
+// Toyon's own. A piece's text is the plan its worktree is born with. The list's whole state lives
+// on the origin's transcript: a proposal is open from its `handoff-proposed` until a `handoff-go`,
+// `handoff` or `handoff-declined` with the same id, and the fates the person pressed are
+// `handoff-fate` events, the last one per piece standing. A piece that waits for a sibling to land
+// is held on the origin's record, so it survives a restart and leaves with the origin. Who hears of
+// a landing is one list on the hearer's own record, its `watches`, beside the `from.origin` of the
+// worktree a piece became. A worktree may watch its own landing: work built here in parts, each
+// landed before the next, where the landing is what starts the agent on the next part. A worktree
+// that goes away before it landed takes every watch on it with it, and its watchers and its origin
+// hear that it is not coming.
 
 import { randomUUID } from "node:crypto";
+import { homedir } from "node:os";
 import type {
   AgentEvent,
   AttachmentInput,
@@ -23,12 +25,22 @@ import type {
   Piece,
   PieceFate,
   PieceOutcome,
+  PieceProject,
   QueuedPiece,
   RepoInfo,
   Watch,
   WorktreeInfo,
 } from "@toyon/shared";
-import { DEFAULT_PERMISSION_MODE, HANDOFF_TOOL, isBusy, modeForHandoff, pieceDoc } from "@toyon/shared";
+import {
+  DEFAULT_PERMISSION_MODE,
+  defaultParent,
+  HANDOFF_TOOL,
+  isBusy,
+  makesProject,
+  modeForHandoff,
+  pieceDoc,
+  projectNameError,
+} from "@toyon/shared";
 import type { AttachmentStore } from "../agent/attachments.ts";
 import {
   briefFile,
@@ -92,7 +104,18 @@ export interface HandoffDeps {
   reader: (wt: WorktreeInfo, markdown: string) => Promise<ReadPiece[] | null>;
   /** the title of an archived worktree, by its id: how a wait names a worktree that has gone */
   archivedTitle: (worktreeId: string) => string | undefined;
+  /** RepoRegistry, as closures: the folder a new project would be (throws a UserError saying why
+   * it cannot be made), the making, and taking back one made and never used */
+  project: {
+    plan: (opts: { parent: string; name: string }) => Promise<string>;
+    make: (opts: { parent: string; name: string }) => Promise<RepoInfo>;
+    unmake: (repoId: string) => Promise<void>;
+  };
 }
+
+/** the open project a piece names, by its id: nothing for the origin's own, or for one still to
+ * be made, which has no worktrees to send to and no id until its piece is acted on */
+const openId = (p: PieceProject | undefined): string | undefined => (p && !makesProject(p) ? p.id : undefined);
 
 type PieceLanded = Extract<AgentEvent, { type: "piece-landed" }>;
 
@@ -135,6 +158,8 @@ export interface RawPiece {
   to?: string;
   /** another open project, by name or path: the worktree is made there, or `to` is one of its */
   project?: string;
+  /** a project that does not exist yet, by its folder's name: made when the piece's worktree is */
+  newProject?: string;
 }
 
 /** the caps keep a runaway agent from filling the list; six is what a person reads beside a plan */
@@ -157,7 +182,7 @@ export function handoffTool(worktrees: readonly string[], projects: readonly str
     : "";
   return {
     name: HANDOFF_TOOL,
-    description: `Hand Toyon the pieces of the work you are planning, or one piece you came across: each goes on this worktree, a new worktree of this project or of another open one, or an open worktree already on that part; the person decides on the list beside your plan. Nothing starts. When the person asks to split off, spin off or break out part of the work, or to put it in its own worktree, this is the tool. ${open}${elsewhere}`,
+    description: `Hand Toyon the pieces of the work you are planning, or one piece you came across: each goes on this worktree, a new worktree of this project, of another open one or of a new project Toyon makes, or an open worktree already on that part; the person decides on the list beside your plan. Nothing starts. When the person asks to split off, spin off or break out part of the work, or to put it in its own worktree, this is the tool. ${open}${elsewhere}`,
     inputSchema: {
       type: "object",
       properties: {
@@ -187,7 +212,7 @@ export function handoffTool(worktrees: readonly string[], projects: readonly str
                 type: "string",
                 enum: ["here", "worktree", "send"],
                 description:
-                  "here: you do it in this worktree. worktree: a new worktree, of this project or of the one `project` names. send: an open worktree already working on that part.",
+                  "here: you do it in this worktree. worktree: a new worktree, of this project, of the one `project` names, or of the one `newProject` makes. send: an open worktree already working on that part.",
               },
               after: {
                 type: "string",
@@ -199,6 +224,11 @@ export function handoffTool(worktrees: readonly string[], projects: readonly str
                 type: "string",
                 description:
                   "Another project open in Toyon, by its name as listed or its path: the worktree is made there, or `to` is one of its worktrees. Leave out for this project.",
+              },
+              newProject: {
+                type: "string",
+                description:
+                  "A project that does not exist yet, by the name of its folder: on the person's go Toyon makes it beside their other projects, an empty repository, and starts the worktree there. For work that is a project of its own, such as a library lifted out of this one. Only with `where: worktree`, never with `project` or `after`.",
               },
             },
             required: ["title", "plan", "where"],
@@ -216,7 +246,7 @@ export function handoffTool(worktrees: readonly string[], projects: readonly str
  * own check cannot be relied on. What the pieces name (a sibling, a project, an attachment) is
  * checked against the chat by `propose`. */
 export function parsePieces(args: unknown): { pieces: RawPiece[] } | { refused: string } {
-  const shape = `handoff takes { pieces: [{ title: string, plan: string, where: "here" | "worktree" | "send", attachments?: string[], after?: string, to?: string, project?: string }] }, 1 to ${PIECES_MAX} pieces.`;
+  const shape = `handoff takes { pieces: [{ title: string, plan: string, where: "here" | "worktree" | "send", attachments?: string[], after?: string, to?: string, project?: string, newProject?: string }] }, 1 to ${PIECES_MAX} pieces.`;
   const a = args && typeof args === "object" && !Array.isArray(args) ? (args as Record<string, unknown>) : null;
   const list = a && Array.isArray(a.pieces) ? (a.pieces as unknown[]) : null;
   if (!list || list.length === 0) return { refused: shape };
@@ -232,7 +262,8 @@ export function parsePieces(args: unknown): { pieces: RawPiece[] } | { refused: 
         (Array.isArray(p.attachments) && p.attachments.every((l) => typeof l === "string"))) &&
       (p.after === undefined || typeof p.after === "string") &&
       (p.to === undefined || typeof p.to === "string") &&
-      (p.project === undefined || typeof p.project === "string");
+      (p.project === undefined || typeof p.project === "string") &&
+      (p.newProject === undefined || typeof p.newProject === "string");
     if (!shaped) return { refused: shape };
     pieces.push({
       title: p.title as string,
@@ -242,6 +273,7 @@ export function parsePieces(args: unknown): { pieces: RawPiece[] } | { refused: 
       ...(p.after !== undefined ? { after: p.after as string } : {}),
       ...(p.to !== undefined ? { to: p.to as string } : {}),
       ...(p.project !== undefined ? { project: p.project as string } : {}),
+      ...(p.newProject !== undefined ? { newProject: p.newProject as string } : {}),
     });
   }
   return { pieces };
@@ -321,6 +353,9 @@ export function fateRefused(proposed: Proposed, piece: Piece, fate: PieceFate): 
   if (piece.fate === "send" && (fate === "here" || fate === "worktree")) {
     return "A piece for an open worktree is sent there or skipped";
   }
+  // the work does not belong in this worktree; a press carried over from a list sent back, by
+  // the title alone, is the one way here
+  if (piece.project && fate === "here") return "A piece for another project starts there or is skipped";
   return null;
 }
 
@@ -496,6 +531,11 @@ export class HandoffService implements ToolProvider {
         if ("refused" in found) return refused(`Piece ${i + 1} ("${title}"): ${found.refused}`);
         piece.project = { id: found.repo.id, name: found.repo.name };
       }
+      if (p.newProject !== undefined) {
+        const made = await this.newProject(wt, raw, i, p);
+        if ("refused" in made) return refused(`Piece ${i + 1} ("${title}") ${made.refused}`);
+        piece.project = made.project;
+      }
       if (p.where === "send" && p.after !== undefined) {
         return refused(`Piece ${i + 1} ("${title}") has \`after\`, which a \`send\` piece does not take.`);
       }
@@ -538,7 +578,7 @@ export class HandoffService implements ToolProvider {
       if (p.where === "send") {
         const q = p.to?.trim() ?? "";
         if (!q) return refused(`Piece ${i + 1} ("${title}") is \`send\` and names no worktree in \`to\`.`);
-        const all = this.siblings(wt, piece.project?.id);
+        const all = this.siblings(wt, openId(piece.project));
         const found = this.named(
           all.filter((w) => this.takesSend(w)),
           q,
@@ -598,6 +638,59 @@ export class HandoffService implements ToolProvider {
     const shown = cut.length ? `${sentenceCase(cut.join("; "))}. ` : "";
     const own = pieces.some((p) => p.fate === "here");
     return { text: shown + (held ? HELD : here ? SHOWN_HERE : own ? SHOWN : SHOWN_AWAY) };
+  }
+
+  /** The project a piece asks Toyon to make, checked as far as it can be before the person is
+   * asked: the piece's own shape, the name, and then the place, which is Toyon's to pick and the
+   * registry's to judge. The parent is the one the new-project page offers, so the card and that
+   * page name the same folder. A refusal continues the sentence `Piece N ("title") `. */
+  private async newProject(
+    wt: WorktreeInfo,
+    raw: readonly RawPiece[],
+    at: number,
+    p: RawPiece,
+  ): Promise<{ project: { name: string; parent: string } } | { refused: string }> {
+    if (p.project !== undefined) return { refused: "names both `project` and `newProject`; one or the other." };
+    if (p.where !== "worktree") return { refused: "names a new project, which only a `worktree` piece takes." };
+    if (p.after !== undefined) {
+      return {
+        refused:
+          "names a new project and an `after`. A new project is made when the person says go; its worktree can read this one's files as they stand.",
+      };
+    }
+    const name = (p.newProject ?? "").trim();
+    const nameError = projectNameError(name);
+    if (nameError) return { refused: `names a new project, but ${nameError}.` };
+    const same = (other: string) => other.trim().toLowerCase() === name.toLowerCase();
+    const open = this.d.state.repos.find((r) => same(r.name));
+    if (open) {
+      return {
+        refused:
+          open.id === wt.repoId
+            ? `names "${name}" as a new project, which is this worktree's own project; leave both out for a worktree here.`
+            : `names "${name}" as a new project, which is already open in Toyon; name it in \`project\`.`,
+      };
+    }
+    if (raw.some((o, j) => j < at && o.newProject !== undefined && same(o.newProject))) {
+      return {
+        refused: `names the new project "${name}", which the list already has a piece for. A new project starts with one worktree; what follows is that worktree's to hand on, or a \`here\` piece that waits for it.`,
+      };
+    }
+    const parent = defaultParent(this.d.state.repos, wt.repoId, homedir());
+    try {
+      await this.d.project.plan({ parent, name });
+    } catch (e) {
+      if (!(e instanceof UserError)) throw e;
+      // a folder in the way is the agent's to answer, with another name or the project that is
+      // there; git's identity is the person's; anything else is the place, which only Toyon picks
+      const then = e.message.endsWith("already exists")
+        ? " If that folder is the project, the person opens it in Toyon and you name it in `project`; else pick another name."
+        : e.message.startsWith("git needs")
+          ? ""
+          : " Toyon picks the folder a new project goes in and cannot use that one. Tell the person; they can make the project from the new-project page.";
+      return { refused: `names a new project that cannot be made: ${e.message}.${then}` };
+    }
+    return { project: { name, parent } };
   }
 
   /** Whether the agent's one offer should open on "do it here". The agent offers what it comes
@@ -964,7 +1057,7 @@ export class HandoffService implements ToolProvider {
     }
     if (fate === "send") {
       const target = piece.to ? this.d.state.worktree(piece.to.id) : undefined;
-      const repoId = piece.project?.id ?? wt.repoId;
+      const repoId = openId(piece.project) ?? wt.repoId;
       if (target?.kind !== "worktree" || target.repoId !== repoId) {
         throw new UserError(`"${piece.to?.title ?? "the worktree"}" is no longer open`);
       }
@@ -998,7 +1091,8 @@ export class HandoffService implements ToolProvider {
         ...(piece.provisional ? { provisional: true } : {}),
         plan: piece.plan,
         after: waits,
-        ...(piece.project ? { project: piece.project } : {}),
+        // only an open project: one still to be made takes no wait (newProject)
+        ...(piece.project && !makesProject(piece.project) ? { project: piece.project } : {}),
         attachments: piece.attachments,
         ...(note ? { note } : {}),
         queuedAt: Date.now(),
@@ -1102,21 +1196,59 @@ export class HandoffService implements ToolProvider {
   /** the worktree for a piece, born with the piece's text as its plan, the origin pointer as its
    * first message, and what the origin's chat attached; on the origin's agent, model and effort
    * (the picks for new worktrees of that agent stand in where the origin named none), in the mode
-   * `modeForHandoff` gives it, cold until someone looks at it. In the origin's project, or in the one the piece named. */
+   * `modeForHandoff` gives it, cold until someone looks at it. In the origin's project, in the
+   * open one the piece named, or in one made now because the piece asked for it. */
   private async make(
     origin: WorktreeInfo,
     at: PieceOrigin,
     piece: Pick<Piece, "title" | "provisional" | "plan" | "attachments" | "project">,
     note: string | undefined,
   ): Promise<WorktreeInfo> {
-    const repoId = piece.project?.id ?? origin.repoId;
+    // A project the piece asked for is made here and not sooner, so nothing is on disk until the
+    // person said go; from here on it is in Toyon's records like any other
+    const made = makesProject(piece.project) ? await this.d.project.make(piece.project) : undefined;
+    try {
+      return await this.makeIn(made?.id ?? openId(piece.project) ?? origin.repoId, origin, at, piece, note, !!made);
+    } catch (e) {
+      throw made ? await this.afterFailedStart(origin, made, e) : e;
+    }
+  }
+
+  /** What is left of a project made for a worktree that then could not be made, as the error the
+   * piece is closed with. The project was made for that worktree alone, so it is taken back when
+   * nothing came of it. `create` cleans up nothing once its row is on record, though, and a
+   * project with a worktree is not Toyon's to delete: then it stays, and the error says where. */
+  private async afterFailedStart(origin: WorktreeInfo, made: RepoInfo, e: unknown): Promise<unknown> {
+    const stays = () =>
+      new UserError(
+        `${e instanceof Error ? e.message : String(e)}; the project ${made.name} was made at ${made.path} and is still open`,
+      );
+    if (this.d.state.worktrees.some((w) => w.repoId === made.id && w.kind === "worktree")) return stays();
+    try {
+      await this.d.project.unmake(made.id);
+    } catch (undone) {
+      log.warn(origin.id, `could not take the new project ${made.name} back`, undone);
+      return stays();
+    }
+    return e;
+  }
+
+  /** the making itself, in the project `make` settled on; `isNew` when that project was made for it */
+  private async makeIn(
+    repoId: string,
+    origin: WorktreeInfo,
+    at: PieceOrigin,
+    piece: Pick<Piece, "title" | "provisional" | "plan" | "attachments" | "project">,
+    note: string | undefined,
+    isNew: boolean,
+  ): Promise<WorktreeInfo> {
     if (piece.project && !this.d.state.repo(repoId)) {
       throw new UserError(`${piece.project.name} is no longer open in Toyon`);
     }
     // right before the create, since the create's send is what holds the uploads
     const attachments = await this.reattachAll(origin.id, piece.attachments);
     const mode = modeForHandoff(origin.mode);
-    const via = piece.project ? "project" : "piece";
+    const via = isNew ? "new" : piece.project ? "project" : "piece";
     // A provisional title is the agent's cut to the shape, so the row is born as one from a
     // prompt is: the title stands until the namer answers, from the title and the plan, with
     // the title first so the row and the card read the same until then. No createdBy: the row

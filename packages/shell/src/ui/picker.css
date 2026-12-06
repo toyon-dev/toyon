@@ -169,6 +169,23 @@
       padding-inline: var(--picker-inset, 10px);
     }
   }
+  /* The rows held at the foot of a list that scrolls (ListPicker's `pinned`): stuck to the end of
+   the scroller, on the box's own ground so the rows passing under are covered, with a rule where
+   the list ends. With no row above it the foot is the list, and the strip's own border is the
+   only rule. */
+  .picker-foot {
+    position: sticky;
+    bottom: 0;
+    margin-top: 4px;
+    padding-top: 4px;
+    background: var(--surface1);
+    border-top: 1px solid var(--border0);
+    &:first-child {
+      margin-top: 0;
+      padding-top: 0;
+      border-top: 0;
+    }
+  }
   /* a group's head, the shape of the rail's "discovered · N": a quiet UI-face line on the rows'
    text column, with a section's worth of air above it and none under the strip, where the first
    group starts on the list's own margin */
@@ -184,15 +201,16 @@
       margin-top: 0;
     }
   }
-  /* what a group holds, at the head's far end where the rows' own counts sit; a count that owes
-     something takes the accent, as the control that counts it elsewhere does */
+  /* what a group holds, at the head's far end where the rows' own counts sit */
   .picker-group-tail {
     margin-left: auto;
     padding-left: 12px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  .picker-group-owed {
+  /* a count in a row's hint that owes the person something takes the accent, as the control that
+     counts it elsewhere does */
+  .picker-owed {
     color: var(--accent);
   }
   /* a line under a head: what the group is about when its key is not enough (what a chat was

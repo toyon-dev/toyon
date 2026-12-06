@@ -1,11 +1,10 @@
 import { defaultParent, isOwned, projectOrder } from "@toyon/shared";
 import { useCallback, useMemo, useRef } from "react";
-import { machineLine } from "../../app/machineLine.ts";
+import { machineLine, QUIET } from "../../app/machineLine.ts";
 import { machineItems } from "../../state/actions/machine.ts";
 import { githubSlug, importItems, initProject, openProject, projectItems } from "../../state/actions/project.ts";
 import {
   useDispatch,
-  useMachine,
   useMachineStore,
   useMachines,
   useOtherMachines,
@@ -23,7 +22,7 @@ import { ListPicker } from "../../ui/ListPicker.tsx";
 import { openOut } from "../../ui/links.ts";
 import type { Anchored } from "../../ui/Overlay.tsx";
 import { PaletteRow } from "./PaletteRow.tsx";
-import { looksLikePath, type Row, rowsFor } from "./projectPicker.ts";
+import { isStanding, looksLikePath, type Row, rowsFor } from "./projectPicker.ts";
 
 /** ⌘O / the top-left pill: switch the shell to another registered repo, type a path to open one
  * (or a file), or make one that is not there yet. Switching only changes what is on screen; the
@@ -48,8 +47,6 @@ export function ProjectPicker({
   const dispatch = useDispatch();
   const sock = useSock();
   const machines = useMachines();
-  const here = useMachine();
-  const hereName = machines.displayName(here.origin);
   const repos = useStore((s) => s.repos);
   // over the new-project view no project is the open one, so none is marked
   const current = useStore((s) => (s.newProject ? null : s.activeRepoId));
@@ -178,14 +175,8 @@ export function ProjectPicker({
       // cursor start on one row: the first, since the standing list leads with it; with no open
       // project the clamp puts it on the first
       initialIndex={(rs) => rs.findIndex((r) => r.kind === "repo" && !r.machine && r.repo.id === current)}
-      // each machine's projects under its name, this machine's first; with one machine listed no
-      // head is drawn, since the rows then say what they are themselves. The key is the origin,
-      // and the head drawn for it names the machine and, for another machine, what it needs of
-      // you: the one place that says so short of switching to it
-      groupOf={(r) =>
-        r.kind === "machine" ? r.machine.origin : r.kind === "repo" && r.machine ? r.machine.origin : here.origin
-      }
-      groupHead={(origin) => (origin === here.origin ? hereName : <MachineHead origin={origin} />)}
+      // the ways to a project that is not listed are held under the list, however long it is
+      pinned={isStanding}
       keyOf={(r) =>
         r.kind === "repo"
           ? r.machine
@@ -218,7 +209,11 @@ export function ProjectPicker({
       rowClass={(r) =>
         cx(
           "picker-row",
-          (r.kind === "new" || r.kind === "disk" || r.kind === "from-url" || r.kind === "add-machine") &&
+          (r.kind === "new" ||
+            r.kind === "disk" ||
+            r.kind === "from-url" ||
+            r.kind === "add-machine" ||
+            r.kind === "machine") &&
             "new-project-row",
         )
       }
@@ -297,8 +292,8 @@ export function ProjectPicker({
             ? "switch project, or type a name or path"
             : "type a name or a path to start"
       }
-      // an empty query always has the standing rows, so there is always something typed here; the
-      // url form has nothing until a URL is, and says what it takes
+      // a name always has the standing rows under it, so the list is only ever empty for a path;
+      // the url form has nothing until a URL is typed, and says what it takes
       empty={
         fromUrl
           ? (q) =>
@@ -308,9 +303,13 @@ export function ProjectPicker({
           : "nothing here; keep typing a path (~/… or /…)"
       }
       row={(r) =>
-        // the name alone: the worktree counts are the rail's, and on a phone they crowded the name out
-        r.kind === "repo" ? (
-          <PaletteRow label={r.repo.name} current={!r.machine && r.repo.id === current} />
+        // the name alone: the worktree counts are the rail's, and on a phone they crowded the name
+        // out. A project on another machine names the machine, which is all that tells it from
+        // one here.
+        r.kind === "repo" && r.machine ? (
+          <FarRow name={r.repo.name} origin={r.machine.origin} first={r.first ?? false} />
+        ) : r.kind === "repo" ? (
+          <PaletteRow label={r.repo.name} current={r.repo.id === current} />
         ) : r.kind === "pending" ? (
           <PaletteRow
             label={r.pending.name}
@@ -363,8 +362,7 @@ export function ProjectPicker({
             }
           />
         ) : r.kind === "machine" ? (
-          // the head over it says what state it is in; the row is the way there
-          <PaletteRow label={`switch to ${machines.displayName(r.machine.origin)}`} />
+          <MachineRow origin={r.machine.origin} />
         ) : (
           <PaletteRow label={`create ${r.name}`} hint={r.parent ? `in ${r.parent}` : "new project"} />
         )
@@ -373,9 +371,9 @@ export function ProjectPicker({
   );
 }
 
-/** another machine's head over its projects: its name, and what it needs of you (or why it cannot
- * say), read off its own store. A count that owes something is the accent, as the bar's is. */
-function MachineHead({ origin }: { origin: string }) {
+/** another machine's name and how it stands: what it needs of you, or why it cannot say, read off
+ * its own store */
+function useMachineLine(origin: string): { name: string; line: string } {
   const machines = useMachines();
   const machine = machines.get(origin) ?? machines.active();
   const rows = useMachineStore(machine, (s) => s.rows);
@@ -391,12 +389,46 @@ function MachineHead({ origin }: { origin: string }) {
     incompatible,
     suspended: (front === "edge" || edgeByOrigin(origin)) && !connected,
   });
-  const owed = /^\d+ /.test(line);
+  return { name, line };
+}
+
+/** how a machine stands, with a count that owes something in the accent, as the bar's is */
+function MachineLine({ line }: { line: string }) {
+  return <span className={cx(/^\d+ /.test(line) && "picker-owed")}>{line}</span>;
+}
+
+/** A project on another machine: the machine's name after its own, a tier down, so the two read
+ * as one name with where it is. The first of a machine's rows also says, at the row's far end,
+ * how the machine stands when that is anything but quiet (what it needs of you, or why it cannot
+ * say), since this list is the one place that says so short of switching to it. */
+function FarRow({ name, origin, first }: { name: string; origin: string; first: boolean }) {
+  const { name: machine, line } = useMachineLine(origin);
   return (
-    <>
-      {name}
-      <span className={cx("picker-group-tail", owed && "picker-group-owed")}>{line}</span>
-    </>
+    <PaletteRow
+      label={
+        <>
+          {name} <span className="row-dim">{machine}</span>
+        </>
+      }
+      hint={first && line !== QUIET ? <MachineLine line={line} /> : undefined}
+    />
+  );
+}
+
+/** a machine with no project to list, as one row: its name is the way there, and the hint says
+ * why nothing of it is listed */
+function MachineRow({ origin }: { origin: string }) {
+  const { name, line } = useMachineLine(origin);
+  return (
+    <PaletteRow
+      label={
+        <>
+          <Icon name="laptop" className="icon-inline" />
+          {name}
+        </>
+      }
+      hint={<MachineLine line={line} />}
+    />
   );
 }
 

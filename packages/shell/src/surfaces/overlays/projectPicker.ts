@@ -14,8 +14,9 @@ import type { OtherMachine } from "../../state/machines.ts";
 import { byName } from "./commands.ts";
 
 export type Row =
-  /** a project; `machine` names the other machine it is on, absent for one on the machine on screen */
-  | { kind: "repo"; repo: RepoInfo; machine?: OtherMachine }
+  /** a project; `machine` names the other machine it is on, absent for one on the machine on
+   * screen. `first` is the first row listed of that machine's, the one that says how it stands. */
+  | { kind: "repo"; repo: RepoInfo; machine?: OtherMachine; first?: true }
   /** a clone still running: pickable, so it can be watched or stopped */
   | { kind: "pending"; pending: PendingRepo }
   | { kind: "dir"; entry: PathEntry }
@@ -39,9 +40,9 @@ export type Row =
   | { kind: "from-url" }
   /** another machine's code or link, so its projects are listed here too */
   | { kind: "add-machine" }
-  /** another machine with no project to list yet (asleep, down, or not heard from), as the one
-   * row under its name, so it is still listed and still a tap away: looking at it is what wakes
-   * an edge machine's connection */
+  /** another machine with no project to list yet (asleep, down, or not heard from), as one row
+   * that names it and says how it stands, so it is still listed and still a tap away: looking at
+   * it is what wakes an edge machine's connection */
   | { kind: "machine"; machine: OtherMachine };
 
 /** a typed path is a filesystem query rather than a name filter */
@@ -60,6 +61,15 @@ export function splitTypedPath(q: string): { parent: string; name: string } {
 export function destination(parent: string, name: string): string {
   return `${parent.replace(/\/+$/, "")}/${name.trim()}`;
 }
+
+/** The ways to a project that is not in the list: one on disk, a new one, one on a remote, one on
+ * another machine. Said in words, since nothing else here says a URL can be pasted or a machine
+ * added, and last, where the picker holds them under the list however long it is. */
+const STANDING: Row[] = [{ kind: "disk" }, { kind: "new" }, { kind: "from-url" }, { kind: "add-machine" }];
+
+/** a row that stays under the list while the list scrolls */
+export const isStanding = (r: Row) =>
+  r.kind === "disk" || r.kind === "new" || r.kind === "from-url" || r.kind === "add-machine";
 
 export function rowsFor(input: {
   query: string;
@@ -95,50 +105,43 @@ export function rowsFor(input: {
       .filter((p) => byName(q, p.name, p.url))
       .map((p): Row => ({ kind: "pending", pending: p }));
     const listed = [...repos, ...pending];
+    const others = input.others ?? [];
     // another machine's projects, after everything about this one: a switch there is a bigger
-    // move than a switch here, and the machine's name over them says so
-    const elsewhere = (input.others ?? []).flatMap((machine): Row[] => {
-      // a machine with nothing to list is still a machine: its own row keeps it in the list,
-      // found by its name the way its projects would be
-      if (machine.repos.length === 0) return byName(q, machine.name) ? [{ kind: "machine", machine }] : [];
-      return machine.repos
+    // move than a switch here, and each row names its machine
+    const far = others.flatMap((machine) =>
+      machine.repos
         .filter((r) => byName(q, r.name, r.path, machine.name))
-        .map((repo): Row => ({ kind: "repo", repo, machine }));
-    });
-    // last among this machine's rows, so they never push a project off the top of the list, and
-    // ↑ from the first row reaches them
+        .map((repo, i): Row => ({ kind: "repo", repo, machine, ...(i === 0 ? { first: true as const } : {}) })),
+    );
+    // a machine with nothing to list is still a machine: its own row keeps it in the list, found
+    // by its name the way its projects would be
+    const quiet = others
+      .filter((machine) => machine.repos.length === 0 && byName(q, machine.name))
+      .map((machine): Row => ({ kind: "machine", machine }));
+    const elsewhere = [...far, ...quiet];
     if (!q) {
       // The open project leads, wherever its last send put it: the cursor opens on it, so ↓ from
       // there is always the next most recent project and never a row after the projects. The
       // order by send holds for the rest, so switching between two is ↓ enter whichever is open.
       const open = repos.find((r) => r.kind === "repo" && r.repo.id === input.current);
       const led = open ? [open, ...repos.filter((r) => r !== open)] : repos;
-      // opening a folder that already exists is the likelier ask, so it sits right under the
-      // projects; a clone is said in words too, since nothing else here says a URL can be pasted
-      return [
-        ...led,
-        ...pending,
-        { kind: "disk" },
-        { kind: "new" },
-        { kind: "from-url" },
-        { kind: "add-machine" },
-        ...elsewhere,
-      ];
+      return [...led, ...pending, ...elsewhere, ...STANDING];
     }
     // a URL is not a name and not a path: it is the third thing someone pastes in here
     const url = gitUrl(q);
-    if (url) return listed.length > 0 ? listed : [{ kind: "clone", ...url }];
+    if (url) return [...(listed.length > 0 ? listed : [{ kind: "clone", ...url } as const]), ...STANDING];
     // Matching is by substring of the name or the path, so a new name routinely matches without
     // being taken: `site` finds toyon-site, and `projects` finds everything in ~/Projects. Only a
     // project already called exactly that is the project rather than an offer to make another.
     const same = (n: string) => n.toLowerCase() === q.toLowerCase();
     if (input.repos.some((r) => same(r.name)) || input.pending.some((p) => same(p.name))) {
-      return [...listed, ...elsewhere];
+      return [...listed, ...elsewhere, ...STANDING];
     }
-    if (projectNameError(q)) return [...listed, ...elsewhere];
+    if (projectNameError(q)) return [...listed, ...elsewhere, ...STANDING];
     // `parent: null` means "wherever this person keeps projects", which the form fills in, because a
-    // bare name says nothing about location
-    return [...listed, { kind: "create", name: q, parent: null }, ...elsewhere];
+    // bare name says nothing about location. In the list and ahead of the standing rows, so enter
+    // on a name that matches nothing makes it.
+    return [...listed, { kind: "create", name: q, parent: null }, ...elsewhere, ...STANDING];
   }
 
   // The daemon is 150ms behind the keystrokes, so its answer routinely describes the previous

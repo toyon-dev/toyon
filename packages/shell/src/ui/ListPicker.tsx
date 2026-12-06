@@ -90,6 +90,7 @@ export function ListPicker<T>({
   groupOf,
   groupHead,
   headAlone = false,
+  pinned,
   field,
 }: {
   items: T[];
@@ -161,6 +162,12 @@ export function ListPicker<T>({
   /** draw the head over a lone group too: for rows that say nothing of where they belong (a chat's
    * hits carry no chat name), the head is the only thing that does */
   headAlone?: boolean;
+  /** Rows that stay put while the list scrolls: the run of results at the end for which this
+   * holds is held at the foot of the list, under a rule, so what a list always offers (the ways
+   * to something that is not in it) is on screen however long the list is. They are rows like
+   * the others and keep their place in the arrow order: ↓ from the last row above reaches them,
+   * and ↑ from the first row wraps to them. */
+  pinned?: (t: T) => boolean;
   /** the strip as a field of the page and the list as a float under it, rather than one box that
    * mounts and goes. Closed, the field shows `initialQuery` and follows it; the draft starts from
    * it when the list opens and goes back to it when the list closes, as an address bar's text
@@ -339,6 +346,44 @@ export function ListPicker<T>({
   );
   const counts = new Map<string, number>();
   if (groupOf) for (const t of results) counts.set(groupOf(t), (counts.get(groupOf(t)) ?? 0) + 1);
+  // where the pinned run starts: only the end of the list is held, since a row held out of its
+  // place would no longer be where the arrows find it
+  let held = results.length;
+  if (pinned) while (held > 0 && pinned(results[held - 1] as T)) held--;
+  const rowEl = (t: T, i: number) => {
+    const end = rowEnd?.(t);
+    const seat = {
+      "data-state": rowState({ cursor: i === clamped }),
+      title: rowTitle?.(t),
+      // mousemove, not mouseenter: rows scrolling under a stationary pointer must not steal the highlight
+      onMouseMove: () => i !== clamped && nav.setIndex(i),
+      onClick: () => {
+        nav.pick(t);
+        // a row that only narrowed the query leaves the picker open, and the click took the
+        // caret with it; the field is where the next keystroke belongs
+        inputRef.current?.focus();
+      },
+      ...cm.contextMenu(() => rowMenu?.(t) ?? []),
+    };
+    return end ? (
+      // A div and not a button, since the row holds a button of its own and a button cannot
+      // hold one. Nothing a button gives is lost: the field has the caret and the keys.
+      <div
+        className={cx("picker-item", rowClass?.(t))}
+        {...seat}
+        role="option"
+        aria-selected={i === clamped}
+        tabIndex={-1}
+      >
+        {row(t, i === clamped, q)}
+        <span className="picker-end">{end}</span>
+      </div>
+    ) : (
+      <button className={cx("picker-item", rowClass?.(t))} {...seat}>
+        {row(t, i === clamped, q)}
+      </button>
+    );
+  };
   const listEl = (
     <div
       className="picker-list"
@@ -350,7 +395,7 @@ export function ListPicker<T>({
         if (field && e.target !== e.currentTarget) e.preventDefault();
       }}
     >
-      {results.map((t, i) => {
+      {results.slice(0, held).map((t, i) => {
         const group = groupOf?.(t);
         const head =
           group !== undefined &&
@@ -358,46 +403,32 @@ export function ListPicker<T>({
           (i === 0 || groupOf?.(results[i - 1] as T) !== group) ? (
             <div className="picker-group">{groupHead?.(group, counts.get(group) ?? 0) ?? group}</div>
           ) : null;
-        const end = rowEnd?.(t);
-        const seat = {
-          "data-state": rowState({ cursor: i === clamped }),
-          title: rowTitle?.(t),
-          // mousemove, not mouseenter: rows scrolling under a stationary pointer must not steal the highlight
-          onMouseMove: () => i !== clamped && nav.setIndex(i),
-          onClick: () => {
-            nav.pick(t);
-            // a row that only narrowed the query leaves the picker open, and the click took the
-            // caret with it; the field is where the next keystroke belongs
-            inputRef.current?.focus();
-          },
-          ...cm.contextMenu(() => rowMenu?.(t) ?? []),
-        };
         return (
           <Fragment key={keyOf(t)}>
             {head}
-            {end ? (
-              // A div and not a button, since the row holds a button of its own and a button cannot
-              // hold one. Nothing a button gives is lost: the field has the caret and the keys.
-              <div
-                className={cx("picker-item", rowClass?.(t))}
-                {...seat}
-                role="option"
-                aria-selected={i === clamped}
-                tabIndex={-1}
-              >
-                {row(t, i === clamped, q)}
-                <span className="picker-end">{end}</span>
-              </div>
-            ) : (
-              <button className={cx("picker-item", rowClass?.(t))} {...seat}>
-                {row(t, i === clamped, q)}
-              </button>
-            )}
+            {rowEl(t, i)}
           </Fragment>
         );
       })}
       {results.length === 0 && <div className="empty">{typeof empty === "function" ? empty(q) : empty}</div>}
       {footer?.(q, results)}
+      {held < results.length && (
+        <div
+          className="picker-foot"
+          // The foot covers the end of the scroller, and a row the arrows reach must stop above
+          // it, which the scroller's scroll padding says to scrollIntoView. Its height is the
+          // rows' own (a phone's are taller), so it is measured; the foot's ref runs before the
+          // list's does on the first mount, hence the parent.
+          ref={(el) => {
+            const list = el?.parentElement ?? listRef.current;
+            if (list) list.style.scrollPaddingBottom = el ? `${el.offsetHeight}px` : "";
+          }}
+        >
+          {results.slice(held).map((t, i) => (
+            <Fragment key={keyOf(t)}>{rowEl(t, held + i)}</Fragment>
+          ))}
+        </div>
+      )}
     </div>
   );
   if (field) {

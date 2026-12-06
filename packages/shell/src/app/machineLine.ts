@@ -13,6 +13,9 @@ export interface MachineGlance {
   suspended?: boolean;
 }
 
+/** a machine that is connected and owes the person nothing */
+export const QUIET = "all quiet";
+
 /** The line under another machine's name on the home screen: what it needs of you, or why it
  * cannot say. The tiers are the rail's (unseenJump.ts), read as a person would say them. */
 export function machineLine(name: string, g: MachineGlance): string {
@@ -20,6 +23,6 @@ export function machineLine(name: string, g: MachineGlance): string {
   if (g.suspended) return "sleeping";
   if (!g.connected) return g.connectFailure ? "not answering" : "connecting";
   const owed = needsYou(g.rows, null);
-  if (!owed) return "all quiet";
+  if (!owed) return QUIET;
   return `${owed.n} ${owed.tier === "waiting" ? "waiting" : "unread"}`;
 }

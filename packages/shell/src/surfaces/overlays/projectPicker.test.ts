@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { PathEntry, PathTarget, RepoInfo } from "@toyon/shared";
-import { destination, folderName, folderRows, parentFolder, rowsFor, splitTypedPath } from "./projectPicker.ts";
+import {
+  destination,
+  folderName,
+  folderRows,
+  isStanding,
+  parentFolder,
+  rowsFor,
+  splitTypedPath,
+} from "./projectPicker.ts";
 
 const HOME = "/Users/k";
 const repo = (name: string, path: string): RepoInfo => ({
@@ -23,7 +31,11 @@ const target = (t: Partial<PathTarget>): PathTarget => ({
   ...t,
 });
 
-function rows(query: string, over: Partial<Parameters<typeof rowsFor>[0]> = {}) {
+const STANDING: string[] = ["disk", "new", "from-url", "add-machine"];
+const kinds = (out: ReturnType<typeof all>): string[] => out.map((r) => r.kind);
+
+/** every row for a query: the list, then the standing rows the picker holds under it */
+function all(query: string, over: Partial<Parameters<typeof rowsFor>[0]> = {}) {
   return rowsFor({
     query,
     repos: [],
@@ -35,6 +47,10 @@ function rows(query: string, over: Partial<Parameters<typeof rowsFor>[0]> = {}) 
     ...over,
   });
 }
+
+/** the rows of the list itself, which is what a query decides */
+const rows = (query: string, over: Partial<Parameters<typeof rowsFor>[0]> = {}) =>
+  all(query, over).filter((r) => !isStanding(r));
 
 describe("splitTypedPath", () => {
   test("separates the folder from the leaf", () => {
@@ -87,9 +103,9 @@ describe("rowsFor: a name", () => {
   });
 
   test("an empty query lists the projects, then the ways to start one and to open one", () => {
-    expect(rows("")).toEqual([{ kind: "disk" }, { kind: "new" }, { kind: "from-url" }, { kind: "add-machine" }]);
+    expect(all("")).toEqual([{ kind: "disk" }, { kind: "new" }, { kind: "from-url" }, { kind: "add-machine" }]);
     const repos = [repo("cookbook", "/Users/k/Projects/cookbook"), repo("bike", "/Users/k/Projects/bike")];
-    expect(rows("", { repos }).map((r) => r.kind)).toEqual(["repo", "repo", "disk", "new", "from-url", "add-machine"]);
+    expect(kinds(all("", { repos }))).toEqual(["repo", "repo", ...STANDING]);
   });
 
   test("the open project leads the standing list, so down from it is always the next project", () => {
@@ -105,8 +121,33 @@ describe("rowsFor: a name", () => {
     expect(rows("serv", { repos, current: "pulse" }).map((r) => r.kind)).toEqual(["repo", "create"]);
   });
 
-  test("the standing rows are only for an empty query: a typed name has its own create row", () => {
-    expect(rows("brand-new").some((r) => r.kind === "new" || r.kind === "disk")).toBe(false);
+  test("every project is listed, however many there are, with the standing rows after them all", () => {
+    const repos = Array.from({ length: 40 }, (_, i) => repo(`p${i}`, `/Users/k/Projects/p${i}`));
+    const out = all("", { repos });
+    expect(out.filter((r) => r.kind === "repo").length).toBe(40);
+    expect(kinds(out.slice(40))).toEqual(STANDING);
+  });
+
+  test("the standing rows follow a typed name too, after its own create row", () => {
+    // in the list and first, so enter on a name that matches nothing makes it
+    expect(kinds(all("brand-new"))).toEqual(["create", ...STANDING]);
+    // a name that cannot be a project's has no create row, and the standing rows still stand
+    expect(kinds(all("my project"))).toEqual(STANDING);
+    expect(kinds(all("https://github.com/x/y.git"))).toEqual(["clone", ...STANDING]);
+  });
+
+  test("the standing rows are the end of the list, which is what the picker holds under it", () => {
+    const repos = [repo("cookbook", "/Users/k/Projects/cookbook")];
+    const work = { origin: "https://work.ts.net", name: "work", repos: [repo("api", "/w/api")] };
+    for (const q of ["", "cook", "api", "zzz", "github.com/x/y"]) {
+      const out = all(q, { repos, others: [work] });
+      const from = out.findIndex(isStanding);
+      expect(kinds(out.slice(from))).toEqual(STANDING);
+      expect(out.slice(0, from).some(isStanding)).toBe(false);
+    }
+    // a path is a walk of the disk, and the form that asks for a URL takes nothing else
+    expect(all("~/Projects", { target: target({ exists: true, isDir: true }) }).some(isStanding)).toBe(false);
+    expect(all("", { urlOnly: true }).some(isStanding)).toBe(false);
   });
 
   test("a pasted git URL is a clone, not a name", () => {
@@ -121,7 +162,7 @@ describe("rowsFor: a name", () => {
   });
 
   test("the standing rows say a clone from a URL is possible, and its form takes nothing else", () => {
-    expect(rows("").map((r) => r.kind)).toEqual(["disk", "new", "from-url", "add-machine"]);
+    expect(kinds(all(""))).toEqual(STANDING);
     expect(rows("", { urlOnly: true })).toEqual([]);
     expect(rows("my-app", { urlOnly: true })).toEqual([]);
     expect(rows("~/Projects", { urlOnly: true })).toEqual([]);
@@ -144,7 +185,7 @@ describe("rowsFor: an import in flight", () => {
   test("a clone in flight is listed with the projects, after the ones you can open", () => {
     const repos = [repo("cookbook", "/Users/k/Projects/cookbook")];
     const out = rows("", { repos, pending: [importing] });
-    expect(out.map((r) => r.kind)).toEqual(["repo", "pending", "disk", "new", "from-url", "add-machine"]);
+    expect(out.map((r) => r.kind)).toEqual(["repo", "pending"]);
   });
 
   test("it is findable by name and by url, since half of one is what you would type", () => {
@@ -324,12 +365,21 @@ describe("rowsFor: other machines", () => {
     name: "work",
     repos: [repo("site", "/w/site"), repo("api", "/w/api")],
   };
-  test("their projects follow everything about this machine, each row naming its machine", () => {
-    const out = rows("", { repos: [repo("cookbook", "/Users/k/Projects/cookbook")], others: [work] });
-    expect(out.map((r) => r.kind)).toEqual(["repo", "disk", "new", "from-url", "add-machine", "repo", "repo"]);
+  test("their projects follow this machine's in one list, each row naming its machine", () => {
+    const out = all("", { repos: [repo("cookbook", "/Users/k/Projects/cookbook")], others: [work] });
+    expect(kinds(out)).toEqual(["repo", "repo", "repo", ...STANDING]);
     const far = out.filter((r) => r.kind === "repo" && r.machine);
     expect(far.map((r) => (r.kind === "repo" ? r.repo.name : ""))).toEqual(["site", "api"]);
     expect(far.map((r) => (r.kind === "repo" ? r.machine?.origin : ""))).toEqual([work.origin, work.origin]);
+  });
+  test("the first row listed of a machine is marked, since it says how the machine stands", () => {
+    const first = (q: string) =>
+      rows(q, { others: [work] }).flatMap((r) => (r.kind === "repo" && r.first ? [r.repo.name] : []));
+    expect(first("")).toEqual(["site"]);
+    // narrowed, the first that is left carries it
+    expect(first("api")).toEqual(["api"]);
+    const here = rows("", { repos: [repo("cookbook", "/Users/k/Projects/cookbook")] });
+    expect(here.some((r) => r.kind === "repo" && r.first)).toBe(false);
   });
   test("a name narrows every machine's list, and the machine's own name finds all of its projects", () => {
     const out = rows("api", { repos: [repo("cookbook", "/Users/k/Projects/cookbook")], others: [work] });
@@ -346,14 +396,18 @@ describe("rowsFor: other machines", () => {
   test("a machine with no project to list is still listed, as its own row, found by its name", () => {
     const asleep = { origin: "https://box.fly.dev", name: "box", repos: [] };
     const out = rows("", { others: [work, asleep] });
+    // after every project: the list is projects first, and a machine is not one
     expect(out.map((r) => (r.kind === "machine" ? `machine:${r.machine.name}` : r.kind))).toEqual([
-      "disk",
-      "new",
-      "from-url",
-      "add-machine",
       "repo",
       "repo",
       "machine:box",
+    ]);
+    const both = rows("o", { others: [work, asleep] });
+    expect(both.map((r) => (r.kind === "machine" ? "machine" : r.kind === "repo" ? r.repo.name : r.kind))).toEqual([
+      "create",
+      "site",
+      "api",
+      "machine",
     ]);
     expect(rows("box", { others: [work, asleep] }).map((r) => r.kind)).toEqual(["create", "machine"]);
     expect(rows("api", { others: [work, asleep] }).map((r) => r.kind)).toEqual(["create", "repo"]);

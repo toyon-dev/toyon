@@ -2,6 +2,34 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.29.0 (2026-12-06)
+
+You can send the agent a picture of the page, the agent can take one itself, and a command-line project runs in a terminal where the preview would be.
+
+### New
+- Hold `opt` over the preview, then click an element or drag a box, and your message gets a picture of the page with a ring or the boxed area, plus a chip for each element. The mark button in the chat box does the same without the key. Nothing asks for screen recording permission: the page draws the picture itself, so a frame from another site is left out and a WebGL canvas comes out blank.
+- A pick with `cmd+E` attaches a picture of the preview with the element outlined, as one chip with the element. To send the element alone, right-click the chip and choose "remove the picture".
+- On a phone, a round button over the preview attaches a picture of the screen with one tap, and "attach a picture of the page" in the menu marks an element or a box.
+- "Attach pictures at phone, tablet and desk widths" in the command palette takes the page at 390, 768 and 1280 pixels wide and attaches all three.
+- A picture in the chat box has a pen. Press it to draw on the picture before you send it.
+- The agent has a screenshot tool for its chat's preview. It can ask for the visible part or the whole page, another page of the preview, or a width from 320 to 1920 pixels. Each call is a row in the chat with the picture under it. The chat must be open in a Toyon tab with its preview on screen.
+- A command-line program can take the preview's place. Give its `run` command `"view": "terminal"` in `.toyon/settings.json` and it is shown in a terminal, run again when a turn ends with changed files or you save in the editor, and on `cmd+R`. Toyon does not guess this setting, and it is not shown on a phone.
+- A handoff can propose a task for a project that does not exist yet. When you approve, Toyon makes the folder beside your other projects with an empty git repository, opens it and starts the chat there. It creates no remote and pushes nothing.
+
+### Changed
+- In sandbox mode, a command that Claude Code wants to run outside its sandbox is reviewed before you are asked. If the review finds it safe, the command runs and its row is marked `reviewed`; otherwise you get the approval card with the reason. A command that names a secret, an agent's settings file, `sudo`, a push or a pull request always gets the card. The review is one question to Claude's smallest model on your own sign-in. Codex has no reviewer and still asks. To turn the reviewer off, set `reviewer` to `false` in the policy file.
+- A finished command's row keeps the end of its output, with a first line saying how much came before. A block cursor follows the output while a command is still running.
+- The plan pane shows a plan from the agent's first write of it, before the approval card arrives.
+
+### Fixed
+- A long stretch of work could be cut into several turns when the model went quiet for more than 10 seconds between steps, and the agent could then be stopped as idle.
+- A gateway model named like "Claude Opus 5.5" showed Claude twice in the model picker.
+- The Your devices card treated any public name as a Tailscale name. A name set with `toyon remote` behind another front now shows this machine and a QR code, and the switch that would have removed the name is hidden. A machine behind a Tailscale front it does not own shows without the Tailscale note.
+
+### Not yet
+- The reviewer stops a careless command. It does not stop an agent that writes a script in the worktree and then runs it outside the sandbox.
+- A picture is taken once the page has been still for half a second, so a page that loads its data slowly can be drawn before the data arrives.
+
 ## 0.28.0 (2026-12-03)
 
 A command that leaves the agent's sandbox now asks first, the three agent adapters move to their current releases, and search and quick open are faster in large repositories.

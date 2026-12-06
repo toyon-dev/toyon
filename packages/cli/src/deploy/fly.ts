@@ -8,7 +8,7 @@ import { Resolver } from "node:dns/promises";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { FRAME_PORT, PREVIEW_PORTS, portPreviews } from "@toyon/shared";
+import { FRAME_PORT, PREVIEW_PORTS, portPreviews, shellLink } from "@toyon/shared";
 import { loadManaged } from "@toyon/shared/managed-load";
 import type { Command } from "../args.ts";
 import { daemonFetch, home } from "../daemon.ts";
@@ -277,7 +277,7 @@ async function printLinks(app: string, token: string): Promise<void> {
     console.log(`\ntoyon: ${app}.fly.dev is in your list; open Toyon here to use it, and pair your phone from there`);
     return;
   }
-  console.log(`\ntoyon: ${origin}/#token=${token}`);
+  console.log(`\ntoyon: ${shellLink(origin, token)}`);
   console.log("the link grants a shell on that machine; keep it to yourself");
 }
 

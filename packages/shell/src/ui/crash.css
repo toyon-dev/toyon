@@ -28,6 +28,13 @@
     color: var(--text2);
     overflow-wrap: anywhere;
   }
+  /* two moves side by side, wrapping on a phone where two names do not fit one line */
+  .crash-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
   /* What the move is waiting on, one row each, in the rail's own marks: the rail is what would
    have shown these, and it is empty whenever this list has something to say. Left-aligned inside
    a centred card, because a column of dots that does not line up is not a list. */

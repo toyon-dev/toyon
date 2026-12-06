@@ -439,15 +439,15 @@ export function createMachine(init: MachineInit, env: MachineEnv): Machine {
           // a first hello that disagrees: this page was served from files newer than the daemon
           // running, and the card offers the restart that brings them level
           if (msg.protocol !== PROTOCOL_VERSION) {
-            store.dispatch({ a: "incompatible" });
+            store.dispatch({ a: "incompatible", ahead: msg.protocol > PROTOCOL_VERSION });
             sock.dispose();
             return;
           }
         } else if (msg.protocol !== PROTOCOL_VERSION) {
           // another machine speaking another protocol: nothing it sends can be read, so its socket
           // rests until the machine is looked at again (machines.ts resumes it), and its row says
-          // to update Toyon there
-          store.dispatch({ a: "incompatible" });
+          // which side to update
+          store.dispatch({ a: "incompatible", ahead: msg.protocol > PROTOCOL_VERSION });
           sock.suspend();
           return;
         } else if (store.getState().incompatible) {

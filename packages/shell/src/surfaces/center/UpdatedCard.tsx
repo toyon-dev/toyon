@@ -1,16 +1,18 @@
+import { shellLink } from "@toyon/shared";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mismatchNotice } from "../../app/machineLine.ts";
 import { restartHeldLine, restartRows, restartSeen } from "../../app/updateNotice.ts";
-import { useMachines, useUrls } from "../../state/context.tsx";
+import { useMachine, useMachines, useStore, useUrls } from "../../state/context.tsx";
 import { Button } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { CrashCard } from "../../ui/ErrorBoundary.tsx";
+import { openOut } from "../../ui/links.ts";
 import { type DaemonUrls, daemonPid, restartDaemon, restartWaiting } from "../../ws.ts";
+import { isInstalledApp } from "../util.ts";
 
 const COPY = {
   title: "Toyon was updated",
   waiting: "Restarting Toyon. This page reloads when it is back.",
-  foreign: (name: string) =>
-    `Toyon on ${name} speaks another version than this app. Update Toyon there; this page needs no reload.`,
 } as const;
 
 /** how often the card asks whether the new daemon is up, and what the old one is waiting on */
@@ -50,22 +52,30 @@ export function UpdatedCard({ foreign }: { foreign?: string } = {}) {
 }
 
 /** Another machine's daemon speaks another protocol than this page. Nothing here can restart it,
- * and a reload would load the same page against the same daemon, so the card only says where the
- * fix is and offers the way back to the machine that served the page; the other machine's socket
- * is tried again when it is looked at next. */
+ * and a reload would load the same page against the same daemon, so the card says which side to
+ * update and offers two ways on: the page that machine serves, which is level with its daemon
+ * whatever this one runs, and the way back to the machine that served this page. The other
+ * machine's socket is tried again when it is looked at next. */
 function ForeignCard({ name }: { name: string }) {
+  const machine = useMachine();
   const machines = useMachines();
-  const serving = machines.list()[0];
+  const serving = machines.serving();
+  const here = machines.displayName(serving.origin);
+  const ahead = useStore((st) => st.daemonAhead);
+  const say = mismatchNotice({ name, here, ahead, installed: isInstalledApp() });
   return (
     <CrashCard
-      title={`Toyon on ${name} was updated`}
-      body={COPY.foreign(name)}
+      title={say.title}
+      body={say.body}
       action={
-        serving && (
-          <Button variant="outline" onClick={() => machines.activate(serving.origin)}>
-            back to {machines.displayName(serving.origin)}
+        <div className="crash-actions">
+          <Button variant="outline" onClick={() => openOut(shellLink(machine.origin, machine.token))}>
+            open {name}
           </Button>
-        )
+          <Button variant="outline" onClick={() => machines.activate(serving.origin)}>
+            back to {here}
+          </Button>
+        </div>
       }
     />
   );

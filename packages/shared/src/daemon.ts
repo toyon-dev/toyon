@@ -121,6 +121,10 @@ export function isShellOrigin(origin: string): boolean {
   return url.protocol === "https:" || (url.protocol === "http:" && isLoopbackHost(url.hostname));
 }
 
+/** A shell's address with the token that opens it. The page reads the token off the fragment,
+ * which no request carries, so the link is a shell on that machine for whoever holds it. */
+export const shellLink = (origin: string, token: string): string => `${origin}/#token=${token}`;
+
 /** where previews live under a public name, as a phrase for a line someone reads */
 export function previewsLine(r: RemoteView): string {
   return addressedByPort(r.previews)

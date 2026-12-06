@@ -937,6 +937,9 @@ export interface State {
   paletteReturn: { mode: "commands" | "quick-open" | "keys"; q: string } | null;
   /** the daemon speaks another protocol version than this build: stop, ask for a reload */
   incompatible: boolean;
+  /** with `incompatible`: the daemon's protocol is the newer of the two, so the update that brings
+   * them level is this app's. Only another machine's card reads it; the serving daemon restarts. */
+  daemonAhead: boolean;
   /** the docks and panes on screen: the active project's, and what it will be left with */
   layout: Layout;
   /** bumped to put the keyboard in the changes list; focus is the DOM's, so this only asks */
@@ -1212,6 +1215,7 @@ export function initialState(opts: InitialOpts): State {
     overlay: null,
     paletteReturn: null,
     incompatible: false,
+    daemonAhead: false,
     layout: defaultLayout,
     focusChanges: 0,
     editCommit: 0,
@@ -2076,7 +2080,7 @@ export type Action =
   | { a: "system-dark"; v: boolean }
   /** the daemon speaks another protocol than this page (`v` left out, or true); false withdraws
    * it, for another machine's daemon heard again after an update there */
-  | { a: "incompatible"; v?: boolean };
+  | { a: "incompatible"; v?: boolean; ahead?: boolean };
 
 /** outgoing boxes are numbered per page load; the id carries the tab as well, so two tabs never
  * name the same box */
@@ -3009,7 +3013,9 @@ function reduce(s: State, action: Action): State {
     case "system-dark":
       return { ...s, systemDark: action.v };
     case "incompatible":
-      return action.v === false ? { ...s, incompatible: false } : { ...s, incompatible: true, connected: false };
+      return action.v === false
+        ? { ...s, incompatible: false, daemonAhead: false }
+        : { ...s, incompatible: true, daemonAhead: action.ahead === true, connected: false };
     case "server":
       return onServer(s, action.msg);
     case "recall":

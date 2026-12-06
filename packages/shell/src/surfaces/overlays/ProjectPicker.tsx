@@ -400,6 +400,7 @@ function useMachineLine(origin: string): { name: string; line: string } {
   const connected = useMachineStore(machine, (s) => s.connected);
   const connectFailure = useMachineStore(machine, (s) => s.connectFailure);
   const incompatible = useMachineStore(machine, (s) => s.incompatible);
+  const ahead = useMachineStore(machine, (s) => s.daemonAhead);
   const front = useMachineStore(machine, (s) => s.remote?.front);
   const name = machines.displayName(origin);
   const line = machineLine(name, {
@@ -407,6 +408,7 @@ function useMachineLine(origin: string): { name: string; line: string } {
     connected,
     connectFailure,
     incompatible,
+    ahead,
     suspended: (front === "edge" || edgeByOrigin(origin)) && !connected,
   });
   return { name, line };

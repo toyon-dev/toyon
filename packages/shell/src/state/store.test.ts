@@ -2619,6 +2619,23 @@ describe("streams and notices", () => {
     expect(s.incompatible).toBe(true);
     expect(s.connected).toBe(false);
   });
+  test("a mismatch names the newer side, and a daemon read again clears it", () => {
+    expect(run([{ a: "incompatible" }]).daemonAhead).toBe(false);
+    expect(run([{ a: "incompatible", ahead: true }]).daemonAhead).toBe(true);
+    // a second hello from the other side of this app's protocol replaces the first
+    expect(
+      run([
+        { a: "incompatible", ahead: true },
+        { a: "incompatible", ahead: false },
+      ]).daemonAhead,
+    ).toBe(false);
+    const level = run([
+      { a: "incompatible", ahead: true },
+      { a: "incompatible", v: false },
+    ]);
+    expect(level.incompatible).toBe(false);
+    expect(level.daemonAhead).toBe(false);
+  });
   test("an incompatible tab is bare: the rail, the docks and the panes have nothing to show", () => {
     expect(isBare(run([{ a: "connected", v: true }]))).toBe(false);
     const s = run([{ a: "connected", v: true }, { a: "incompatible" }]);

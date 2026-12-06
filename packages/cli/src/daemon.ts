@@ -5,7 +5,14 @@ import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DAEMON_DEFAULT_PORT, DAEMON_FILES, newer, type RemoteView, type TailscaleReadiness } from "@toyon/shared";
+import {
+  DAEMON_DEFAULT_PORT,
+  DAEMON_FILES,
+  newer,
+  type RemoteView,
+  shellLink,
+  type TailscaleReadiness,
+} from "@toyon/shared";
 import { openLog } from "@toyon/shared/logfile";
 import pkg from "../package.json" with { type: "json" };
 import { daemonEntry, restartCmd } from "./layout.ts";
@@ -173,7 +180,7 @@ export const shellOrigins = ["http://toyon.localhost", `http://toyon.localhost:$
 
 /** the shell's address: the portless branded host when the daemon bound it, else the port */
 export function shellUrl(token: string, branded: boolean): string {
-  return `${branded ? shellOrigins[0] : shellOrigins[1]}/#token=${token}`;
+  return shellLink(branded ? shellOrigins[0] : shellOrigins[1], token);
 }
 
 /** The line that says where the shell is. A person at a terminal gets the signed-in link, to paste

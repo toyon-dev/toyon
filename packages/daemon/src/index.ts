@@ -63,6 +63,7 @@ import { run } from "./git/exec.ts";
 import { findPr, ghLogin, readPrComments, viewPr } from "./git/gh.ts";
 import { reaches, remoteHead } from "./git/status.ts";
 import { PageErrorService } from "./preview/errors.ts";
+import { ShotTool } from "./preview/shot.ts";
 import { AfterLand } from "./repos/afterLand.ts";
 import { RepoRegistry } from "./repos/registry.ts";
 import { RouteService } from "./routes/service.ts";
@@ -435,6 +436,14 @@ const idle = new IdlePolicy({
   wake: (id) => repos.touch(id),
   warmSpare: (repoId) => repos.warm(repoId),
 });
+// a picture of a worktree's preview for its agent, drawn by a tab that has the row on screen
+const shots = new ShotTool({
+  hub,
+  known: (id) => state.worktree(id) !== undefined,
+  viewers: (id) => idle.shownBy(id),
+  uploads,
+});
+tools.add(shots);
 // worktrees that finished with nothing to keep go into the archive on their own, after a while
 const sweep = new ArchiveSweep({
   state,
@@ -588,6 +597,7 @@ const {
     landing,
     fix,
     pageErrors,
+    shots,
     handoff,
     mcp,
     themes,

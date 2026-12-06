@@ -18,8 +18,14 @@ import { type PairingDeps, pairingRoutes } from "./pairing.ts";
 // The daemon's front door in local mode: loopback peers and loopback Host headers only (DNS
 // rebinding), the token on /ws and /register, and /register mapping user mistakes to 400.
 
+/** how long each request was given to answer, where a route asked for more than the default */
+const waits: number[] = [];
 function srv(ip = "127.0.0.1", upgrade = () => true) {
-  return { requestIP: () => ({ address: ip }), upgrade } as unknown as Server<WsData>;
+  return {
+    requestIP: () => ({ address: ip }),
+    upgrade,
+    timeout: (_req: Request, seconds: number) => waits.push(seconds),
+  } as unknown as Server<WsData>;
 }
 const repos = {
   register: async (path: string) => {
@@ -884,9 +890,12 @@ describe("the agent's tools at /mcp/<id>", () => {
   });
   test("a loopback peer reaches the handler with the worktree id, before the door", async () => {
     mcpHits.length = 0;
+    waits.length = 0;
     const r = await fetch(req("/mcp/w1", { method: "POST", host: "127.0.0.1:4141" }), srv());
     expect(r?.status).toBe(200);
     expect(await r?.text()).toBe("mcp");
+    // a tool that waits on a browser outlasts the ten seconds a request gets by default
+    expect(waits).toEqual([60]);
     // behind an edge the door refuses every loopback name; the agent on that machine still gets in
     const far = await edge(req("/mcp/w2", { method: "POST", host: "127.0.0.1:4141" }), srv("::1"));
     expect(far?.status).toBe(200);

@@ -26,6 +26,7 @@ import type { ExecService } from "../exec/service.ts";
 import type { OpenedOutside, OpenService } from "../files/open.ts";
 import { type FileService, keptRead } from "../files/service.ts";
 import type { PageErrorService } from "../preview/errors.ts";
+import type { ShotTool } from "../preview/shot.ts";
 import type { AfterLand } from "../repos/afterLand.ts";
 import { browsePath, describeFolder } from "../repos/browse.ts";
 import type { RepoRegistry } from "../repos/registry.ts";
@@ -91,6 +92,8 @@ export interface Services {
   fix: Pick<FixService, "press" | "goOn">;
   /** what each worktree's preview page threw, as the shell forwards it */
   pageErrors: Pick<PageErrorService, "report" | "loaded">;
+  /** the pictures of a preview the agents asked for, as the tabs that drew them answer */
+  shots: Pick<ShotTool, "taken" | "failed">;
   /** a plan's pieces across worktrees: a fate moved on the list, the answer to Toyon's card, and
    * the verb that asks for a new worktree here or in another project */
   handoff: Pick<HandoffService, "fate" | "answer" | "ask">;
@@ -307,6 +310,15 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
 
   "page-loaded"(msg, _ctx, s) {
     s.pageErrors.loaded(msg.worktreeId);
+  },
+
+  async "shot-taken"(msg, _ctx, s) {
+    const { t: _t, ...taken } = msg;
+    await s.shots.taken(taken);
+  },
+
+  "shot-failed"(msg, _ctx, s) {
+    s.shots.failed(msg.ask, msg.reason);
   },
 
   async chat(msg, ctx, s) {

@@ -167,6 +167,9 @@ async function readBounded(req: Request, max: number): Promise<string | null> {
   return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
+/** how long a tool call on the agents' server may take to answer, in seconds: above the longest
+ * wait any tool holds, and well above the ten the server gives a request by default */
+const MCP_WAIT_S = 60;
 /** a year, and never revalidate: for a name that cannot mean different bytes later */
 const IMMUTABLE = "private, max-age=31536000, immutable";
 /** vite content-hashes everything under /assets, so those are immutable by construction. Nothing
@@ -647,6 +650,9 @@ export function createFetch(opts: HttpOpts) {
       if (!isLoopbackPeer(peer)) return new Response("forbidden", { status: 403 });
       const worktreeId = url.pathname.slice("/mcp/".length);
       if (!worktreeId || worktreeId.includes("/")) return new Response("not found", { status: 404 });
+      // a tool may wait on a browser (a picture of the preview): longer than the server lets a
+      // request sit with nothing sent
+      srv.timeout(req, MCP_WAIT_S);
       return opts.mcp(req, worktreeId);
     }
 

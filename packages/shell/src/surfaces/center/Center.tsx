@@ -40,6 +40,8 @@ import { ReleaseNotes } from "./ReleaseNotes.tsx";
 /** how long a page has to draw its picture: the first one also fetches the renderer, and a
  * large page takes a while to walk */
 const SHOT_WAIT_MS = 10_000;
+/** how long a preview sent to a path has to say it got there: a cold route compiles first */
+const ARRIVE_WAIT_MS = 8000;
 /** said in the chat box when no picture came */
 const NO_PICTURE = "the page did not draw its picture";
 /** and when the page's own policy is why: the renderer draws through a data: or blob: image */
@@ -238,6 +240,8 @@ export function Center({
   const markSeq = useRef(0);
   const markWaits = useRef(new Map<number, (elements: PickedElement[]) => void>());
   const shotWaits = useRef(new Map<number, (shot: { blob?: Blob; warnings: string[]; error?: string }) => void>());
+  // the previews sent to a path whose page has yet to say it arrived, by worktree
+  const arrivals = useRef(new Map<string, () => void>());
 
   const reopen = useRef((id: string) => renavigate(frameRefs.current.get(id)));
   useEffect(() => {
@@ -262,7 +266,7 @@ export function Center({
         setTimeout(() => done([]), 500);
         previewBus.post(id, { type: "mark", id: seq, box });
       });
-    previewBus.shot = (id, full = false) =>
+    previewBus.shot = (id, { full = false, settle = false } = {}) =>
       new Promise((resolve, reject) => {
         const seq = ++markSeq.current;
         // a page that never answers: one holding an older bridge, or whose renderer did not load
@@ -276,7 +280,20 @@ export function Center({
           if (shot.blob) resolve({ blob: shot.blob, warnings: shot.warnings });
           else reject(new Error(shot.error === "policy" ? POLICY_REFUSED : NO_PICTURE));
         });
-        previewBus.post(id, { type: "shot", id: seq, full });
+        previewBus.post(id, { type: "shot", id: seq, full, settle });
+      });
+    previewBus.go = (id, path) =>
+      new Promise((resolve, reject) => {
+        const late = setTimeout(() => {
+          arrivals.current.delete(id);
+          reject(new Error("the preview did not open that page"));
+        }, ARRIVE_WAIT_MS);
+        arrivals.current.set(id, () => {
+          clearTimeout(late);
+          arrivals.current.delete(id);
+          resolve();
+        });
+        previewBus.post(id, { type: "navigate", path });
       });
   }, []);
 
@@ -338,10 +355,12 @@ export function Center({
             // the page started over: what it threw before is the daemon's to forget
             sockRef.current?.send({ t: "page-loaded", worktreeId: id });
             visits.note(id, d.url, d.title);
+            arrivals.current.get(id)?.();
             break;
           case "navigated":
             dispatch({ a: "page", id, url: d.url, ...(d.title !== undefined ? { title: d.title } : {}) });
             visits.note(id, d.url, d.title);
+            arrivals.current.get(id)?.();
             break;
           case "title":
             dispatch({ a: "page", id, title: d.title });
@@ -583,6 +602,16 @@ export function Center({
   // the frames' box is the app's window: its size is read off it for the bar
   const [framesEl, setFramesEl] = useState<HTMLDivElement | null>(null);
   const mark = useMark(frameShown ? shownId : null, frameRefs);
+  // which page is on screen, for an ask that comes from outside the render (an agent's picture):
+  // the selected worktree's own frame, painted, and never one carried over from the row before
+  const onScreen = useRef<string | null>(null);
+  onScreen.current = frameShown && painted && !carried ? shownId : null;
+  useEffect(() => {
+    previewBus.shown = (s) => (s === store ? onScreen.current : null);
+    return () => {
+      previewBus.shown = () => null;
+    };
+  }, [store]);
   const sayPreviewSize = useCallback((text: string | null) => dispatch({ a: "preview-size", text }), [dispatch]);
   useSizeReadout(framesEl, frameShown, sayPreviewSize);
 

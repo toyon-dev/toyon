@@ -199,6 +199,9 @@ export type ServerMsg =
   /** the pages a worktree's files define and which changed since you last had them open there: sent
    * on subscribe behind git status, and again whenever either moves */
   | ({ t: "routes"; worktreeId: string } & WorktreePages)
+  /** the worktree's agent asked for a picture of its preview: sent to each tab that shows the
+   * row, which answers with `shot-taken` or `shot-failed` under the same `ask` */
+  | ({ t: "shot-ask"; worktreeId: string } & ShotAsk)
   /** clones in flight: shown in the switcher and watched in the import pane */
   | { t: "pending-repos"; pending: PendingRepo[] }
   /** directories matching what the project picker has typed so far, plus what the typed path
@@ -382,6 +385,15 @@ export type ServerMsg =
 export interface QueuedMessage {
   text: string;
   attachments?: AttachmentInput[];
+}
+
+/** A picture of a preview asked of the tabs showing it, on an agent's behalf: the name its answers
+ * come back under, whether the whole document is wanted rather than the part on screen, and a
+ * page to open first, as a path on the preview's own origin. */
+export interface ShotAsk {
+  ask: string;
+  full?: boolean;
+  path?: string;
 }
 
 /** the terminal stream: bytes for xterm, which the shell routes around its store */
@@ -861,6 +873,20 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("page-error"), worktreeId: id, message: z.string().min(1).max(PAGE_ERROR_MAX_CHARS) }),
   /** the preview's page started over, or hot-swapped what it runs: what it threw before is gone */
   z.object({ t: z.literal("page-loaded"), worktreeId: id }),
+  /** the answer to a `shot-ask`: the picture, uploaded as an image already within the image
+   * bounds, the page it is of (path, query and hash), its size in pixels, and what the renderer
+   * could not draw as it stands on screen, each in a few words */
+  z.object({
+    t: z.literal("shot-taken"),
+    ask: id,
+    upload: uploadId,
+    page: routePath,
+    width: z.number().int().min(1).max(IMAGE_MAX_EDGE),
+    height: z.number().int().min(1).max(IMAGE_MAX_EDGE),
+    leftOut: z.array(z.string().min(1).max(80)).max(12),
+  }),
+  /** the other answer: this tab drew no picture, and why, in words the agent reads */
+  z.object({ t: z.literal("shot-failed"), ask: id, reason: z.string().min(1).max(200) }),
   /** take a waiting message out of the queue; with `edit`, back into the worktree's box, words and chips */
   z.object({
     t: z.literal("unqueue"),

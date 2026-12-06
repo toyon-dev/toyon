@@ -209,7 +209,12 @@ export class IdlePolicy {
 
   /** whether a tab shows this very row: a spare counts only when it is the one on screen */
   isShown(id: string): boolean {
-    return (this.entries.get(id)?.viewers.size ?? 0) > 0;
+    return this.shownBy(id) > 0;
+  }
+
+  /** how many tabs show this very row */
+  shownBy(id: string): number {
+    return this.entries.get(id)?.viewers.size ?? 0;
   }
 
   /** whether any tab shows it; a spare is shown whenever one of its repo's worktrees is */

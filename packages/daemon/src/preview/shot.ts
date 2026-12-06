@@ -1,0 +1,173 @@
+// The `screenshot` tool: the agent asks for a picture of its worktree's preview. The picture is
+// the page's own (bridge/src/shot.ts), drawn in the browser of whoever has the preview on screen,
+// so nothing here renders anything: the ask goes to the tabs showing the row, one of them draws,
+// uploads the picture the way a chip's image is uploaded and names the upload, and the tool's
+// result carries the bytes. With no tab showing the row there is no page to draw, and the tool
+// says so. No card: it reads what the person is already looking at. The call's row in the chat is
+// where the person sees that a picture was taken, with the picture under it.
+
+import { randomBytes } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { SHOT_TOOL, type ShotAsk } from "@toyon/shared";
+import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
+import type { UploadStore } from "../agent/uploads.ts";
+import type { Hub } from "../core/hub.ts";
+import { log } from "../core/log.ts";
+
+export interface ShotDeps {
+  hub: Pick<Hub, "emit">;
+  /** whether the worktree is on the record */
+  known: (worktreeId: string) => boolean;
+  /** how many tabs show this very row right now: the ones an ask goes to */
+  viewers: (worktreeId: string) => number;
+  uploads: Pick<UploadStore, "path" | "imageType" | "hold" | "release">;
+  /** how long the tabs have to answer */
+  waitMs?: number;
+}
+
+/** what a tab answered with: where its picture is, and what it says about it */
+export interface ShotTaken {
+  ask: string;
+  upload: string;
+  page: string;
+  width: number;
+  height: number;
+  leftOut: string[];
+}
+
+/** A tab draws within ten seconds or gives up, after up to eight waiting on a page it was sent
+ * to, and the upload follows; past this nobody is going to answer. */
+const WAIT_MS = 30_000;
+/** a path on the preview's own origin: one slash and never two, since `//host` and `/\host` are
+ * another site to a browser */
+const PATH = /^\/(?![/\\])[^\s\\]*$/;
+const PATH_MAX = 2000;
+
+const SHAPE = "screenshot takes { full?: boolean, path?: string }.";
+const NOT_SHOWN =
+  "No Toyon tab has this worktree on screen, so there is no page to draw: the picture is drawn in the person's browser, by the preview they have open. Go on without it, and say so if the look mattered.";
+const NO_ANSWER = "The tab showing this preview did not answer in time, so there is no picture.";
+
+const refused = (text: string): McpToolResult => ({ text, isError: true });
+
+type Drawn = { bytes: Buffer; mimeType: string; taken: ShotTaken } | { failed: string };
+
+interface Pending {
+  /** the tabs still to answer; the ask fails once every one of them has said it drew nothing */
+  left: number;
+  settle: (drawn: Drawn) => void;
+}
+
+export class ShotTool implements ToolProvider {
+  private pending = new Map<string, Pending>();
+
+  constructor(private d: ShotDeps) {}
+
+  tool(worktreeId: string): McpTool {
+    const now =
+      this.d.viewers(worktreeId) > 0
+        ? "Right now a tab has this worktree on screen."
+        : "Right now no tab has this worktree on screen, so there is no picture to take.";
+    return {
+      name: SHOT_TOOL,
+      description: `Take a picture of this worktree's preview, for when seeing the page would settle something. The page draws it in the person's browser, so it is the page as they have it: scrolled where they left it, with what they typed and opened. It needs this worktree on screen in a Toyon tab; with none the answer says so, and asking again changes nothing. What a page cannot draw of itself comes out blank (a WebGL canvas, a frame from another site), and the answer names what it knows it left out. ${now}`,
+      inputSchema: {
+        type: "object",
+        properties: {
+          full: {
+            type: "boolean",
+            description:
+              "The whole document from top to bottom, instead of the part on screen. A long page comes back small; leave it out to read detail.",
+          },
+          path: {
+            type: "string",
+            description:
+              "A page to open first, as a path on the preview: /settings, /orders?tab=open. The person's preview goes there too, so name one only when the page it is on is not the one to look at. The picture is taken once the page has stopped changing for half a second; if it shows a page still loading, ask again without a path.",
+          },
+        },
+        additionalProperties: false,
+      },
+    };
+  }
+
+  async call(worktreeId: string, args: unknown): Promise<McpToolResult> {
+    const asked = parse(args);
+    if (typeof asked === "string") return refused(asked);
+    if (!this.d.known(worktreeId)) return refused("unknown worktree");
+    const viewers = this.d.viewers(worktreeId);
+    if (viewers === 0) return refused(NOT_SHOWN);
+    const ask: ShotAsk = { ask: randomBytes(9).toString("base64url"), ...asked };
+    const drawn = await new Promise<Drawn>((resolve) => {
+      const late = setTimeout(() => this.pending.get(ask.ask)?.settle({ failed: NO_ANSWER }), this.d.waitMs ?? WAIT_MS);
+      this.pending.set(ask.ask, {
+        left: viewers,
+        settle: (d) => {
+          clearTimeout(late);
+          this.pending.delete(ask.ask);
+          resolve(d);
+        },
+      });
+      this.d.hub.emit("shotAsk", worktreeId, ask);
+    });
+    if ("failed" in drawn) return refused(drawn.failed);
+    const { taken } = drawn;
+    const what = asked.full ? "The whole page" : "The part on screen";
+    const left = taken.leftOut.length
+      ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
+      : "";
+    return {
+      text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${left}`,
+      images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
+    };
+  }
+
+  /** A tab drew the picture and uploaded it. The first one in is the answer; a second tab's, or
+   * one that comes after the wait ran out, is let go of. The upload was never a chip's: it is
+   * held for the read and dropped with the release. */
+  async taken(taken: ShotTaken): Promise<void> {
+    const waiting = this.pending.get(taken.ask);
+    // this answer is the one from here on: another tab saying it drew nothing must not end the
+    // ask while the bytes are read
+    this.pending.delete(taken.ask);
+    try {
+      this.d.uploads.hold([taken.upload]);
+    } catch {
+      // the upload is not on disk: the answer names nothing
+      waiting?.settle({ failed: "The picture was drawn and did not reach Toyon." });
+      return;
+    }
+    try {
+      if (!waiting) return;
+      const path = this.d.uploads.path(taken.upload);
+      const mimeType = this.d.uploads.imageType(taken.upload);
+      if (!path || !mimeType) return waiting.settle({ failed: "The picture was drawn and did not reach Toyon." });
+      waiting.settle({ bytes: await readFile(path), mimeType, taken });
+    } catch (e) {
+      log.warn("shot", "could not read a picture's upload", e);
+      waiting?.settle({ failed: "The picture was drawn and could not be read." });
+    } finally {
+      this.d.uploads.release([taken.upload]);
+    }
+  }
+
+  /** a tab drew nothing, and why: the ask's answer once no other tab is left to draw one */
+  failed(ask: string, reason: string): void {
+    const waiting = this.pending.get(ask);
+    if (!waiting) return;
+    waiting.left -= 1;
+    if (waiting.left <= 0) waiting.settle({ failed: reason });
+  }
+}
+
+/** what was asked for, or the words that refuse it */
+function parse(args: unknown): { full?: boolean; path?: string } | string {
+  if (args === undefined || args === null) return {};
+  if (typeof args !== "object" || Array.isArray(args)) return SHAPE;
+  const { full, path } = args as { full?: unknown; path?: unknown };
+  if (full !== undefined && typeof full !== "boolean") return SHAPE;
+  if (path !== undefined && typeof path !== "string") return SHAPE;
+  if (path !== undefined && (path.length > PATH_MAX || !PATH.test(path))) {
+    return "path is a page of the preview, starting with one slash: /settings, /orders?tab=open.";
+  }
+  return { ...(full ? { full: true } : {}), ...(path === undefined ? {} : { path }) };
+}

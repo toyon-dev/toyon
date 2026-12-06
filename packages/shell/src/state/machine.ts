@@ -14,6 +14,7 @@ import {
   type Theme,
 } from "@toyon/shared";
 import { createTerminalBus, type TerminalBus } from "../app/terminalBus.ts";
+import { answerShot, shotDeps } from "../surfaces/center/agentShot.ts";
 import { DaemonSocket } from "../ws.ts";
 import { settleCreate } from "./actions/file.ts";
 import { bindUploads } from "./attach.ts";
@@ -488,6 +489,11 @@ export function createMachine(init: MachineInit, env: MachineEnv): Machine {
       }
       if (msg.t === "open-refused") {
         refusedFromOutside(store, msg);
+        return;
+      }
+      // an agent's ask for a picture of its preview is answered by the page, not laid in the store
+      if (msg.t === "shot-ask") {
+        void answerShot(shotDeps(store, sock), msg);
         return;
       }
       toStore(keeper.hear(msg));

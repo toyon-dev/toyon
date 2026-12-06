@@ -12,6 +12,7 @@ import {
   type RepoInfo,
   type ServerMsg,
   SHELL_STREAM,
+  type ShotAsk,
   streamKey,
 } from "@toyon/shared";
 import { fakeAgents, fakeFactories, fakeReadiness } from "../../test/helpers/fakes.ts";
@@ -32,6 +33,7 @@ import { FileService } from "../files/service.ts";
 import { GIT } from "../git/exec.ts";
 import { statusFiles } from "../git/status.ts";
 import { PageErrorService } from "../preview/errors.ts";
+import { ShotTool } from "../preview/shot.ts";
 import { AfterLand } from "../repos/afterLand.ts";
 import { RepoRegistry } from "../repos/registry.ts";
 import { type RouteFs, RouteService } from "../routes/service.ts";
@@ -227,6 +229,12 @@ function make() {
     sleepMs: null,
     setInterval: () => {},
   });
+  const shots = new ShotTool({
+    hub,
+    known: (id) => state.worktree(id) !== undefined,
+    viewers: (id) => idle.shownBy(id),
+    uploads,
+  });
   const services: Services = {
     state,
     hub,
@@ -252,6 +260,7 @@ function make() {
     landing,
     fix,
     pageErrors,
+    shots,
     handoff,
     mcp,
     themes,
@@ -1413,6 +1422,42 @@ describe("handlers", () => {
       "nothing to fix on that row",
     );
     expect(agent.sent.filter((m) => m.asked)).toHaveLength(1);
+  });
+
+  test("an agent's picture of the preview is asked of the tab viewing the row and answered through its upload", async () => {
+    const { services, ctx, repo } = make();
+    const r = await services.repos.register(repo);
+    r.needsSetup = false;
+    const wt = await services.worktrees.create(r.id, "feature");
+    const shots = services.shots as ShotTool;
+    const asks: ShotAsk[] = [];
+    services.hub.on("shotAsk", (id, ask) => {
+      if (id === wt.id) asks.push(ask);
+    });
+    // nobody is looking: nobody is asked
+    expect((await shots.call(wt.id, {})).isError).toBe(true);
+    expect(asks).toEqual([]);
+    await dispatch({ t: "view", worktreeId: wt.id }, ctx, services);
+    // the tab draws nothing
+    const missed = shots.call(wt.id, {});
+    await dispatch({ t: "shot-failed", ask: asks[0]!.ask, reason: "There is no picture." }, ctx, services);
+    expect(await missed).toEqual({ text: "There is no picture.", isError: true });
+    // the tab draws, uploads and names the upload
+    const call = shots.call(wt.id, { path: "/a" });
+    expect(asks[1]).toEqual({ ask: asks[1]!.ask, path: "/a" });
+    const uploads = services.attachments.uploads;
+    const up = await uploads.put("image", "image/png", [Buffer.from("png bytes")]);
+    await dispatch(
+      { t: "shot-taken", ask: asks[1]!.ask, upload: up.upload, page: "/a", width: 800, height: 600, leftOut: [] },
+      ctx,
+      services,
+    );
+    expect(await call).toEqual({
+      text: "The part on screen of the preview at /a, 800 by 600 pixels.",
+      images: [{ data: Buffer.from("png bytes").toString("base64"), mimeType: "image/png" }],
+    });
+    expect(uploads.path(up.upload)).toBeNull();
+    await dispatch({ t: "view", worktreeId: null }, ctx, services);
   });
 
   test("what the page threw is held by the daemon for the next message, and a page starting over forgets it", async () => {

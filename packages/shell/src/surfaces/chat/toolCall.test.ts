@@ -557,6 +557,22 @@ describe("toolLabel", () => {
       toolLabel({ name: "stop", title: "stop", input: { worktree: "Sticky header", reason: "on hold" } }),
     ).toMatchObject({ name: "", icon: "stop", hint: "stop Sticky header" });
     expect(toolLabel({ name: "stop", title: "stop", input: {} }).hint).toBe("stop a worktree");
+    // the screenshot tool looks at the preview: the eye, and the line says what it is a picture
+    // of, with its path read as a page and never as a file
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: {} })).toMatchObject({
+      name: "",
+      icon: "eye",
+      hint: "a picture of the preview",
+    });
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { full: true } }).hint).toBe(
+      "a picture of the whole page",
+    );
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/settings" } }, ["/"]).hint).toBe(
+      "a picture of /settings",
+    );
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/settings", full: true } }).hint).toBe(
+      "a picture of the whole page at /settings",
+    );
     expect(toolLabel({ name: "EnterPlanMode", title: "EnterPlanMode", input: {} }).icon).toBe("swap");
   });
 

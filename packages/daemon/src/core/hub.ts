@@ -12,6 +12,7 @@ import type {
   ModelChoice,
   ProcState,
   QueuedMessage,
+  ShotAsk,
   ToolOutput,
   WorktreeInfo,
 } from "@toyon/shared";
@@ -112,6 +113,9 @@ export interface HubEvents {
   /** a file, or a git URL to clone, was opened from outside the shell (the Dock icon, `toyon
    * <file>`, `toyon <url>`): a shell should show it */
   opened: (opened: OpenedOutside) => void;
+  /** an agent asked for a picture of its worktree's preview: the tabs showing that row are asked
+   * to draw it (preview/shot.ts) */
+  shotAsk: (worktreeId: string, ask: ShotAsk) => void;
   /** a path from outside was refused, in the words the person should read: the Dock icon has no
    * screen of its own, so a shell says it */
   openRefused: (message: string) => void;

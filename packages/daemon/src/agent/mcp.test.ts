@@ -163,6 +163,19 @@ describe("ToyonMcp methods", () => {
       result: { content: [{ type: "text", text: "proposed" }] },
     });
     expect(calls).toEqual([["w5", "handoff", { project: "b" }]]);
+    // a picture a tool returns rides behind its text as an image block
+    answer = { text: "the preview", images: [{ data: "aGk=", mimeType: "image/png" }] };
+    const pictured = await post("w5", rpc("tools/call", { name: "handoff", arguments: {} }), { auth });
+    expect(await pictured.json()).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        content: [
+          { type: "text", text: "the preview" },
+          { type: "image", data: "aGk=", mimeType: "image/png" },
+        ],
+      },
+    });
     answer = { text: "no such project", isError: true };
     const refused = await post("w5", rpc("tools/call", { name: "handoff", arguments: {} }), { auth });
     expect(await refused.json()).toEqual({

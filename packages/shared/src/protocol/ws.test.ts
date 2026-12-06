@@ -301,6 +301,19 @@ describe("parseClientMsg", () => {
     expect(parseClientMsg({ t: "page-title", worktreeId: "a", path: "/a" }).ok).toBe(false);
   });
 
+  test("a picture's answer names an upload within the image bounds, or says why there is none", () => {
+    const taken = { t: "shot-taken", ask: "k", upload: "u1", page: "/a?b#c", width: 1400, height: 900, leftOut: [] };
+    expect(parseClientMsg(taken).ok).toBe(true);
+    expect(parseClientMsg({ ...taken, leftOut: ["a frame from another site"] }).ok).toBe(true);
+    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "There is no picture." }).ok).toBe(true);
+    // bytes never ride the frame, and a size past what an image may be is not one the shell sends
+    expect(parseClientMsg({ ...taken, upload: "../x" }).ok).toBe(false);
+    expect(parseClientMsg({ ...taken, width: 2577 }).ok).toBe(false);
+    expect(parseClientMsg({ ...taken, leftOut: Array(13).fill("x") }).ok).toBe(false);
+    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "" }).ok).toBe(false);
+    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "x".repeat(201) }).ok).toBe(false);
+  });
+
   test("unknown extra fields are dropped, not rejected", () => {
     const r = parseClientMsg({ t: "subscribe", worktreeId: "a", extra: 1 });
     expect(r.ok).toBe(true);

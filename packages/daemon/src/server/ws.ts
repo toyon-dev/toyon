@@ -307,6 +307,11 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     broadcast(openedFrame(o));
     s.opens.delivered();
   });
+  // an agent's ask for a picture of its preview: to the tabs with that row on screen, which are
+  // the ones the tool counted (the idle policy's viewers are these sockets)
+  s.hub.on("shotAsk", (worktreeId, ask) => {
+    for (const ws of sockets) if (ws.data.view === worktreeId) send(ws, { t: "shot-ask", worktreeId, ...ask });
+  });
   // a refused open names no worktree, so the shell says it under the composer on screen
   s.hub.on("openRefused", (message) => broadcast({ t: "error", message }));
   // a worktree's pages ride behind its git status: the same pushes, sent only when they moved, so the

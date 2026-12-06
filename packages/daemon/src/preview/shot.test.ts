@@ -1,0 +1,161 @@
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { SHOT_TOOL, type ShotAsk } from "@toyon/shared";
+import { UploadStore } from "../agent/uploads.ts";
+import { Hub } from "../core/hub.ts";
+import { ShotTool } from "./shot.ts";
+
+// The `screenshot` tool: the daemon draws nothing itself, so the whole of it is who gets asked,
+// whose answer counts, and what the agent is told when no picture comes.
+
+const PNG = Buffer.from("\x89PNG\r\n\x1a\n a picture", "latin1");
+
+const dirs: string[] = [];
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+
+function setup(o: { viewers?: number; waitMs?: number } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "toyon-shot-"));
+  dirs.push(dir);
+  const hub = new Hub();
+  const uploads = new UploadStore(dir);
+  const asks: Array<[string, ShotAsk]> = [];
+  hub.on("shotAsk", (worktreeId, ask) => asks.push([worktreeId, ask]));
+  const world = { viewers: o.viewers ?? 1 };
+  const tool = new ShotTool({
+    hub,
+    known: (id) => id === "w1",
+    viewers: () => world.viewers,
+    uploads,
+    waitMs: o.waitMs,
+  });
+  /** a tab's picture, uploaded the way the shell uploads one */
+  const drawn = async () => (await uploads.put("image", "image/png", [PNG])).upload;
+  const taken = (ask: string, upload: string, leftOut: string[] = []) =>
+    tool.taken({ ask, upload, page: "/settings", width: 1400, height: 900, leftOut });
+  return { tool, uploads, asks, world, drawn, taken, dir };
+}
+
+/** the ask a call has sent, once it has */
+async function sent(asks: Array<[string, ShotAsk]>, n = 1): Promise<ShotAsk> {
+  for (let i = 0; i < 50 && asks.length < n; i++) await new Promise((r) => setTimeout(r, 1));
+  return asks[n - 1]![1];
+}
+
+describe("ShotTool", () => {
+  test("the description says whether a tab has the worktree on screen right now", () => {
+    const { tool, world } = setup();
+    expect(tool.tool("w1").name).toBe(SHOT_TOOL);
+    expect(tool.tool("w1").description).toContain("Right now a tab has this worktree on screen.");
+    world.viewers = 0;
+    expect(tool.tool("w1").description).toContain("Right now no tab has this worktree on screen");
+  });
+
+  test("the tabs showing the row are asked, and the first picture is the answer", async () => {
+    const { tool, asks, drawn, taken, uploads, dir } = setup();
+    const call = tool.call("w1", { full: true, path: "/settings" });
+    const ask = await sent(asks);
+    expect(asks[0]![0]).toBe("w1");
+    expect(ask).toEqual({ ask: ask.ask, full: true, path: "/settings" });
+    const upload = await drawn();
+    await taken(ask.ask, upload, ["a frame from another site", "a backdrop blur"]);
+    expect(await call).toEqual({
+      text: "The whole page of the preview at /settings, 1400 by 900 pixels. Not in the picture: a frame from another site, a backdrop blur. That is what the page could not draw of itself, and no fault in the page.",
+      images: [{ data: PNG.toString("base64"), mimeType: "image/png" }],
+    });
+    // the upload was only ever the way in: nothing is left of it
+    expect(uploads.path(upload)).toBeNull();
+    expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test("a picture of the part on screen with nothing left out says only what it is", async () => {
+    const { tool, asks, drawn, taken } = setup();
+    const call = tool.call("w1", {});
+    const ask = await sent(asks);
+    expect(ask).toEqual({ ask: ask.ask });
+    await taken(ask.ask, await drawn());
+    expect((await call).text).toBe("The part on screen of the preview at /settings, 1400 by 900 pixels.");
+  });
+
+  test("with no tab showing the row nobody is asked and the answer says why", async () => {
+    const { tool, asks } = setup({ viewers: 0 });
+    const r = await tool.call("w1", {});
+    expect(r.isError).toBe(true);
+    expect(r.text).toContain("No Toyon tab has this worktree on screen");
+    expect(r.images).toBeUndefined();
+    expect(asks).toEqual([]);
+  });
+
+  test("one tab that drew nothing ends the ask with its reason", async () => {
+    const { tool, asks } = setup();
+    const call = tool.call("w1", {});
+    const ask = await sent(asks);
+    tool.failed(ask.ask, "There is no picture: the page did not draw its picture.");
+    expect(await call).toEqual({ text: "There is no picture: the page did not draw its picture.", isError: true });
+  });
+
+  test("with two tabs asked, one failing leaves the other to answer, and a second picture is dropped", async () => {
+    const { tool, asks, drawn, taken, uploads } = setup({ viewers: 2 });
+    const call = tool.call("w1", {});
+    const ask = await sent(asks);
+    tool.failed(ask.ask, "not on screen");
+    const first = await drawn();
+    await taken(ask.ask, first);
+    expect((await call).images).toHaveLength(1);
+    // the other tab drew one as well, too late to matter: its upload goes
+    const second = await drawn();
+    await taken(ask.ask, second);
+    expect(uploads.path(second)).toBeNull();
+    // and an answer to an ask nobody made is nothing
+    tool.failed("nope", "x");
+  });
+
+  test("both tabs failing ends the ask on the last reason", async () => {
+    const { tool, asks } = setup({ viewers: 2 });
+    const call = tool.call("w1", {});
+    const ask = await sent(asks);
+    tool.failed(ask.ask, "first");
+    tool.failed(ask.ask, "second");
+    expect(await call).toEqual({ text: "second", isError: true });
+  });
+
+  test("a tab that never answers is waited out", async () => {
+    const { tool, asks, drawn, taken, uploads } = setup({ waitMs: 5 });
+    const r = await tool.call("w1", {});
+    expect(r).toEqual({
+      text: "The tab showing this preview did not answer in time, so there is no picture.",
+      isError: true,
+    });
+    // its picture, when it does come, is let go of
+    const late = await drawn();
+    await taken(asks[0]![1].ask, late);
+    expect(uploads.path(late)).toBeNull();
+  });
+
+  test("an answer naming an upload that is not there is no picture", async () => {
+    const { tool, asks, taken } = setup();
+    const call = tool.call("w1", {});
+    const ask = await sent(asks);
+    await taken(ask.ask, "gone");
+    expect(await call).toEqual({ text: "The picture was drawn and did not reach Toyon.", isError: true });
+  });
+
+  test("a path is a page on the preview's own origin and nothing else", async () => {
+    const { tool, asks } = setup();
+    for (const path of ["//evil.example/x", "/\\evil.example", "https://evil.example", "settings", "/a b", ""]) {
+      expect(await tool.call("w1", { path })).toEqual({
+        text: "path is a page of the preview, starting with one slash: /settings, /orders?tab=open.",
+        isError: true,
+      });
+    }
+    expect((await tool.call("w1", { path: `/${"a".repeat(2000)}` })).isError).toBe(true);
+    expect((await tool.call("w1", { full: "yes" })).text).toBe("screenshot takes { full?: boolean, path?: string }.");
+    expect((await tool.call("w1", [])).isError).toBe(true);
+    expect((await tool.call("gone", {})).text).toBe("unknown worktree");
+    // none of them got as far as an ask
+    expect(asks).toEqual([]);
+  });
+});

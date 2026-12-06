@@ -21,7 +21,7 @@ Sign in to an agent from the chat, with that agent's account. MCP servers run th
 
 ## Tools
 
-Toyon gives each agent four tools over MCP.
+Toyon gives each agent five tools over MCP.
 
 | Tool | What it does |
 |---|---|
@@ -29,6 +29,7 @@ Toyon gives each agent four tools over MCP.
 | [`handoff`](#handoff) | Proposes splitting work into tasks, each for a chat. |
 | [`own`](#own) | Starts the copy's own instance of a shared command. |
 | [`stop`](#stop) | Stops the turn of a chat started from one of this chat's tasks. |
+| [`screenshot`](#screenshot) | Takes a picture of the copy's preview. |
 
 An agent gets the tools if it announces HTTP MCP support when a session starts. Claude Code and Codex do. Who can call the tools is in [trust.md](trust.md).
 
@@ -98,6 +99,16 @@ Stops the running turn of a chat that was started from one of this chat's tasks.
 - The chat and its copy stay. A message already queued there runs next, as after any stop.
 - It cannot stop a chat that a task was sent to, or any other chat. Stop those yourself.
 - It cannot archive a chat.
+
+### `screenshot`
+
+Takes a picture of the copy's preview and gives it to the agent. The chat shows the picture under the call.
+
+- The page draws the picture in your browser, as it does for a [mark](preview.md#marking-the-page). The chat must be open in a Toyon tab with its preview on screen. If it is not, the agent is told that there is no picture.
+- The picture is of the part on screen. The agent can ask for the whole page.
+- The agent can name a page to open first. Your preview goes to that page.
+- The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
+- The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.
 
 ## Claude Code
 

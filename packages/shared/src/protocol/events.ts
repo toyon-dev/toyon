@@ -58,6 +58,11 @@ export const OWN_TOOL = "own";
  * nothing and the stopped chat offers the way on; that chat's stopped row says who asked and why. */
 export const STOP_TOOL = "stop";
 
+/** The agent asks Toyon for a picture of its worktree's preview, drawn by the page in the tab that
+ * has it on screen. No card: it reads what the person is already looking at and changes nothing
+ * but, with a path, which page that is. The call's row carries the picture. */
+export const SHOT_TOOL = "screenshot";
+
 /** where one piece of a plan goes: the agent proposes one of the first three, the person may
  * change it, and `skip` is theirs alone */
 export type PieceFate = "here" | "worktree" | "send" | "skip";

@@ -29,7 +29,42 @@ function ground(): string {
   return dark ? "#121212" : "#fff";
 }
 
+/** how long the page has to go without a change to count as still, and the longest a picture
+ * waits for that: a page that never stops moving (a clock, a feed) is drawn as it is by then.
+ * Stillness is all a page shows of a request in flight, so the gap is long enough for a local
+ * server's answer and a slower one is drawn before it lands. */
+const QUIET_MS = 500;
+const SETTLE_MAX_MS = 4000;
+
+/** The page once it has loaded and stopped changing. A picture a hand asked for is of the moment
+ * of the press; one asked for unseen, right after an edit hot-swapped or a route was opened, would
+ * catch the page half way through drawing itself. */
+function settled(): Promise<void> {
+  return new Promise((resolve) => {
+    let quiet: ReturnType<typeof setTimeout> | undefined;
+    const seen = new MutationObserver(() => still());
+    const done = () => {
+      clearTimeout(quiet);
+      clearTimeout(cap);
+      seen.disconnect();
+      resolve();
+    };
+    const cap = setTimeout(done, SETTLE_MAX_MS);
+    const still = () => {
+      clearTimeout(quiet);
+      quiet = setTimeout(done, QUIET_MS);
+    };
+    const watch = () => {
+      seen.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
+      still();
+    };
+    if (document.readyState === "complete") watch();
+    else window.addEventListener("load", watch, { once: true });
+  });
+}
+
 window.__toyonShot ??= async (ask, post) => {
+  if (ask.settle) await settled();
   // The picture is drawn through an SVG image the renderer makes from the page, held in a data:
   // or blob: URL. A page whose Content-Security-Policy keeps images to named origins refuses it,
   // and the refusal is all that tells that failure from any other.

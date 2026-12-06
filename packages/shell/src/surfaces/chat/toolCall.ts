@@ -7,6 +7,7 @@ import {
   mcpTool,
   OWN_TOOL,
   SHELL_TOOL,
+  SHOT_TOOL,
   type Span,
   STOP_TOOL,
   splitSpanLines,
@@ -102,6 +103,8 @@ const NAME_ICON = new Map<string, IconName>([
   [OWN_TOOL, "run"],
   // the stop tool presses another chat's stop: the stop button's glyph, as on the row it leaves there
   [STOP_TOOL, "stop"],
+  // the screenshot tool looks at the preview: the glyph of seeing a thing as it stands
+  [SHOT_TOOL, "eye"],
   // the other half of ExitPlanMode, which the adapter kinds as a mode switch
   ["EnterPlanMode", "swap"],
   // a message that left this chat for another agent's: the glyph Toyon's own "sent" row wears.
@@ -138,6 +141,16 @@ function ownWords(call: ToolCall): string {
 function stopWords(call: ToolCall): string {
   const named = field(call, "worktree").trim();
   return named ? `stop ${named}` : "stop a worktree";
+}
+
+/** what the screenshot tool took a picture of, as the row's line: the picture itself is drawn
+ * under the row once it is in, and until then this is all that says one is being taken */
+function shotWords(call: ToolCall): string {
+  const input = call.input as { full?: unknown } | null;
+  const path = field(call, "path").trim();
+  const whole = input?.full === true;
+  if (path) return whole ? `a picture of the whole page at ${path}` : `a picture of ${path}`;
+  return whole ? "a picture of the whole page" : "a picture of the preview";
 }
 
 /** The tool a load fetched the schema of, which is the call that most likely comes next: Claude
@@ -422,7 +435,10 @@ export function toolLabel(call: ToolCall, roots: string[] = []): ToolRowText {
   const owning = call.name === OWN_TOOL ? ownWords(call) : "";
   // the stop tool's line is the worktree it stops; its reason is the stopped chat's to show
   const stopping = call.name === STOP_TOOL ? stopWords(call) : "";
+  // the screenshot tool's line is what it is a picture of; its `path` is a page, not a file
+  const shot = call.name === SHOT_TOOL ? shotWords(call) : "";
   const v =
+    shot ||
     filePathOf(call) ||
     command ||
     field(call, "path") ||

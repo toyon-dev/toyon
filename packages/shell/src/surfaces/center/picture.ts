@@ -44,10 +44,15 @@ const LEFT_OUT: Readonly<Record<string, string>> = {
   "svg-defs-failed": "part of an svg",
 };
 
+/** what a picture leaves out of the page as it stands on screen, each thing once, in words */
+export function leftOutParts(warnings: readonly string[]): string[] {
+  return [...new Set(warnings.map((w) => LEFT_OUT[w]).filter((p): p is string => !!p))];
+}
+
 /** The line said with a picture that is not the page as it stands on screen, or null when it is.
  * The page drew the picture from its own markup, and what it could not read it left a hole for:
  * said, so nobody reads the hole as a bug in the page. */
 export function leftOut(warnings: readonly string[]): string | null {
-  const parts = [...new Set(warnings.map((w) => LEFT_OUT[w]).filter((p): p is string => !!p))];
+  const parts = leftOutParts(warnings);
   return parts.length ? `not in the picture: ${parts.join(", ")}` : null;
 }

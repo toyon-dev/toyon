@@ -1821,6 +1821,7 @@ export type StoreServerMsg = Exclude<
   | TermServerMsg
   | FileServerMsg
   | { t: "open-path" | "open-loose" | "open-clone" | "open-worktree" | "open-refused" | "loose-written" }
+  | { t: "shot-ask" }
 >;
 
 export type Action =

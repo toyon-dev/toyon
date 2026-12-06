@@ -38,8 +38,9 @@ export type ShellToBridgeMsg =
    * viewport, as left, top, width and height; the answer is a `marked` carrying the same `id`. */
   | { type: "mark"; id: number; box: [number, number, number, number] }
   /** A picture of the page, drawn by the page from its own DOM: what is on screen, or with `full`
-   * the whole document. The answer is a `shot` carrying the same `id`. */
-  | { type: "shot"; id: number; full?: boolean }
+   * the whole document. With `settle` the page is drawn once it has loaded and stopped changing,
+   * for an ask that no hand timed. The answer is a `shot` carrying the same `id`. */
+  | { type: "shot"; id: number; full?: boolean; settle?: boolean }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }

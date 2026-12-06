@@ -19,6 +19,8 @@ export interface McpTool {
 export interface McpToolResult {
   text: string;
   isError?: boolean;
+  /** pictures the call returns behind its text, each as base64 */
+  images?: Array<{ data: string; mimeType: string }>;
 }
 
 /** what the server serves, per worktree: the list and the calls, both the services' business */
@@ -191,7 +193,8 @@ export class ToyonMcp {
         }
         try {
           const r = await this.d.tools.call(worktreeId, name, params.arguments ?? {});
-          return ok({ content: [{ type: "text", text: r.text }], ...(r.isError ? { isError: true } : {}) });
+          const images = (r.images ?? []).map((i) => ({ type: "image", data: i.data, mimeType: i.mimeType }));
+          return ok({ content: [{ type: "text", text: r.text }, ...images], ...(r.isError ? { isError: true } : {}) });
         } catch (e) {
           // a refusal in the person's words is the tool's answer, for the agent to read and act on
           if (e instanceof UserError) return ok({ content: [{ type: "text", text: e.message }], isError: true });

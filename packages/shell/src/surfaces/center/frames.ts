@@ -10,6 +10,12 @@
  * component because each is a judgement: what may stand in for what.
  */
 
+/** What a preview's page may ask the browser for that a frame from another origin is refused
+ * unless the frame says otherwise. The page is the person's own app and the preview is where it
+ * is tried: a game asks for the whole screen and reads a gamepad as it would in a tab of its own.
+ * Chromium hands a gamepad to any frame; Firefox and Safari wait for this. */
+export const FRAME_ALLOW = "fullscreen; gamepad";
+
 /** the frame a switch keeps on screen while the one coming in is still blank: the one leaving, if
  * the one coming in is the row a send moved the selection onto (`carryTo`) and both belong to the
  * same project. Another project's app is not a stand-in for this one, however briefly. */

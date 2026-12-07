@@ -4,6 +4,7 @@
 
 import type { BridgeToShellMsg, ShellToBridgeMsg } from "@toyon/shared/protocol/bridge";
 import { snapdom } from "@zumer/snapdom";
+import { standIn, stills } from "./still.ts";
 
 type Ask = Extract<ShellToBridgeMsg, { type: "shot" }>;
 type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" }>) => void;
@@ -122,6 +123,8 @@ window.__toyonShot ??= async (ask, post) => {
   };
   document.addEventListener("securitypolicyviolation", onRefusal);
   try {
+    // before the box is read: a canvas can take a few frames to hold one worth keeping
+    const canvases = await stills(!!ask.full);
     // Read in the tick the drawing starts, so the box is of the layout the picture shows. The
     // picture of what is on screen is as wide as the root's client box, which leaves a scrollbar
     // out, and a box is only placed on that picture: the whole document's has another origin.
@@ -134,6 +137,16 @@ window.__toyonShot ??= async (ask, post) => {
       useProxy: "/__toyon/image?u={url}",
       exclude: [ours],
       excludeMode: "remove",
+      // a canvas goes in as the still taken of it; the renderer's own reading comes too late
+      plugins: [
+        {
+          name: "stills",
+          resolveNode: (el) => {
+            const still = canvases.get(el);
+            return still ? standIn(el as HTMLCanvasElement, still) : undefined;
+          },
+        },
+      ],
     });
     const blob = await shot.toBlob({ format: "png" });
     // the width it was drawn at goes back with it: a frame that never became the width asked for

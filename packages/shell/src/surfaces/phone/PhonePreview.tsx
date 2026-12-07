@@ -9,6 +9,7 @@ import { previewUp } from "../../state/store.ts";
 import type { FrameTouch } from "../../ui/swipe.ts";
 import { View } from "../../ui/View.tsx";
 import { createAsks } from "../center/asks.ts";
+import { FRAME_ALLOW } from "../center/frames.ts";
 import { Mark } from "../center/Mark.tsx";
 import { leftOut } from "../center/picture.ts";
 import { useMark } from "../center/useMark.ts";
@@ -144,7 +145,13 @@ export function PhonePreview({
     <div className="phone-preview">
       {up && src ? (
         <>
-          <iframe ref={setFrame} className="phone-preview-frame" src={src} title={active.worktree.title} />
+          <iframe
+            ref={setFrame}
+            className="phone-preview-frame"
+            src={src}
+            title={active.worktree.title}
+            allow={FRAME_ALLOW}
+          />
           {mark ? (
             <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />
           ) : (

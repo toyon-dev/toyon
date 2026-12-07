@@ -92,7 +92,7 @@ import { Overlays } from "../overlays/Overlays.tsx";
 import { TerminalPane } from "../terminal/TerminalPane.tsx";
 import { chord, pageErrorText, previewUrl, relFile } from "../util.ts";
 import { Boot } from "./Boot.tsx";
-import { carriedFrame, mountPath, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mountPath, shownFrame } from "./frames.ts";
 import { Greenfield } from "./Greenfield.tsx";
 import { Import } from "./Import.tsx";
 import { NewProject } from "./NewProject.tsx";
@@ -715,6 +715,7 @@ export function Center({
               // unmounted rather than opening an address it would be refused at
               src={granted.urlOf(f.id) ?? undefined}
               title={f.title}
+              allow={FRAME_ALLOW}
               style={{ display: frameShown && f.id === shownId ? "block" : "none" }}
             />
           ))}

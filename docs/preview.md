@@ -61,7 +61,7 @@ Choose "attach pictures at phone, tablet and desk widths" in the command palette
 The page draws the picture from its own markup. The browser is not asked for permission. Some things do not come out as they are on screen:
 
 - A frame from another site is left out. Toyon says so under the chat box.
-- A WebGL canvas is blank.
+- A WebGL canvas is in the picture if the page redraws it at least ten times a second, as a game does. If the page redraws it only when something changes, as a map does, it is blank.
 - Checkboxes and other native controls lose the system accent colour.
 - An image from another site is fetched by Toyon for the picture. If it cannot be fetched, it is left out and Toyon says so.
 - A page whose Content-Security-Policy keeps images to named origins cannot draw its picture. The element chips are still attached.

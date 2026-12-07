@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { carriedFrame, mountPath, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mountPath, shownFrame } from "./frames.ts";
 
 // the rows these cases stand on: two worktrees of one project, and one of another
 const REPO: Record<string, string> = { main: "r", task: "r", elsewhere: "other" };
@@ -65,5 +65,25 @@ describe("the route a frame opens at", () => {
     expect(mountPath(undefined)).toBe("/");
     expect(mountPath("")).toBe("/");
     expect(mountPath("not a url")).toBe("/");
+  });
+});
+
+describe("what the frame passes on to a preview's page", () => {
+  const passed = FRAME_ALLOW.split("; ");
+
+  test("nothing the browser asks about once and remembers: the answer is the shell's, so it would hold for every preview", () => {
+    const remembered = ["camera", "microphone", "geolocation", "clipboard-read", "midi"];
+    const devices = ["usb", "serial", "hid", "bluetooth"];
+    const machine = ["local-fonts", "window-management", "idle-detection"];
+    for (const word of [...remembered, ...devices, ...machine]) expect(passed).not.toContain(word);
+  });
+
+  test("no sound before a press: a tab of its own refuses that, and the preview is where the page is tried", () => {
+    expect(passed).not.toContain("autoplay");
+  });
+
+  test("a copy button, a game and a sign-in with a passkey get what a tab of their own has", () => {
+    for (const word of ["clipboard-write", "fullscreen", "gamepad", "publickey-credentials-get"])
+      expect(passed).toContain(word);
   });
 });

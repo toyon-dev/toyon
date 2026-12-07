@@ -66,6 +66,30 @@ The page draws the picture from its own markup. The browser is not asked for per
 - An image from another site is fetched by Toyon for the picture. If it cannot be fetched, it is left out and Toyon says so.
 - A page whose Content-Security-Policy keeps images to named origins cannot draw its picture. The element chips are still attached.
 
+## Permissions
+
+The preview is a frame inside Toyon. A browser lets a frame use a feature only if the page around it allows that feature.
+
+Allowed in the preview:
+
+- Fullscreen, gamepads, the keyboard layout, the screen wake lock, the motion sensors and WebXR.
+- Writing to the clipboard.
+- Protected video (Encrypted Media Extensions).
+- The share sheet, screen capture, passkeys and the Payment Request sheet. You confirm each use in the browser's dialog.
+
+Not allowed in the preview:
+
+- The camera, the microphone and your location.
+- Reading the clipboard.
+- MIDI, USB, serial, HID and Bluetooth devices.
+- The list of installed fonts, window placement across screens and idle detection.
+
+A browser saves your answer for these under Toyon's address. One "allow" would then apply to the preview of every project, and to every script those pages load.
+
+To use one of them, open the page in its own tab. Right-click the back, forward or reload button in the top bar and choose "open in a new tab". In the installed app the item is "open in the browser". On a phone, press the button beside the preview tab. The browser then asks about that page only.
+
+Sound plays after you click in the preview, as in a tab.
+
 ## When the page is empty
 
 If the server crashed or never answered, a card replaces the page with the reason and the last lines of its output.
@@ -76,4 +100,5 @@ If the server crashed or never answered, a card replaces the page with the reaso
 ## Limits
 
 - No network panel. Use your browser's devtools on the frame.
+- No `SharedArrayBuffer`. A page that needs it, such as a WebAssembly build with threads, runs in its own tab.
 - No shared logins. Each copy has its own cookies, so a new chat's app starts signed out, and an OAuth provider cannot redirect into a preview. See [backends.md](backends.md#a-database-per-copy).

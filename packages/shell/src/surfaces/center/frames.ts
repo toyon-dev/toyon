@@ -12,9 +12,47 @@
 
 /** What a preview's page may ask the browser for that a frame from another origin is refused
  * unless the frame says otherwise. The page is the person's own app and the preview is where it
- * is tried: a game asks for the whole screen and reads a gamepad as it would in a tab of its own.
- * Chromium hands a gamepad to any frame; Firefox and Safari wait for this. */
-export const FRAME_ALLOW = "fullscreen; gamepad";
+ * is tried, so it gets what it would have in a tab of its own wherever the browser has nothing to
+ * ask the person, or asks them at every use.
+ *
+ * Left out is everything the browser asks about once and then remembers: the camera, the
+ * microphone, the location, a read of the clipboard, MIDI, the installed fonts, the other screens,
+ * idle detection. The browser files that answer under the top page, which is the shell, so one
+ * yes given for one app holds for every preview of every project and every script those pages
+ * load, and nobody is asked again. The shell's own clipboard offer asks for the clipboard grant,
+ * so that one is already held where the offer is on. USB, serial, HID and Bluetooth devices stay
+ * out with them: a device once picked stays picked. A page that needs one of these is opened in
+ * a tab of its own, where the question is about that page alone.
+ *
+ * `autoplay` is out for the opposite reason: with it a frame plays sound before it has been
+ * pressed, which a tab of its own refuses, so the preview would pass where the real page fails.
+ * `picture-in-picture` needs no word here: a frame has it without one. */
+export const FRAME_ALLOW = [
+  // a game: the whole screen, a pad, the key names of this keyboard's layout, a screen that stays
+  // awake, the motion sensors, a headset. Chromium hands a gamepad to any frame; Firefox and
+  // Safari wait for the word. Firefox waits for the wake lock too, and has no keyboard map, sensor
+  // classes or WebXR to hand out.
+  "fullscreen",
+  "gamepad",
+  "keyboard-map",
+  "screen-wake-lock",
+  "accelerometer",
+  "gyroscope",
+  "magnetometer",
+  "xr-spatial-tracking",
+  // a copy button. Chromium refuses the write without this; Firefox knows no such word and lets
+  // any frame write inside a press.
+  "clipboard-write",
+  // protected video, which Firefox plays in any frame
+  "encrypted-media",
+  // each of these opens the browser's own sheet at every use, and the person picks there or
+  // turns it down: a share, a capture of a screen or a tab, a passkey, a payment
+  "web-share",
+  "display-capture",
+  "publickey-credentials-get",
+  "publickey-credentials-create",
+  "payment",
+].join("; ");
 
 /** the frame a switch keeps on screen while the one coming in is still blank: the one leaving, if
  * the one coming in is the row a send moved the selection onto (`carryTo`) and both belong to the

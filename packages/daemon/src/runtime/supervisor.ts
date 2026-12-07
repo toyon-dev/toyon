@@ -23,6 +23,9 @@ export interface ProcsOpts {
 }
 /** a proc keeps a smaller replay ring than the shell: a worktree has several of them */
 const PROC_RING = 128 * 1024;
+/** A terminal command's ring is the centre's whole picture after a reload, and a run that prints
+ * pictures writes megabytes: one screenshot is a megabyte or more once it is base64. */
+const TERMINAL_RING = 8 * 1024 * 1024;
 /** what a proc's pty is sized to before any pane has opened its tab */
 const PROC_COLS = 120;
 const PROC_ROWS = 30;
@@ -248,7 +251,7 @@ export class WorktreeProcs {
           rows: mp.rows ?? PROC_ROWS,
           file: "sh",
           args: ["-c", execForm(command)],
-          ring: PROC_RING,
+          ring: mp.state.view === "terminal" ? TERMINAL_RING : PROC_RING,
         },
         (data) => {
           this.onData(name, data);

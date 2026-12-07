@@ -371,6 +371,18 @@ describe("WorktreeProcs terminal commands", () => {
     await procs.stopAll();
   }, 10_000);
 
+  test("a picture it printed is still there for a tab that opens later, and is no line of its output", async () => {
+    const { procs, state } = watched();
+    const picture = "printf '\\033]1337;File=inline=1:'; head -c 300000 /dev/zero | tr '\\0' A; printf '\\a\\n'";
+    await procs.start("cli", `${picture}; echo drawn`, {}, { view: "terminal" });
+    expect(await until(() => state().status === "stopped")).toBe(true);
+    const { snapshot } = procs.attach("cli", 120, 30);
+    expect(snapshot.startsWith("\u001b]1337;File=inline=1:AAAA")).toBe(true);
+    expect(snapshot.length).toBeGreaterThan(300_000);
+    expect(procs.runTail("cli", 60)).toEqual(["drawn"]);
+    await procs.stopAll();
+  }, 10_000);
+
   test("a rerun starts on a reset screen with the last run's code and mark gone", async () => {
     const { procs, data, state } = watched();
     await procs.start("cli", "echo one; exit 2", {}, { view: "terminal" });

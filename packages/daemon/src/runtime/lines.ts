@@ -6,8 +6,16 @@
  * itself forever) cannot grow the pending buffer without bound */
 const MAX_PENDING = 64 * 1024;
 
-// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI means matching ESC and BEL
-const ANSI = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)|[@-Z\\-_])/g;
+// biome-ignore lint/suspicious/noControlCharactersInRegex: stripping ANSI means matching ESC
+const ANSI = /\u001b(?:\[[0-9;?]*[ -/]*[@-~]|[@-Z\\-_])/g;
+
+const ESC = "\u001b";
+/** what opens a string sequence: OSC, DCS, SOS, PM or APC */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching ESC
+const STRING_OPEN = /\u001b[\]PX^_]/g;
+/** what may close one: BEL, or an escape, which is ST when a backslash follows */
+// biome-ignore lint/suspicious/noControlCharactersInRegex: matching ESC and BEL
+const STRING_END = /[\u0007\u001b]/g;
 
 /** cursor up n, or to the start of the nth line up: the other way a progress bar redraws. A bar
  * that spans lines (yarn's, pnpm's) climbs over the frame it drew and prints the next one on top,
@@ -44,10 +52,45 @@ function takeUps(raw: string): [string, number] {
 /** One per stream. Buffers across chunks, since a pty read can end mid-line or mid-escape. */
 export class LineSplitter {
   private pending = "";
+  /** inside a string sequence whose end has not arrived */
+  private inString = false;
+  /** an escape the last chunk ended on: the next character says whether it opens or closes a string */
+  private held = "";
+
+  /** `chunk` without its string sequences. A string's payload is data for the terminal (a title,
+   * a colour, a picture of several megabytes) and never text, and it has no newline to end a
+   * line on, so it is dropped as it arrives and not once it is whole. As in a terminal, any
+   * escape ends a string, so one that is never closed cannot swallow the output after it. */
+  private text(chunk: string): string {
+    let data = this.held + chunk;
+    this.held = "";
+    if (data.endsWith(ESC)) {
+      this.held = ESC;
+      data = data.slice(0, -1);
+    }
+    let out = "";
+    for (let at = 0; at < data.length; ) {
+      const re = this.inString ? STRING_END : STRING_OPEN;
+      re.lastIndex = at;
+      const m = re.exec(data);
+      if (this.inString) {
+        if (!m) break;
+        this.inString = false;
+        // an escape that is not ST is left to open whatever it opens
+        at = m.index + (m[0] !== ESC ? 1 : data[m.index + 1] === "\\" ? 2 : 0);
+      } else {
+        out += data.slice(at, m?.index);
+        if (!m) break;
+        this.inString = true;
+        at = m.index + 2;
+      }
+    }
+    return out;
+  }
 
   /** the lines this chunk completed, blank ones dropped, with the lines they climbed over */
   feed(chunk: string): LogEvent[] {
-    this.pending += chunk;
+    this.pending += this.text(chunk);
     const out: LogEvent[] = [];
     const emit = (raw: string) => {
       const [rest, retract] = takeUps(raw);
@@ -80,6 +123,8 @@ export class LineSplitter {
   end(): LogEvent[] {
     const raw = this.pending;
     this.pending = "";
+    this.inString = false;
+    this.held = "";
     const [rest, retract] = takeUps(raw);
     const line = clean(rest);
     return line || retract ? [{ line, retract }] : [];

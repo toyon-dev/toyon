@@ -23,6 +23,9 @@ describe("isTerminalReply", () => {
       "background colour, bell ended": `${ESC}]11;rgb:1e1e/1e1e/1e1e${BEL}`,
       "palette colour": `${ESC}]4;1;rgb:ffff/0000/0000${ST}`,
       "keyboard flags": `${ESC}[?0u`,
+      "graphics size": `${ESC}[?2;0;960;600S`,
+      "graphics colours": `${ESC}[?1;0;256S`,
+      "graphics refused": `${ESC}[?3;3S`,
       "focus in": `${ESC}[I`,
       "focus out": `${ESC}[O`,
     };

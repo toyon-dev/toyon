@@ -98,6 +98,41 @@ describe("LineSplitter", () => {
     expect(lines(s, "rest\n")).toEqual(["rest"]);
   });
 
+  test("a picture is no line, however long it is and however it is cut into chunks", () => {
+    const s = new LineSplitter();
+    const data = "QUJD".repeat(50_000);
+    expect(lines(s, `before\n${ESC}]1337;File=inline=1:${data.slice(0, 70_000)}`)).toEqual(["before"]);
+    expect(lines(s, data.slice(70_000, 150_000))).toEqual([]);
+    expect(lines(s, `${data.slice(150_000)}${BEL}\nafter\n`)).toEqual(["after"]);
+  });
+
+  test("a sixel picture is dropped with the newlines in it", () => {
+    const s = new LineSplitter();
+    expect(lines(s, `a${ESC}Pq#0;2;0;0;0~~\n~~-\n${ESC}\\b\n`)).toEqual(["ab"]);
+  });
+
+  test("a string's end split from its escape still ends it", () => {
+    const s = new LineSplitter();
+    expect(lines(s, `${ESC}]0;title${ESC}`)).toEqual([]);
+    expect(lines(s, "\\shown\n")).toEqual(["shown"]);
+    expect(lines(s, `one${ESC}`)).toEqual([]);
+    expect(lines(s, "]0;title")).toEqual([]);
+    expect(lines(s, `${BEL} two\n`)).toEqual(["one two"]);
+  });
+
+  test("a string that is never closed ends at the next escape", () => {
+    const s = new LineSplitter();
+    expect(lines(s, `${ESC}]0;lost\n${ESC}[31mred${ESC}[0m\n`)).toEqual(["red"]);
+    expect(lines(s, `${ESC}]0;lost${ESC}]0;too${BEL}kept\n`)).toEqual(["kept"]);
+  });
+
+  test("the end of the stream closes an open string", () => {
+    const s = new LineSplitter();
+    expect(lines(s, `said${ESC}]1337;File=inline=1:QUJD`)).toEqual([]);
+    expect(s.end().map((e) => e.line)).toEqual(["said"]);
+    expect(lines(s, "next\n")).toEqual(["next"]);
+  });
+
   test("survives a multi-byte character split across chunks", () => {
     const s = new LineSplitter();
     // the pty decoder hands us whole code points, so the halves arrive as text either way

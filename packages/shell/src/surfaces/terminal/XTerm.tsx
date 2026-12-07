@@ -3,6 +3,7 @@
 
 import { accentOf, chordOf, composite, hex8, matchChord, streamKey, type Theme } from "@toyon/shared";
 import { FitAddon } from "@xterm/addon-fit";
+import { ImageAddon } from "@xterm/addon-image";
 import { type ISearchOptions, SearchAddon } from "@xterm/addon-search";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { type ITheme, Terminal } from "@xterm/xterm";
@@ -17,6 +18,9 @@ import type { DaemonSocket } from "../../ws.ts";
 
 /** a paste arrives as one onData; the protocol caps a term-input frame at 64K */
 const INPUT_CHUNK = 16 * 1024;
+
+/** a full reset, as a program would send it: screen, scrollback, modes and pictures */
+const RESET = "\u001bc";
 
 /** the 16 ANSI slots from the shell's seven hues: bright colors reuse the normal ones (the theme
  * contract has no ANSI block yet), black/white come from the surface and text scale */
@@ -203,6 +207,9 @@ export default function XTerm({
         { hover: (e) => tipLink(el, e, true), leave: (e) => tipLink(el, e, false) },
       ),
     );
+    // A program may print a picture (a test run's screenshots, a plot, a frame of a game): the
+    // iTerm2 inline image sequence and sixel are both drawn in the rows they were printed on.
+    term.loadAddon(new ImageAddon());
     term.open(el);
     fit.fit();
     termRef.current = term;
@@ -274,10 +281,12 @@ export default function XTerm({
         }
         setUp(true);
       } else if (m.t === "term-snapshot") {
-        // the daemon replays raw output into a fresh terminal (a reopen, a reconnect, a respawn)
-        term.reset();
+        // The daemon replays raw output into a fresh terminal (a reopen, a reconnect, a respawn).
+        // The reset is written and not called: a write is parsed later, and waits on any picture
+        // in it, so a reset called now would land in the middle of a replay still being written
+        // and leave the rest of that one on screen above this one.
         replaying++;
-        term.write(m.data, () => {
+        term.write(`${RESET}${m.data}`, () => {
           replaying--;
         });
         dead = !m.alive;

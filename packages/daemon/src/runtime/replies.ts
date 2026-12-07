@@ -9,9 +9,10 @@
 const SGR_MOUSE = /\u001b\[<(\d+);\d+;\d+[Mm]/y;
 
 /** device attributes (primary and secondary), a status or cursor position report, a mode report,
- * a window size report, a keyboard flags report, and focus in or out */
+ * a window size report, a keyboard flags report, a graphics attribute report (what a program
+ * that draws pictures asks before it does), and focus in or out */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching ESC
-const CSI_REPLY = /\u001b\[(?:[?>][\d;]*c|\d*n|\??\d+;\d+R|\??\d+;\d+\$y|[468];\d+;\d+t|\?\d+u|[IO])/y;
+const CSI_REPLY = /\u001b\[(?:[?>][\d;]*c|\d*n|\??\d+;\d+R|\??\d+;\d+\$y|[468];\d+;\d+t|\?\d+u|\?\d+(?:;\d+)+S|[IO])/y;
 
 /** a whole DCS, OSC, PM or APC string: a setting or colour report. No key sends one. */
 // biome-ignore lint/suspicious/noControlCharactersInRegex: matching ESC and BEL

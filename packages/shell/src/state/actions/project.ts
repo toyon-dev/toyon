@@ -10,6 +10,7 @@ import {
 import { splitTypedPath } from "../../surfaces/overlays/projectPicker.ts";
 import { openOut } from "../../ui/links.ts";
 import { grouped, type MenuEntry, type MenuItem } from "../../ui/menu.ts";
+import type { Store } from "../context.tsx";
 import { copyText, type Deps } from "./deps.ts";
 import { daemonHost, revealItems } from "./editor.ts";
 
@@ -21,6 +22,16 @@ export function openProject(
 ): void {
   dispatch({ a: "open-repo" });
   sock?.send(msg);
+}
+
+/** Spend the send the new-project view asked of this worktree's composer: true for one caller
+ * alone. The flag is read off the store as it stands and cleared in the same step, never taken
+ * from a render. An effect can run twice over one render (StrictMode mounts every effect twice),
+ * and a flag held in its closure would still read as set the second time. */
+export function takeAutoSend(store: Pick<Store, "getState" | "dispatch">, id: string): boolean {
+  if (store.getState().autoSend !== id) return false;
+  store.dispatch({ a: "auto-sent" });
+  return true;
 }
 
 /** A folder that is no project yet becomes one where it is and opens, its files in the first

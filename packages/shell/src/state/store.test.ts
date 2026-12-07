@@ -22,6 +22,7 @@ import { type PickShotDeps, shootPick } from "../surfaces/center/pickShot.ts";
 import { attachWidths, type WidthDeps } from "../surfaces/center/widths.ts";
 import { openCard } from "../surfaces/chat/cards.ts";
 import { openHandoff } from "../surfaces/chat/handoff.ts";
+import { takeAutoSend } from "./actions/project.ts";
 import { addToChat, attachMark, attachPick } from "./attach.ts";
 import { createStore } from "./context.tsx";
 import { openFromOutside } from "./openOutside.ts";
@@ -3197,6 +3198,29 @@ describe("new-project view", () => {
     expect(s.activeId).toBe("m2");
     expect(localOf(s, "m2").draft).toBe("a todo list");
     expect(localOf(s, NEW_PROJECT_BOX).draft).toBe("");
+  });
+
+  test("what was described is sent once, by the composer of the row it moved to", () => {
+    let s = run([{ a: "set-draft", id: NEW_PROJECT_BOX, text: "a todo list" }, ...creating()]);
+    s = reducer(s, repos(repo("r1"), made()));
+    s = reducer(s, worktrees(wt("m1", "main", undefined, "r1"), wt("m2", "main", undefined, "r2")));
+    expect(s.autoSend).toBe("m2");
+    const store = createStore(s);
+    expect(takeAutoSend(store, "m1")).toBe(false);
+    expect(takeAutoSend(store, "m2")).toBe(true);
+    // an effect run a second time over the same render asks again, and finds it spent
+    expect(takeAutoSend(store, "m2")).toBe(false);
+    expect(store.getState().autoSend).toBeNull();
+    // the draft is the composer's to clear as it sends, not the flag's
+    expect(localOf(store.getState(), "m2").draft).toBe("a todo list");
+  });
+
+  test("with nothing described, nothing is sent: the box waits empty", () => {
+    let s = reducer(run(creating()), repos(repo("r1"), made()));
+    s = reducer(s, worktrees(wt("m1", "main", undefined, "r1"), wt("m2", "main", undefined, "r2")));
+    expect(s.newProject).toBeNull();
+    expect(s.autoSend).toBeNull();
+    expect(takeAutoSend(createStore(s), "m2")).toBe(false);
   });
 
   test("a refused create comes back to the page, and a refused take-back to the project", () => {

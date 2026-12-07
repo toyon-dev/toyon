@@ -39,6 +39,7 @@ import { daemonHost, openedOnDaemonMachine } from "../../state/actions/editor.ts
 import { listFiles, openFile, openPrComments } from "../../state/actions/file.ts";
 import { draftLinkItems, pathItems } from "../../state/actions/message.ts";
 import { terminalItems } from "../../state/actions/proc.ts";
+import { takeAutoSend } from "../../state/actions/project.ts";
 import { archiveWorktrees, shipOp } from "../../state/actions/worktree.ts";
 import { spliceWords, takeBackQueued, toInput } from "../../state/attach.ts";
 import { useDispatch, useSock, useStore, useStoreInstance } from "../../state/context.tsx";
@@ -1417,12 +1418,13 @@ export function Composer({
   // the same message as any other: the same context blocks, the same stamping on a main that has
   // never run, and the same dock coming back with the reply.
   // Only the centred one answers: the dock renders a composer for the same worktree at the same
-  // time, and both reading one flag sent the first message twice.
+  // time. And it answers once: the selected flag only says when to look, and the send is taken
+  // from the store, where the first run of this effect has already spent it by the time
+  // StrictMode runs the mount a second time over the same render.
   const autoSend = useStore((s) => s.autoSend);
   useOnChange([autoSend, id], () => {
-    if (!autoSend || autoSend !== id || blank || centred !== !!greenfield) return;
-    dispatch({ a: "auto-sent" });
-    send();
+    if (!id || blank || centred !== !!greenfield) return;
+    if (takeAutoSend(store, id)) send();
   });
 
   // backspace in an empty box removes the attachment added last

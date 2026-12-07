@@ -15,6 +15,7 @@ import { isFind } from "../../ui/find.ts";
 import { passPinch, useFontsReady, useOnChange } from "../../ui/hooks.ts";
 import { openOut } from "../../ui/links.ts";
 import type { DaemonSocket } from "../../ws.ts";
+import { sharpPictures } from "./sharpPictures.ts";
 
 /** a paste arrives as one onData; the protocol caps a term-input frame at 64K */
 const INPUT_CHUNK = 16 * 1024;
@@ -209,7 +210,9 @@ export default function XTerm({
     );
     // A program may print a picture (a test run's screenshots, a plot, a frame of a game): the
     // iTerm2 inline image sequence and sixel are both drawn in the rows they were printed on.
-    term.loadAddon(new ImageAddon());
+    const pictures = new ImageAddon();
+    term.loadAddon(pictures);
+    sharpPictures(pictures);
     term.open(el);
     fit.fit();
     termRef.current = term;

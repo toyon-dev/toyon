@@ -22,5 +22,10 @@
     & .xterm .xterm-viewport {
       background-color: transparent;
     }
+    /* the pictures' canvas holds device pixels and is laid out at the screen's size */
+    & .xterm .xterm-image-layer {
+      width: 100%;
+      height: 100%;
+    }
   }
 }

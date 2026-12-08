@@ -706,6 +706,15 @@
     & > .live-text {
       margin-left: auto;
     }
+    /* a live line runs longer than the button it stands for ("sync: rebasing onto origin/main"),
+       and in a narrow dock the two shared the line as two columns, each broken mid-phrase. The
+       note breaks before it squeezes, as the commit box's knobs row does: the live line drops to
+       a line of its own under the sentence, still at the row's end. A note that ends in a button
+       keeps one line, its sentence wrapping beside the press. */
+    &:has(> .live-text) {
+      flex-wrap: wrap;
+      row-gap: 2px;
+    }
   }
   /* ---- the status letter ----
      git's own letter for a file (M, A, D, R, ?) on a changed-file row and a ⌘P row alike: yellow

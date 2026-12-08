@@ -226,7 +226,7 @@ export function MentionText({
         if (!root || !worktreeId) return s.text;
         const folder = s.kind === "folder";
         const href = `${root}/${s.path}${folder ? "/" : ""}`;
-        const pathTip = tip(folder ? `${s.path}/` : s.path, undefined, { placement: "follow" });
+        const pathTip = tip(folder ? `${s.path}/` : s.path, undefined, { placement: "follow", path: true });
         return (
           // biome-ignore lint/suspicious/noArrayIndexKey: same
           <a key={i} className="chat-mention" href={href} tabIndex={inField ? -1 : undefined} {...pathTip}>

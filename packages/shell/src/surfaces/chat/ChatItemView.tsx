@@ -1616,6 +1616,7 @@ function PlanRow({ file, worktreeId }: { file: string; worktreeId?: string | nul
         <Button
           variant="inline"
           data-tip={file}
+          data-tip-path=""
           onClick={() => worktreeId && openFile({ sock, dispatch }, { worktreeId, path: file, view: "preview" })}
         >
           {title}

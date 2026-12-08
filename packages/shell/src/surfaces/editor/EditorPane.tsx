@@ -98,6 +98,7 @@ function EditorTitle({
     <span
       className="editor-title"
       data-tip={dir || title ? path : undefined}
+      data-tip-path=""
       draggable={carries && !!worktreeId}
       onDragStart={
         worktreeId ? (e) => startCarry(e, { kind: "paths", worktreeId, items: [{ path, folder: false }] }) : undefined

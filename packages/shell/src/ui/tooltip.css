@@ -38,6 +38,12 @@
   .tooltip[data-side="left"] {
     text-align: right;
   }
+  /* a path, in the face of the row it names. The mono states no leading, so the box keeps the
+   line it has in the UI face: a path tip stands as tall as the tips around it. */
+  .tooltip-path {
+    font: var(--type-mono);
+    line-height: 1.5;
+  }
   .tooltip-key {
     margin-left: 12px;
     color: var(--text1);

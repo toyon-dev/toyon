@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { place, pointRect, type Rect } from "./place.ts";
-import { type TipPlacement, tipPlacement } from "./Tooltip.tsx";
+import { pathPieces, type TipPlacement, tipPlacement } from "./Tooltip.tsx";
 
 // tipPlacement says how a tip sits against what it is about; place() does the geometry. Both are
 // numbers, so the flip and clamp rules hold without a browser. The anchor a following tip takes is
@@ -88,5 +88,21 @@ describe("tooltip placement", () => {
         expect(p.top + BOX.h).toBeLessThanOrEqual(VP.h);
       }
     }
+  });
+});
+
+describe("a path tip", () => {
+  test("may wrap after each slash and nowhere else", () => {
+    expect(pathPieces("tests/integration/helpers/test_ai_query.py")).toEqual([
+      "tests/",
+      "integration/",
+      "helpers/",
+      "test_ai_query.py",
+    ]);
+  });
+
+  test("keeps a folder's closing slash and a bare name whole", () => {
+    expect(pathPieces("packages/shell/")).toEqual(["packages/", "shell/"]);
+    expect(pathPieces("README.md")).toEqual(["README.md"]);
   });
 });

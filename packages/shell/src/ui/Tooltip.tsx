@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTouch } from "../state/selectors.ts";
 import { cx } from "./cx.ts";
 import { Float, type FloatHandle } from "./Float.tsx";
@@ -60,6 +60,9 @@ export type TipOptions = {
    * stand in one column so the chords line up and read as a pair. A lead has no place in the grid
    * and is not drawn beside it. */
   also?: TipAlso;
+  /** the text is a file path: set in the mono like the row it names, and wrapped only after a
+   * slash, so a folder or a file name stays whole on its line (pathPieces). */
+  path?: boolean;
 };
 
 export type TipAlso = { text: string; key: string };
@@ -67,7 +70,7 @@ export type TipAlso = { text: string; key: string };
 export function tip(
   text: string,
   key?: string,
-  { placement, align, detail, card, dot, name, aside, also }: TipOptions = {},
+  { placement, align, detail, card, dot, name, aside, also, path }: TipOptions = {},
 ) {
   const named = name ? `${text}: ${name}` : text;
   const details = (Array.isArray(detail) ? detail : [detail]).filter((d): d is string => !!d);
@@ -86,6 +89,7 @@ export function tip(
     "data-tip-aside": aside?.length ? aside.join("\n") : undefined,
     "data-tip-also": also?.text,
     "data-tip-also-key": also?.key,
+    "data-tip-path": path ? "" : undefined,
     // the name stays this control's own: the other verb is a hint for the eye, not what it does
     "aria-label": key ? `${label} (${key})` : label,
   } as const;
@@ -118,6 +122,7 @@ export type Anchor = {
   name?: string;
   aside?: string[];
   also?: TipAlso;
+  path: boolean;
   placement: TipPlacement;
   align?: TipAlign;
 };
@@ -164,6 +169,14 @@ export function tipPlacement(p: TipPlacement, align?: TipAlign): Placement {
 /** what the tip is placed against: its control, or the pointer it trails */
 export function tipRect(anchor: Anchor, pointer: Point): Rect {
   return anchor.placement === "follow" ? pointRect(pointer) : anchor.el.getBoundingClientRect();
+}
+
+/** A path cut after each slash, the places it may wrap. Chromium offers no break inside a path, so
+ * the box's own wrap rule cut one wherever the line ran out, mid-word; a break offered at a dot or
+ * an underscore as well would fill the first line greedily and split the file name instead. A
+ * piece longer than the box still breaks anywhere. */
+export function pathPieces(path: string): string[] {
+  return path.split(/(?<=\/)/);
 }
 
 export function Tooltips() {
@@ -214,6 +227,7 @@ export function Tooltips() {
           el.dataset.tipAlso && el.dataset.tipAlsoKey
             ? { text: el.dataset.tipAlso, key: el.dataset.tipAlsoKey }
             : undefined,
+        path: el.dataset.tipPath !== undefined,
         placement,
         align: alignOf(el),
       });
@@ -311,14 +325,23 @@ export function Tooltips() {
   }, [anchor]);
 
   if (!anchor) return null;
+  const text = anchor.path
+    ? pathPieces(anchor.text).map((piece, i) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: the pieces never reorder
+        <Fragment key={i}>
+          {i > 0 && <wbr />}
+          {piece}
+        </Fragment>
+      ))
+    : anchor.text;
   // the dot and its word in one box, so the dot is centred on the word's line (tooltip.css)
   const words = anchor.dot ? (
     <span className="tooltip-words">
       <span className={`dot ${anchor.dot} tooltip-dot`} />
-      {anchor.text}
+      {text}
     </span>
   ) : (
-    anchor.text
+    text
   );
   const head = (
     <>
@@ -332,7 +355,7 @@ export function Tooltips() {
     <Float
       // every row's card is one width, with or without figures at its foot: main's has none and
       // stood narrow among the rest
-      className={cx("tooltip", anchor.card && "tooltip-card")}
+      className={cx("tooltip", anchor.card && "tooltip-card", anchor.path && "tooltip-path")}
       role="tooltip"
       boxRef={box}
       handle={handle}

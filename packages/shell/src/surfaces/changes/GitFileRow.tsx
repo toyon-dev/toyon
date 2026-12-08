@@ -88,6 +88,7 @@ export const GitFileRow = memo(function GitFileRow({
       // the whole path, on the row rather than on the label: a tip beside its anchor hangs off
       // the anchor's edge, and the label's edge is inside the dock behind the status letter
       data-tip={dir ? f.path : undefined}
+      data-tip-path=""
       data-tip-placement={tipSide}
     >
       {checking && <input type="checkbox" className="changes-check" checked={checked} readOnly tabIndex={-1} />}

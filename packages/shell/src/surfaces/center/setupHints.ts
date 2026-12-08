@@ -41,6 +41,21 @@ export function runEntries(
   );
 }
 
+/** What `start` will run, as the folded pane says it in one line: each command with the words that
+ * join it to the one before. The install lines run one after another and the servers start
+ * together once they are done, so the first are joined by "then" and the servers by "and". A row
+ * a save would leave out (no name or no command) is left out here too. */
+export function startLine(
+  install: string[],
+  rows: Array<{ name: string; cmd: string }>,
+): Array<{ join: string; cmd: string }> {
+  const servers = rows.filter((p) => p.name.trim() && p.cmd.trim()).map((p) => p.cmd.trim());
+  return [
+    ...install.map((cmd, i) => ({ join: i === 0 ? "" : ", then ", cmd })),
+    ...servers.map((cmd, i) => ({ join: i > 0 ? " and " : install.length > 0 ? ", then " : "", cmd })),
+  ];
+}
+
 export const SHARING: ChipOption<From>[] = [
   {
     id: "auto",

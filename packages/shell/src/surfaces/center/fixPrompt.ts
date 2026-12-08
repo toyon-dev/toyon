@@ -1,4 +1,4 @@
-import type { RepoInfo, SharedServices } from "@toyon/shared";
+import type { RepoInfo, SharedServices, ToyonConfig } from "@toyon/shared";
 
 /** What "ask the agent to keep them apart" sends from the setup pane when the tree names a
  * database or a compose stack and the settings keep no worktree apart from the others. Toyon does
@@ -37,11 +37,26 @@ export function keepApartPrompt(repo: RepoInfo, file: string, services: SharedSe
 
 /** What "let the agent work it out" sends from the setup pane: the daemon watches the repo's
  * settings files, so the file the agent writes is picked up the moment it lands. It names the one
- * the pane's committed-or-local chip settled on, since the daemon follows whichever file appears. */
-export function setupFixPrompt(repo: RepoInfo, file: string): string {
+ * the pane's committed-or-local chip settled on, since the daemon follows whichever file appears.
+ * `held` is what the pane's form holds, the detector's guess or what was typed over it: the agent
+ * starts from it rather than from nothing, and is told that nothing has run it. */
+export function setupFixPrompt(repo: RepoInfo, file: string, held?: Pick<ToyonConfig, "setup" | "run">): string {
+  const guess = held && ((held.setup?.length ?? 0) > 0 || Object.keys(held.run).length > 0) ? held : null;
   return [
-    `This repo (${repo.name}) has no Toyon settings yet, so Toyon does not know how to install its dependencies or start its dev server.`,
+    guess
+      ? `This repo (${repo.name}) has no Toyon settings yet, only a guess at how it installs its dependencies and starts its dev server.`
+      : `This repo (${repo.name}) has no Toyon settings yet, so Toyon does not know how to install its dependencies or start its dev server.`,
     "",
+    ...(guess
+      ? [
+          `What Toyon has so far${repo.guess ? `, guessed from \`${repo.guess}\`` : ""}, none of it run yet:`,
+          "```json",
+          JSON.stringify({ setup: guess.setup ?? [], run: guess.run }),
+          "```",
+          "Check it against the repo: keep what is right, fix what is wrong, and add what it misses (a second server, a gitignored file a worktree needs).",
+          "",
+        ]
+      : []),
     `Work it out from the repo itself (package manager, scripts, framework, a README) and write \`${file}\` in this shape:`,
     "```json",
     '{ "setup": ["<install command>"], "run": { "web": "<start command>" } }',

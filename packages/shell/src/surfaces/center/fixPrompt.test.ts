@@ -29,6 +29,34 @@ describe("setupFixPrompt", () => {
     // a CLI is something to watch run, and the agent has to be told how the file says so
     expect(text).toContain('"run": { "cli": { "cmd": "<command>", "view": "terminal" } }');
     expect(text).toContain("If the project has nothing to run (a library)");
+    // nothing held, nothing to check: the agent is not told of a guess that is not there
+    expect(text).not.toContain("so far");
+    expect(setupFixPrompt(repo, repo.configFile, { setup: [], run: {} })).toBe(text);
+  });
+
+  test("hands over what the form holds, as a guess nothing has run", () => {
+    const repo: RepoInfo = {
+      id: "r",
+      name: "shop",
+      path: "/p",
+      defaultBranch: "main",
+      config: { setup: ["bun install"], run: { web: "bun run dev" } },
+      configFile: ".toyon/settings.local.json",
+      guess: "package.json",
+      needsSetup: true,
+    };
+    const text = setupFixPrompt(repo, repo.configFile, { setup: ["bun install"], run: { web: "bun run dev" } });
+    expect(text).toContain("only a guess");
+    expect(text).toContain("guessed from `package.json`, none of it run yet");
+    expect(text).toContain('{"setup":["bun install"],"run":{"web":"bun run dev"}}');
+    expect(text).toContain("Check it against the repo");
+    // the rules the file must satisfy are the same with a guess as without
+    expect(text).toContain("write `.toyon/settings.local.json`");
+    expect(text).toContain("Do not start any server yourself");
+    // typed by hand in a repo the detector could not read: held, but from no file
+    const typed = setupFixPrompt({ ...repo, guess: undefined }, repo.configFile, { run: { web: "make serve" } });
+    expect(typed).toContain("What Toyon has so far, none of it run yet");
+    expect(typed).toContain('{"setup":[],"run":{"web":"make serve"}}');
   });
 });
 

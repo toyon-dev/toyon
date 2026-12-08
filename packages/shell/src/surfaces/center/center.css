@@ -190,9 +190,36 @@
     flex: 1;
     min-width: 0;
   }
+  /* what start will run, while the form is folded: a sentence of commands, so a long one wraps
+     with room between its lines for the chips each command sits in */
+  .setup-guess {
+    color: var(--text1);
+    line-height: 1.9;
+  }
   /* the form is over: the actions stand a step clear of the last row's hint */
   .setup-foot {
     margin-top: 8px;
+  }
+  /* the first run's moves: the one to make starts on the edge the title starts on, and a narrow
+     window gives the rest a second line rather than the column's edge */
+  .setup-moves {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--view-gap);
+    min-width: 0;
+  }
+  /* what is beside the point of the row, at its far end */
+  .setup-aside {
+    display: flex;
+    align-items: center;
+    gap: var(--view-gap);
+    margin-left: auto;
+  }
+  /* the fold closes the row: a ghost button's padding hangs into the gutter, so its word ends on
+     the edge the column ends on. On the button, which is where its padding is known. */
+  .setup-fold {
+    margin-right: calc(-1 * var(--btn-pad-x));
   }
   /* the list's last line: the way to add a command on the edge the commands start on, and what
      holds for all of them at the far end, so the two are one line under the list and not two more

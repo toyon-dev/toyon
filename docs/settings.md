@@ -8,7 +8,7 @@ A project's settings are in `.toyon/settings.json`. They list the commands Toyon
 - `.toyon/settings.local.json` or `toyon.local.json` overrides it for you only, and is not committed.
 - Comments and trailing commas are allowed.
 
-The first time you open a project, Toyon guesses the file from `package.json`, asks you to confirm it, and saves it. Without a `dev` or `start` script the guess is empty, and the agent can fill it in.
+The first time you open a project, Toyon guesses the file from `package.json` and shows the commands it found. Press start to save the file and run them. To edit them first, press settings. To have the agent read the project and write the file, press "let the agent work it out". Without a `dev` or `start` script the guess is empty.
 
 Each copy uses the settings file from its own branch, plus your local overrides. A branch that changes the settings is previewed with the new settings before it lands. If the branch has no settings file, the copy uses main's.
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { entryParts, runEntries, tierHint } from "./setupHints.ts";
+import { entryParts, runEntries, startLine, tierHint } from "./setupHints.ts";
 
 describe("a save writes back what the pane does not edit", () => {
   test("a terminal command keeps its view and its rerun through the form", () => {
@@ -65,5 +65,39 @@ describe("tierHint", () => {
     // edited or new: no tier to read yet
     expect(tierHint("api", "node server/other.js", "auto", repo)).toBeNull();
     expect(tierHint("worker", "node worker.js", "auto", repo)).toBeNull();
+  });
+});
+
+describe("startLine", () => {
+  const said = (install: string[], rows: Array<{ name: string; cmd: string }>) =>
+    startLine(install, rows)
+      .map((p) => `${p.join}${p.cmd}`)
+      .join("");
+
+  test("the install lines run in turn, then the servers start together", () => {
+    expect(said(["bun install"], [{ name: "web", cmd: "bun run dev" }])).toBe("bun install, then bun run dev");
+    expect(
+      said(
+        ["bun install", "cp $TOYON_ROOT/dev.db ."],
+        [
+          { name: "web", cmd: "bun run dev" },
+          { name: "api", cmd: "bun run dev:api" },
+        ],
+      ),
+    ).toBe("bun install, then cp $TOYON_ROOT/dev.db ., then bun run dev and bun run dev:api");
+  });
+
+  test("a start with nothing to install leads the line, and a row a save drops is not named", () => {
+    expect(
+      said(
+        [],
+        [
+          { name: "app", cmd: " ./start.sh " },
+          { name: "", cmd: "x" },
+          { name: "job", cmd: "" },
+        ],
+      ),
+    ).toBe("./start.sh");
+    expect(startLine([], [{ name: "web", cmd: "" }])).toEqual([]);
   });
 });

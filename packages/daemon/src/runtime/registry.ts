@@ -72,6 +72,10 @@ export interface Runtime {
   run: ResolvedRun | null;
   /** the worktree's own settings file, watched while its procs run; main's is the repo's watcher */
   configWatch: (() => void) | null;
+  /** a stop of the procs whose kills are still out. `procs` is null from the stop's first line,
+   * so without this a stop in flight reads as a cold worktree, and a start beside it would bring
+   * the new set up while the old one still holds its ports. */
+  halt: Promise<void> | null;
   /** one per non-preview proc, by name: the fixed address its siblings and the shell reach it
    * at. Bound before any proc spawns, kept through sleep, gone with the procs. */
   forwards: Map<string, ProcForwarder>;
@@ -497,6 +501,25 @@ function forwardPorts(forwards: ReadonlyMap<string, ProcForwarder>, except?: str
   return ports;
 }
 
+/** what a restart asked for by name came to */
+export type RestartDid =
+  /** the one proc, under the run the set came up with */
+  | "restarted"
+  /** nothing ran here, or a start was already under way: the set is up fresh */
+  | "started"
+  /** asleep: the set woke */
+  | "woke"
+  /** the run changed since the procs came up: the set came back under the settings as they are */
+  | "resettled"
+  /** a terminal command a person typed into: marked stale and left running */
+  | "held"
+  /** the proc's own setup is still running */
+  | "preparing"
+  /** the worktree's setup is still running */
+  | "setup"
+  /** not among this worktree's procs */
+  | "absent";
+
 /** the worktree among `ids` a tab showed longest ago; a spare, never shown, goes first */
 export function oldestViewed(ids: string[], state: Pick<StateStore, "worktree">): WorktreeInfo | undefined {
   return ids
@@ -869,6 +892,7 @@ export class RuntimeRegistry {
       cfg: null,
       run: null,
       configWatch: null,
+      halt: null,
       forwards: new Map(),
       shared: new Set(),
       borrowed: new Set(),
@@ -1352,8 +1376,84 @@ export class RuntimeRegistry {
     proxy?.stop();
     this.stopForwards(rt);
     this.returnLease(id);
-    await procs?.stopAll();
+    if (procs) {
+      const halt = procs.stopAll().finally(() => {
+        if (rt.halt === halt) rt.halt = null;
+      });
+      rt.halt = halt;
+      await halt;
+    }
     this.recordGroups(id);
+  }
+
+  /** whether the worktree's setup is still running: nothing starts here until it is through */
+  isSettingUp(id: string): boolean {
+    return this.settingUp.has(id);
+  }
+
+  /** whether the worktree's procs are between two states: a stop whose kills are out, or a start
+   * still spawning. A proc missing meanwhile is on its way, not gone. */
+  settling(id: string): boolean {
+    return !!this.runtimes.get(id)?.halt || this.starting.has(id);
+  }
+
+  /** Restart one proc of the worktree's own because someone asked for it by name: the agent,
+   * through its tool. `said` is the line for the proc's log, why it is going down. Mostly that is
+   * the supervisor's restart of the one proc. It is the whole set instead where one proc alone
+   * would be wrong: nothing runs yet or the worktree is asleep (one proc up alone is a worktree
+   * half awake), or the run its settings resolve to has changed since the procs came up (one proc
+   * restarted alone keeps the command line it was spawned with, so the set comes back under the
+   * settings as they are, which is what the file's watcher does a moment later anyway). A start or
+   * a stop already under way is waited out first and never doubled. Says which happened; what the
+   * proc came to afterwards is the caller's to watch. */
+  async restartProc(id: string, name: string, said: string): Promise<RestartDid> {
+    if (this.settingUp.has(id)) return "setup";
+    let joined = false;
+    for (;;) {
+      const halt = this.runtimes.get(id)?.halt;
+      if (halt) {
+        // a kill that failed is the stop's own to report; what matters here is that it is over
+        await halt.catch(() => {});
+      } else if (this.starting.has(id)) {
+        joined = true;
+        await Bun.sleep(PREVIEW_POLL_MS);
+      } else break;
+    }
+    const wt = this.deps.state.worktree(id);
+    const repo = wt && this.deps.state.repos.find((r) => r.id === wt.repoId);
+    if (!wt || !repo) return "absent";
+    const say = () => this.deps.hub.emit("log", id, name, said);
+    const whole = async (did: RestartDid, bring: () => Promise<void>): Promise<RestartDid> => {
+      say();
+      await bring();
+      return this.runs(id, name) ? did : "absent";
+    };
+    const rt = this.runtimes.get(id);
+    if (!rt?.procs) return whole("started", () => this.wake(id));
+    // a file that will not read keeps the procs as they are, as the watcher does
+    if (!configFor(wt, repo).reason && this.runChanged(wt, repo)) {
+      return whole("resettled", () => this.stopProcs(id).then(() => this.wake(id)));
+    }
+    if (rt.procs.asleep) {
+      const procs = rt.procs;
+      return whole("woke", async () => {
+        await this.wake(id);
+        // no preview port was free for it: still asleep, and nothing came up
+        if (procs.asleep) throw new UserError("this worktree is asleep and no preview port is free to wake it");
+      });
+    }
+    const st = rt.procs.states().find((p) => p.name === name);
+    if (!st) return "absent";
+    if (st.status === "preparing") return "preparing";
+    // the start waited out above spawned it a moment ago: that run is the fresh one
+    if (joined) return "started";
+    if (rt.procs.inHand(name)) {
+      rt.procs.rerun(name);
+      return "held";
+    }
+    say();
+    await rt.procs.restart(name);
+    return "restarted";
   }
 
   /** stop everything for a worktree and forget it */
@@ -1545,7 +1645,7 @@ export class RuntimeRegistry {
     } else if (stream === SHELL_STREAM) await rt?.shell?.kill();
     // asleep, the restart someone asked for in a proc's tab is the wake of the whole set
     else if (rt?.procs?.asleep) await this.wake(id);
-    else rt?.procs?.restart(stream);
+    else await rt?.procs?.restart(stream);
   }
 
   recentLogs(id: string): LogLine[] {

@@ -21,7 +21,7 @@ Sign in to an agent from the chat, with that agent's account. MCP servers run th
 
 ## Tools
 
-Toyon gives each agent five tools over MCP.
+Toyon gives each agent six tools over MCP.
 
 | Tool | What it does |
 |---|---|
@@ -29,6 +29,7 @@ Toyon gives each agent five tools over MCP.
 | [`handoff`](#handoff) | Proposes splitting work into tasks, each for a chat. |
 | [`own`](#own) | Starts the copy's own instance of a shared command. |
 | [`stop`](#stop) | Stops the turn of a chat started from one of this chat's tasks. |
+| [`restart`](#restart) | Restarts one of the copy's run commands. |
 | [`screenshot`](#screenshot) | Takes a picture of the copy's preview. |
 
 An agent gets the tools if it announces HTTP MCP support when a session starts. Claude Code and Codex do. Who can call the tools is in [trust.md](trust.md).
@@ -101,6 +102,21 @@ Stops the running turn of a chat that was started from one of this chat's tasks.
 - The chat and its copy stay. A message already queued there runs next, as after any stop.
 - It cannot stop a chat that a task was sent to, or any other chat. Stop those yourself.
 - It cannot archive a chat.
+
+### `restart`
+
+Restarts one run command of the copy, by its name in the settings file. The agent gives a reason.
+
+- The agent calls it for a change the running command does not pick up by reloading: startup code, a changed config, the server's own source.
+- The row in the chat shows the command and the reason.
+- The agent waits up to 45 seconds. It is told that the command answers on its port again, or that it did not come back, with the last lines the command printed.
+- A terminal command is run again. If you typed into it, Toyon leaves it running and offers you the rerun in the top bar.
+- If the copy is asleep or has not started, all its commands start.
+- If the settings file changed since the commands started, all of them restart with the new settings. A command you just added to the file starts this way.
+- A shared command that runs on main is not restarted. The agent calls [`own`](#own) first.
+- It does not run `setup` and does not reload your preview.
+- In a new project with no settings file yet, it is refused. Toyon starts the commands once the agent writes the file.
+- It is refused in plan mode.
 
 ### `screenshot`
 

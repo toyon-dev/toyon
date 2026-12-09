@@ -283,8 +283,19 @@ export class FakeProcs {
     return this.groups().map((g) => g.pgid);
   }
   restarts: string[] = [];
-  restart(name: string) {
+  /** what a restart leaves a proc as, by name; up again when a test says nothing */
+  fate = new Map<string, Partial<ProcState>>();
+  async restart(name: string): Promise<void> {
     this.restarts.push(name);
+    const s = this.states_.find((p) => p.name === name);
+    if (!s) return;
+    Object.assign(s, { status: "running", exitCode: undefined, stale: undefined, detail: undefined });
+    Object.assign(s, this.fate.get(name));
+  }
+  /** a live terminal run a test said a person typed into */
+  inHand(name: string): boolean {
+    const s = this.states_.find((p) => p.name === name);
+    return s?.view === "terminal" && s.status === "running" && this.typed.has(name);
   }
   stops: string[] = [];
   async stop(name: string) {

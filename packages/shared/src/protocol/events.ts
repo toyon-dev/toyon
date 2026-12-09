@@ -59,6 +59,11 @@ export const OWN_TOOL = "own";
  * nothing and the stopped chat offers the way on; that chat's stopped row says who asked and why. */
 export const STOP_TOOL = "stop";
 
+/** The agent asks Toyon to restart one run command of its own worktree, for a change the running
+ * command's own reload cannot pick up, and is told whether the command came back. No card: a
+ * restart loses nothing a press does not bring back, and the call's row says what and why. */
+export const RESTART_TOOL = "restart";
+
 /** The agent asks Toyon for a picture of its worktree's preview, drawn by the page in the tab that
  * has it on screen. No card: it reads what the person is already looking at and changes nothing
  * but, with a path, which page that is. The call's row carries the picture. */

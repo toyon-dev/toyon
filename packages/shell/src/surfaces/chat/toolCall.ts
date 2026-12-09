@@ -6,6 +6,7 @@ import {
   isWrittenKind,
   mcpTool,
   OWN_TOOL,
+  RESTART_TOOL,
   SHELL_TOOL,
   SHOT_TOOL,
   type Span,
@@ -103,6 +104,8 @@ const NAME_ICON = new Map<string, IconName>([
   [OWN_TOOL, "run"],
   // the stop tool presses another chat's stop: the stop button's glyph, as on the row it leaves there
   [STOP_TOOL, "stop"],
+  // the restart tool starts a command over: the glyph the preview's reload wears
+  [RESTART_TOOL, "reload"],
   // the screenshot tool looks at the preview: the glyph of seeing a thing as it stands
   [SHOT_TOOL, "eye"],
   // the other half of ExitPlanMode, which the adapter kinds as a mode switch
@@ -141,6 +144,15 @@ function ownWords(call: ToolCall): string {
 function stopWords(call: ToolCall): string {
   const named = field(call, "worktree").trim();
   return named ? `stop ${named}` : "stop a worktree";
+}
+
+/** which command the restart tool was asked to start over and why, as the row's line: the
+ * reason is the agent's own sentence, and this row is the only place the person reads it */
+function restartWords(call: ToolCall): string {
+  const name = field(call, "name").trim();
+  const reason = field(call, "reason").trim();
+  if (!name) return "restart a command";
+  return reason ? `restart ${name}: ${reason}` : `restart ${name}`;
 }
 
 /** what the screenshot tool took a picture of, as the row's line: the picture itself is drawn
@@ -437,6 +449,8 @@ export function toolLabel(call: ToolCall, roots: string[] = []): ToolRowText {
   const owning = call.name === OWN_TOOL ? ownWords(call) : "";
   // the stop tool's line is the worktree it stops; its reason is the stopped chat's to show
   const stopping = call.name === STOP_TOOL ? stopWords(call) : "";
+  // the restart tool's line is the command and the reason the agent gave for starting it over
+  const restarting = call.name === RESTART_TOOL ? restartWords(call) : "";
   // the screenshot tool's line is what it is a picture of; its `path` is a page, not a file
   const shot = call.name === SHOT_TOOL ? shotWords(call) : "";
   const v =
@@ -448,7 +462,8 @@ export function toolLabel(call: ToolCall, roots: string[] = []): ToolRowText {
     query ||
     reason ||
     owning ||
-    stopping;
+    stopping ||
+    restarting;
   // An MCP server's tool arrives with no kind and its wire name for a title (`mcp__Amplitude__
   // search_amp_entities`), which the adapter never replaces with words. The row reads it as two: the
   // server where the tool's name would go, and the tool's own name as words where the path or

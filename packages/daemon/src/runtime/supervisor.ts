@@ -1,5 +1,5 @@
 import { applyLog, type LogLine, type ProcState } from "@toyon/shared";
-import { fireAndForget, took } from "../core/log.ts";
+import { fireAndForget, log, took } from "../core/log.ts";
 import { LineSplitter, type LogEvent } from "./lines.ts";
 import { listeningPorts, portFromLogs, reachableHost } from "./listeners.ts";
 import { allocatePort, releasePort } from "./ports.ts";
@@ -52,15 +52,17 @@ export interface ManagedProc {
    * like the ring */
   prelude: string;
   /** a restart's kill is in flight and its spawn follows; a second restart would spawn a second
-   * process beside it */
-  respawning: boolean;
+   * process beside it, so it is handed this one instead. Settles once the new run is spawned or
+   * the restart was called off. */
+  respawn?: Promise<void>;
   /** the size a tab last asked for. A dead pty takes no resize, and a proc not yet spawned has
    * none, so the next spawn reads it here. */
   cols?: number;
   rows?: number;
   /** a tab has opened this proc's stream at least once, so the size above is a real one */
   seen: boolean;
-  /** a terminal command's own lines from the run that stands, for what the agent is told */
+  /** the proc's own lines from the run that stands, for what the agent is told: the worktree's
+   * ring is every proc's and every run's, and cannot say which lines the run on screen printed */
   ran: LogLine[];
   /** a first tab found a finished run drawn for another size and is waiting for its own to
    * settle: the run it found, and the timer that has it run again */
@@ -76,7 +78,6 @@ function place(state: ProcState, env: Record<string, string>): ManagedProc {
     lastStart: 0,
     handInput: false,
     prelude: "",
-    respawning: false,
     seen: false,
     ran: [],
   };
@@ -264,13 +265,13 @@ export class WorktreeProcs {
       // a spawn failure (cwd removed, the ffi lib missing) has no exit to wait for
       mp.state.status = "crashed";
       this.onProc({ ...mp.state });
-      this.pushLine(name, `failed to start: ${e instanceof Error ? e.message : String(e)}`);
+      this.take(mp, [{ line: `failed to start: ${e instanceof Error ? e.message : String(e)}`, retract: 0 }]);
       return;
     }
     mp.state.pid = mp.pty?.pid;
     this.onProc({ ...mp.state });
     // "running" once the port accepts connections, or a diagnosis when it never does
-    if (!terminal) fireAndForget(name, this.pollPort(mp), "port poll");
+    if (!terminal && mp.pty) fireAndForget(name, this.pollPort(mp, mp.pty), "port poll");
   }
 
   private handleExit(mp: ManagedProc, pty: PtyStream, code: number) {
@@ -294,7 +295,7 @@ export class WorktreeProcs {
       this.onProc({ ...mp.state });
       // The files changed under this run and it was left going for the person in it. They have
       // ended it, so nothing is held back any longer: the run they were owed starts now.
-      if (held) this.restart(name);
+      if (held) fireAndForget(name, this.restart(name), "rerun after a held run ended");
       return;
     }
     mp.state.status = code === 0 ? "stopped" : "crashed";
@@ -314,14 +315,21 @@ export class WorktreeProcs {
     }
   }
 
-  private async pollPort(mp: ManagedProc) {
+  /** `pty` is the run this poll was started for. A restart spawns another on the same port with
+   * a poll of its own, and this one stops there: carried on, its deadline would be read against a
+   * run that began later, and a port the dying run still held would mark the proc `running`
+   * between the kill and the spawn, which the respawn reads as someone else having started it. */
+  private async pollPort(mp: ManagedProc, pty: PtyStream) {
     // the deadline is in polls of the slow cadence, so a test's `pollAttempts` and the "after 60s"
     // in the diagnosis keep their meaning while the first seconds poll faster
     const deadline = Date.now() + (this.opts.pollAttempts ?? POLL_ATTEMPTS) * POLL_INTERVAL_MS;
     const started = Date.now();
+    const current = () => !this.stopped && mp.pty === pty && mp.state.status === "starting";
     while (Date.now() < deadline) {
-      if (this.stopped || mp.state.status !== "starting") return;
+      if (!current()) return;
       const host = await reachableHost(mp.state.port);
+      // the probe takes time; the run may have been replaced or stopped underneath it
+      if (!current()) return;
       if (host) {
         mp.state.host = host;
         mp.state.status = "running";
@@ -330,15 +338,16 @@ export class WorktreeProcs {
       }
       await Bun.sleep(Date.now() - started < FAST_POLL_WINDOW_MS ? FAST_POLL_MS : POLL_INTERVAL_MS);
     }
-    await this.diagnose(mp);
+    await this.diagnose(mp, pty);
   }
 
   /** The deadline passed with nothing on $PORT. Left alone that is "starting" forever, which is
    * how a dev server that takes its port from a flag (vite) looked exactly like a slow boot. Ask
    * the OS what this process group bound: if it is up on another port, follow it and say so; if it
    * bound nothing, say that instead of spinning. */
-  private async diagnose(mp: ManagedProc) {
-    if (this.stopped || mp.state.status !== "starting") return;
+  private async diagnose(mp: ManagedProc, pty: PtyStream) {
+    const current = () => !this.stopped && mp.pty === pty && mp.state.status === "starting";
+    if (!current()) return;
     const { name, port, pid } = mp.state;
     let found = pid ? ((await listeningPorts(pid)).find((l) => l.port !== port) ?? null) : null;
     if (!found) {
@@ -350,11 +359,13 @@ export class WorktreeProcs {
         if (host) found = { host, port: logged };
       }
     }
-    // the probes take time; the proc may have crashed or been stopped underneath them
-    if (this.stopped || mp.state.status !== "starting") return;
+    // the probes take time; the proc may have crashed, been stopped or been restarted underneath them
+    if (!current()) return;
     if (found) {
+      const host = (await reachableHost(found.port)) ?? found.host;
+      if (!current()) return;
       mp.state.boundPort = found.port;
-      mp.state.host = (await reachableHost(found.port)) ?? found.host;
+      mp.state.host = host;
       mp.state.status = "running";
       mp.state.detail =
         `ignoring $PORT: listening on :${found.port}, not the :${port} Toyon assigned. The preview follows ` +
@@ -399,7 +410,7 @@ export class WorktreeProcs {
     const timer = setTimeout(() => {
       mp.fit = undefined;
       if (this.stopped || this.procs.get(name) !== mp) return;
-      if (mp.pty === found && mp.state.status === "stopped") this.restart(name);
+      if (mp.pty === found && mp.state.status === "stopped") fireAndForget(name, this.restart(name), "rerun to fit");
     }, FIT_SETTLE_MS);
     mp.fit = { pty: found, timer };
   }
@@ -421,7 +432,7 @@ export class WorktreeProcs {
     if (preparing(mp)) return { snapshot: mp.prelude, alive: true };
     if (!pty) return { snapshot: "", alive: false };
     const finished = mp.state.view === "terminal" && mp.state.status === "stopped" && !pty.alive;
-    if (first && finished && !fits && !this.asleep && !mp.respawning) {
+    if (first && finished && !fits && !this.asleep && !mp.respawn) {
       this.settle(mp, pty);
       return { snapshot: "", alive: true };
     }
@@ -435,18 +446,25 @@ export class WorktreeProcs {
   rerun(name: string): "rerun" | "stale" | null {
     const mp = this.procs.get(name);
     if (mp?.state.view !== "terminal" || this.stopped || this.asleep) return null;
-    if (preparing(mp) || mp.respawning || mp.state.status === "crashed") return null;
-    if (mp.pty?.alive && mp.handInput) {
+    if (preparing(mp) || mp.respawn || mp.state.status === "crashed") return null;
+    if (this.inHand(name)) {
       if (mp.state.stale) return null;
       mp.state.stale = true;
       this.onProc({ ...mp.state });
       return "stale";
     }
-    this.restart(name);
+    fireAndForget(name, this.restart(name), "rerun");
     return "rerun";
   }
 
-  /** the last lines of a terminal command's current run, oldest first */
+  /** whether a person is in a terminal command's live run: they typed into it and it has not
+   * ended, so it is theirs to end or to run again */
+  inHand(name: string): boolean {
+    const mp = this.procs.get(name);
+    return mp?.state.view === "terminal" && !!mp.pty?.alive && mp.handInput;
+  }
+
+  /** the last lines of a proc's current run, oldest first */
   runTail(name: string, limit: number): string[] {
     return (this.procs.get(name)?.ran ?? []).slice(-limit).map((l) => l.line);
   }
@@ -475,34 +493,40 @@ export class WorktreeProcs {
     releasePort(mp.state.port);
   }
 
-  restart(name: string) {
+  /** Kill the proc and spawn it again in its place: same port, same env, same tab. Settles once
+   * the new run is spawned, or the restart was called off (nothing to restart, or the proc was put
+   * to sleep, dropped or stopped while the kill ran). Never rejects: a caller that does not wait
+   * loses nothing by ignoring it. */
+  restart(name: string): Promise<void> {
     const mp = this.procs.get(name);
     // asleep, every proc comes back together through wake(): one up on its own would be a copy
     // half awake, which no tier the policy reads has a word for. A preparing proc has nothing to
     // restart yet; its setup's end spawns it.
+    if (!mp || this.asleep || preparing(mp)) return Promise.resolve();
     // One restart at a time: a second while the first one's kill is in flight would spawn a
     // second process beside the first, and nothing would hold the one that lost the place.
-    if (!mp || this.asleep || preparing(mp) || mp.respawning) return;
+    if (mp.respawn) return mp.respawn;
     mp.restarts = 0;
     if (mp.state.status === "crashed") {
       this.spawnProc(mp);
-      return;
+      return Promise.resolve();
     }
     // an unreachable proc is still alive: it goes through the kill like a running one below
     // mark stopped first so the exit handler doesn't schedule a crash-restart
     mp.state.status = "stopped";
-    mp.respawning = true;
     const respawn = async () => {
       try {
         await this.killProc(mp);
       } finally {
-        mp.respawning = false;
+        mp.respawn = undefined;
       }
       // put to sleep or dropped while the kill ran: whoever did that decides what runs next
       if (this.stopped || this.asleep || this.procs.get(name) !== mp || mp.state.status !== "stopped") return;
       this.spawnProc(mp);
     };
-    fireAndForget(name, respawn(), "proc restart");
+    // said here, so the promise handed out never rejects and a caller that does not wait owes it nothing
+    mp.respawn = respawn().catch((e) => log.warn(name, "proc restart failed", e));
+    return mp.respawn;
   }
 
   private async killProc(mp: ManagedProc): Promise<void> {
@@ -576,12 +600,11 @@ export class WorktreeProcs {
     return [...this.procs.values()].map((p) => ({ ...p.state }));
   }
 
-  /** a proc's completed lines into the worktree's ring, and a terminal command's into its own */
+  /** a proc's completed lines into the worktree's ring, and into its own run's */
   private take(mp: ManagedProc, events: LogEvent[]) {
     const { name } = mp.state;
     for (const ev of events) {
       this.pushLine(name, ev.line, ev.retract);
-      if (mp.state.view !== "terminal") continue;
       mp.ran = applyLog(mp.ran, name, ev.line, ev.retract);
       if (mp.ran.length > RUN_LINES) mp.ran.shift();
     }

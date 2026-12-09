@@ -518,6 +518,12 @@ describe("SYSTEM_APPEND", () => {
     // the object form of a run command, and the tool that moves one here ahead of an edit
     expect(SYSTEM_APPEND).toContain('"from": "copy"');
     expect(SYSTEM_APPEND).toContain("call the `own` tool when you have one");
+    // the tool that starts a run command over, and when not to reach for it
+    expect(SYSTEM_APPEND).toContain(
+      "call the `restart` tool when you have one, with the command's name and the reason",
+    );
+    expect(SYSTEM_APPEND).toContain("the running command's own reload cannot pick up");
+    expect(SYSTEM_APPEND).toContain("not after every edit. It says whether the command came back.");
     // the stop of a piece's worktree is the agent's; any other stop and the archive are not
     expect(SYSTEM_APPEND).toContain("call the `stop` tool when you have one, with the reason");
     expect(SYSTEM_APPEND).toContain("archiving one, is the user's to do in Toyon");

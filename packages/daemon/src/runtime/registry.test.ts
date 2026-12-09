@@ -1243,3 +1243,152 @@ describe("process group ledger", () => {
     expect(state.bootAt).toBe("b2");
   });
 });
+
+describe("a restart asked for by name", () => {
+  const cliRepo: RepoInfo = {
+    ...repo,
+    config: { run: { web: "true", cli: { cmd: "cargo run -- demo.txt", view: "terminal" } } },
+  };
+  /** every line a proc's log was given, as the shell would be sent it */
+  const logged = (hub: Hub) => {
+    const lines: Array<[string, string, string]> = [];
+    hub.on("log", (id, proc, line) => lines.push([id, proc, line]));
+    return lines;
+  };
+
+  test("restarts the one proc and says why on its log", async () => {
+    const { registry, procs, hub } = make();
+    await registry.start(wt, repo);
+    const lines = logged(hub);
+    expect(await registry.restartProc(wt.id, "web", "restarting: the agent asked (new system)")).toBe("restarted");
+    expect(procs.get(wt.id)!.restarts).toEqual(["web"]);
+    // its sibling ran on: nothing was started a second time
+    expect(procs.get(wt.id)!.started.map((p) => p.name)).toEqual(["api", "web"]);
+    expect(lines).toEqual([[wt.id, "web", "restarting: the agent asked (new system)"]]);
+  });
+
+  test("with nothing running, the worktree's procs start", async () => {
+    const { registry, procs } = make();
+    expect(await registry.restartProc(wt.id, "web", "why")).toBe("started");
+    expect(procs.get(wt.id)!.started.map((p) => p.name)).toEqual(["api", "web"]);
+    expect(procs.get(wt.id)!.restarts).toEqual([]);
+  });
+
+  test("a name the run does not have is absent, cold or up", async () => {
+    const { registry, procs } = make();
+    expect(await registry.restartProc(wt.id, "nope", "why")).toBe("absent");
+    expect(await registry.restartProc(wt.id, "nope", "why")).toBe("absent");
+    expect(procs.get(wt.id)!.restarts).toEqual([]);
+    expect(await registry.restartProc("gone", "web", "why")).toBe("absent");
+  });
+
+  test("asleep, the whole set wakes and no proc is restarted alone", async () => {
+    const { registry, procs } = make();
+    await registry.start(wt, repo);
+    await registry.sleep(wt.id, "nobody looked");
+    expect(await registry.restartProc(wt.id, "web", "why")).toBe("woke");
+    expect(registry.isAsleep(wt.id)).toBe(false);
+    expect(procs.get(wt.id)!.restarts).toEqual([]);
+  });
+
+  test("a run that changed since the procs came up brings the set back under it, asleep or awake", async () => {
+    for (const asleep of [false, true]) {
+      const { registry, procs, state } = make({ repo: { ...repo } });
+      await registry.start(wt, repo);
+      const before = procs.get(wt.id)!;
+      if (asleep) await registry.sleep(wt.id, "nobody looked");
+      state.requireRepo(repo.id).config = { run: { api: "true", web: "bun dev", jobs: "bun jobs.ts" } };
+      // a command the file has only just named is started by asking for it
+      expect(await registry.restartProc(wt.id, "jobs", "why")).toBe("resettled");
+      const after = procs.get(wt.id)!;
+      expect(after).not.toBe(before);
+      expect(before.stopped).toBe(true);
+      expect(after.started.map((p) => [p.name, p.command])).toEqual([
+        ["api", "true"],
+        ["jobs", "bun jobs.ts"],
+        ["web", "bun dev"],
+      ]);
+      expect(registry.isAsleep(wt.id)).toBe(false);
+      cleanup();
+    }
+    cleanup = () => {};
+  });
+
+  test("a settings change that moves no command restarts the one proc", async () => {
+    const { registry, procs, state } = make({ repo: { ...repo } });
+    await registry.start(wt, repo);
+    state.requireRepo(repo.id).config = { ...repo.config, check: "bun test" };
+    expect(await registry.restartProc(wt.id, "web", "why")).toBe("restarted");
+    expect(procs.get(wt.id)!.stopped).toBe(false);
+    expect(procs.get(wt.id)!.restarts).toEqual(["web"]);
+  });
+
+  test("a proc whose own setup is running, and a worktree whose setup is, are left to it", async () => {
+    const { registry, procs } = make();
+    await registry.start(wt, repo);
+    registry.preparing(wt.id, "db", "postgres", "setup: createdb");
+    expect(await registry.restartProc(wt.id, "db", "why")).toBe("preparing");
+    registry.markSetup(wt.id, true);
+    expect(registry.isSettingUp(wt.id)).toBe(true);
+    expect(await registry.restartProc(wt.id, "web", "why")).toBe("setup");
+    expect(procs.get(wt.id)!.restarts).toEqual([]);
+  });
+
+  test("a terminal run someone typed into is marked stale and left running", async () => {
+    const { registry, procs, hub } = make({ repo: cliRepo });
+    await registry.start(wt, cliRepo);
+    const lines = logged(hub);
+    procs.get(wt.id)!.typed.add("cli");
+    expect(await registry.restartProc(wt.id, "cli", "why")).toBe("held");
+    expect(await registry.restartProc(wt.id, "cli", "why")).toBe("held");
+    expect(procs.get(wt.id)!.restarts).toEqual([]);
+    expect(procs.get(wt.id)!.reruns).toEqual([]);
+    expect(
+      procs
+        .get(wt.id)!
+        .states()
+        .find((p) => p.name === "cli")?.stale,
+    ).toBe(true);
+    // nothing went down, so nothing is said to have
+    expect(lines).toEqual([]);
+    // one nobody typed into is run again
+    procs.get(wt.id)!.typed.clear();
+    expect(await registry.restartProc(wt.id, "cli", "why")).toBe("restarted");
+    expect(procs.get(wt.id)!.restarts).toEqual(["cli"]);
+  });
+
+  test("a stop whose kills are still out is waited for, so no second set comes up beside it", async () => {
+    const { registry, procs } = make();
+    await registry.start(wt, repo);
+    const old = procs.get(wt.id)!;
+    let release = () => {};
+    const killed = new Promise<void>((r) => {
+      release = r;
+    });
+    const stopAll = old.stopAll.bind(old);
+    old.stopAll = async () => {
+      await killed;
+      await stopAll();
+    };
+    const stop = registry.stopProcs(wt.id);
+    expect(registry.settling(wt.id)).toBe(true);
+    const asked = registry.restartProc(wt.id, "web", "why");
+    await Bun.sleep(30);
+    expect(procs.get(wt.id)).toBe(old);
+    release();
+    await stop;
+    expect(await asked).toBe("started");
+    expect(procs.get(wt.id)).not.toBe(old);
+    expect(registry.settling(wt.id)).toBe(false);
+  });
+
+  test("a start already under way is joined, and its fresh proc is not restarted again", async () => {
+    const { registry, procs } = make();
+    const starting = registry.start(wt, repo);
+    expect(registry.settling(wt.id)).toBe(true);
+    expect(await registry.restartProc(wt.id, "web", "why")).toBe("started");
+    await starting;
+    expect(procs.get(wt.id)!.restarts).toEqual([]);
+    expect(procs.get(wt.id)!.started.map((p) => p.name)).toEqual(["api", "web"]);
+  });
+});

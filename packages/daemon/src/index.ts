@@ -90,6 +90,7 @@ import { OwnTool } from "./worktrees/own.ts";
 import { PrService } from "./worktrees/prs.ts";
 import { RefSearch } from "./worktrees/refs.ts";
 import { TerminalRerun } from "./worktrees/rerun.ts";
+import { RestartTool } from "./worktrees/restart.ts";
 import { WorktreeService } from "./worktrees/service.ts";
 import { StopTool } from "./worktrees/stop.ts";
 import { ArchiveSweep, archiveAfterFrom } from "./worktrees/sweep.ts";
@@ -343,6 +344,8 @@ tools.add(new OwnTool({ state, own: (id, names) => worktrees.ownProcs(id, names,
 // the turn of a worktree made from a chat's piece, stopped from that chat; its row rings, since
 // nobody looking at it asked
 tools.add(new StopTool({ state, agentFor: (id) => runtime.agentFor(id) }));
+// one run command of a worktree's own restarted when its own reload cannot pick a change up
+tools.add(new RestartTool({ state, runtime, unpark: (id) => worktrees.startPreview(id) }));
 // before the server: its agentStatus listener has to run ahead of the one that broadcasts the rows
 const turns = new TurnService({
   state,

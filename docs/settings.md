@@ -76,7 +76,7 @@ If it is the [`preview`](#keys) command, it is shown in a terminal where the pre
 - When it exits, its output stays on screen. The top bar shows the exit code.
 - Toyon runs it again when a turn ends with changed files, and when you save a file in the editor. Each run starts on a cleared screen.
 - If you typed into the command, Toyon leaves it running. The top bar shows "Files changed since this started." and a "rerun" button.
-- <kbd>⌘R</kbd> runs it again at any time.
+- <kbd>⌘R</kbd> runs it again at any time. The agent can run it again with its [`restart`](agents.md#restart) tool.
 - The terminal draws pictures the command prints: a PNG, JPEG or GIF as an iTerm2 inline image, or a sixel picture. A command that prints its screenshots shows them after every run. An inline image must give its `size` in bytes, as `imgcat` does.
 - After a reload, the terminal shows the last 8 MB the run printed. Pictures count toward that.
 - For a command that watches files itself, such as `cargo watch -x run`, set `"rerun": false`.

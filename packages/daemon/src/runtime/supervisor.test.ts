@@ -461,6 +461,62 @@ describe("WorktreeProcs terminal commands", () => {
     for (const pid of pids) expect(alive(pid)).toBe(false);
   }, 10_000);
 
+  test("a restart settles once the new run is spawned, and a second one meanwhile is the same restart", async () => {
+    const procs = new WorktreeProcs(process.cwd(), noop, noop);
+    const first = (await procs.start("cli", "sleep 30", {}, { view: "terminal" })).pid;
+    const one = procs.restart("cli");
+    expect(procs.restart("cli")).toBe(one);
+    await one;
+    // nobody had to wait for a state to go out: the run that stands is the new one
+    expect(procs.states()[0]).toMatchObject({ status: "running" });
+    expect(procs.states()[0]?.pid).not.toBe(first);
+    // nothing to restart settles at once
+    await procs.restart("nope");
+    await procs.stopAll();
+  }, 10_000);
+
+  test("a restart of a proc still starting gives the new run its own deadline", async () => {
+    // nothing ever listens, so each run is `unreachable` three seconds after its own spawn
+    const { procs, state } = watched(6);
+    await procs.start("web", "sleep 30");
+    await Bun.sleep(2000);
+    await procs.restart("web");
+    // past the first run's deadline: the poll started for it must not read it against this run
+    await Bun.sleep(2200);
+    expect(state().status).toBe("starting");
+    expect(await until(() => state().status === "unreachable", 3000)).toBe(true);
+    await procs.stopAll();
+  }, 15_000);
+
+  test("a terminal run someone typed into is in hand until it ends", async () => {
+    const procs = new WorktreeProcs(process.cwd(), noop, noop);
+    await procs.start("web", "sleep 30");
+    await procs.start("cli", "cat", {}, { view: "terminal" });
+    expect(procs.inHand("cli")).toBe(false);
+    procs.write("cli", "x");
+    procs.write("web", "x");
+    expect(procs.inHand("cli")).toBe(true);
+    // a page command has no run to leave a person in, and no rerun to hold back
+    expect(procs.inHand("web")).toBe(false);
+    expect(procs.inHand("nope")).toBe(false);
+    await procs.stop("cli");
+    expect(procs.inHand("cli")).toBe(false);
+    await procs.stopAll();
+  }, 10_000);
+
+  test("every proc keeps the lines of the run that stands, a page command's too", async () => {
+    const procs = new WorktreeProcs(process.cwd(), noop, noop);
+    await procs.start("web", "echo run-$$; sleep 30");
+    expect(await until(() => procs.runTail("web", 5).length === 1)).toBe(true);
+    const [first] = procs.runTail("web", 5);
+    expect(first).toMatch(/^run-\d+$/);
+    await procs.restart("web");
+    // the last run's lines went with it: what is quoted is what this run printed
+    expect(await until(() => procs.runTail("web", 5).length === 1 && procs.runTail("web", 5)[0] !== first)).toBe(true);
+    expect(procs.recentLogs().filter((l) => l.proc === "web").length).toBe(2);
+    await procs.stopAll();
+  }, 10_000);
+
   test("a size asked of a finished run is the next run's size", async () => {
     const { procs, data, state } = watched();
     await procs.start("cli", "stty size", {}, { view: "terminal" });

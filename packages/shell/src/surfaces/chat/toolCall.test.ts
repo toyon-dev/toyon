@@ -557,6 +557,13 @@ describe("toolLabel", () => {
       toolLabel({ name: "stop", title: "stop", input: { worktree: "Sticky header", reason: "on hold" } }),
     ).toMatchObject({ name: "", icon: "stop", hint: "stop Sticky header" });
     expect(toolLabel({ name: "stop", title: "stop", input: {} }).hint).toBe("stop a worktree");
+    // the restart tool starts a command over: the reload glyph, and the line carries the reason,
+    // which this row is the only place to read
+    expect(
+      toolLabel({ name: "restart", title: "restart", input: { name: "web", reason: "a new system was added" } }),
+    ).toMatchObject({ name: "", icon: "reload", hint: "restart web: a new system was added" });
+    expect(toolLabel({ name: "restart", title: "restart", input: { name: "web" } }).hint).toBe("restart web");
+    expect(toolLabel({ name: "restart", title: "restart", input: {} }).hint).toBe("restart a command");
     // the screenshot tool looks at the preview: the eye, and the line says what it is a picture
     // of, with its path read as a page and never as a file
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: {} })).toMatchObject({

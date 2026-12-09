@@ -81,7 +81,7 @@ The rules match the text of the command. A command written differently could get
 
 ## Tools Toyon gives agents
 
-Toyon gives each agent five tools over MCP: `worktrees`, `handoff`, `own`, `stop` and `screenshot`. What they do is in [agents.md](agents.md). This section covers who can call them and what they are limited to.
+Toyon gives each agent six tools over MCP: `worktrees`, `handoff`, `own`, `stop`, `restart` and `screenshot`. What they do is in [agents.md](agents.md). This section covers who can call them and what they are limited to.
 
 Access:
 
@@ -97,6 +97,7 @@ Limits:
 - `handoff` only proposes. Nothing starts until you approve. A chat started from it uses the proposing chat's permission mode. If that mode is plan, the new chat starts in auto mode.
 - `own` starts a command in the copy. It is refused in plan mode.
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
+- `restart` restarts a run command of the calling chat's copy, or starts that copy's commands when they are not running. It runs only commands the settings file names, and never a shared command on main. It changes no files. It is refused in plan mode, and in a new project with no settings file yet.
 - `screenshot` gives the agent a picture of its chat's preview as it is in your browser, with what you typed into the page. The agent can call it at any time, and each call is a row in the chat with the picture under it. It can open another page of the same preview first. It changes no files, and it cannot take a picture of anything outside the preview.
 
 ## Managed machines

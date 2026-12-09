@@ -604,7 +604,13 @@ export class RepoRegistry {
    * was just scaffolded would have no preview until it had landed. Only that worktree restarts:
    * main and any other worktree have none of the scaffold its commands run, and a cold one reads
    * the config when it is opened. The main watcher keeps it, since a file that is not there
-   * changes nothing, and landing brings the same file. True when a valid file was taken. */
+   * changes nothing, and landing brings the same file. True when a valid file was taken.
+   *
+   * The worktree was made before the file was, so its birth ran the setup of a guess or of
+   * nothing, and the file's `setup` and its commands' own have never run in it: they run here,
+   * ahead of the start, the way a worktree made under the file would have run them. Once for the
+   * copy, since the file is taken once: the project is confirmed in the same save, and no later
+   * turn end comes back here. */
   private adoptConfig(repo: RepoInfo, wt: WorktreeInfo): boolean {
     const file = readConfigFile(wt.path);
     if (!file?.ok) return false;
@@ -614,11 +620,7 @@ export class RepoRegistry {
     repo.assumed = undefined;
     this.settleTier(repo, wt.path);
     this.d.state.save();
-    fireAndForget(
-      wt.id,
-      this.d.runtime.stopProcs(wt.id).then(() => this.d.runtime.start(wt, repo)),
-      "runtime restart",
-    );
+    fireAndForget(wt.id, this.d.worktrees.setupAndStart(wt, repo, repo.path, { restart: true }), "setup + start");
     fireAndForget(repo.id, this.refreshBase(repo), "base refresh");
     this.d.hub.emit("reposChanged");
     this.d.hub.emit("worktreesChanged");

@@ -1046,13 +1046,80 @@ describe("redetect at turn end", () => {
     const repo = await w.repos.register(w.repo);
     expect(repo.needsSetup).toBe(true);
     const wt = await w.worktrees.create(repo.id, "make the library");
+    await settle();
     mkdirSync(join(wt.path, ".toyon"), { recursive: true });
-    writeFileSync(join(wt.path, ".toyon/settings.json"), JSON.stringify({ setup: ["bun install"], check: "bun test" }));
+    writeFileSync(join(wt.path, ".toyon/settings.json"), JSON.stringify({ setup: ["true"], check: "bun test" }));
+    const info = spyOn(log, "info");
     turnEnd(wt.id);
     expect(w.state.requireRepo(repo.id)).toMatchObject({
       needsSetup: false,
-      config: { setup: ["bun install"], check: "bun test", run: {} },
+      config: { setup: ["true"], check: "bun test", run: {} },
     });
+    // the file's setup runs in the worktree: let it end before the tree goes
+    await until(() => info.mock.calls.some(([tag, line]) => tag === wt.id && line.startsWith("setup took")));
+    info.mockRestore();
+  });
+
+  // The worktree is made before the settings file is, so its birth had no setup to run. The file's
+  // setup has never run there when the file is taken, and its commands need what it makes.
+  test("a settings file written after the worktree was made runs its setup once, before its commands first start", async () => {
+    const repo = await w.repos.register(w.repo);
+    const wt = await w.worktrees.create(repo.id, "scaffold the app");
+    await settle();
+    expect(w.procs.get(wt.id)?.started).toEqual([]);
+    const ran = () => (existsSync(join(wt.path, "RAN")) ? readFileSync(join(wt.path, "RAN"), "utf8") : "");
+    mkdirSync(join(wt.path, ".toyon"), { recursive: true });
+    writeFileSync(
+      join(wt.path, ".toyon/settings.json"),
+      JSON.stringify({
+        setup: ["until [ -e go ]; do sleep 0.05; done; echo setup >> RAN"],
+        run: { web: { cmd: "true", setup: ["echo web >> RAN"] } },
+      }),
+    );
+    turnEnd(wt.id);
+    await until(() => w.state.worktree(wt.id)?.runs?.some((r) => r.kind === "setup") ?? false);
+    // what ran under no settings is down, and a look at the row starts nothing while the setup is out
+    expect(w.runtime.get(wt.id)?.procs ?? null).toBeNull();
+    await w.runtime.wake(wt.id);
+    expect(w.runtime.get(wt.id)?.procs ?? null).toBeNull();
+    writeFileSync(join(wt.path, "go"), "");
+    await until(() => w.procs.get(wt.id)?.started.some((p) => p.name === "web") ?? false);
+    expect(ran()).toBe("setup\nweb\n");
+    expect(w.state.worktree(wt.id)?.sources?.web?.prepared).toBe(true);
+    // the project is set up now: a later turn end takes no file and runs no setup
+    turnEnd(wt.id);
+    await settle();
+    expect(ran()).toBe("setup\nweb\n");
+    expect(w.procs.get(wt.id)?.started.map((p) => p.name)).toEqual(["web"]);
+  });
+
+  test("a settings file that lands while the birth setup still runs waits for it, and the commands start once, behind both", async () => {
+    const repo = await w.repos.register(w.repo);
+    // a guess that carries an install, as a package.json gives one
+    repo.config = { run: {}, setup: ["until [ -e go ]; do sleep 0.05; done; echo guess >> RAN"] };
+    const wt = await w.worktrees.create(repo.id, "scaffold the app");
+    await until(() => w.state.worktree(wt.id)?.runs?.some((r) => r.kind === "setup") ?? false);
+    const ran = () => (existsSync(join(wt.path, "RAN")) ? readFileSync(join(wt.path, "RAN"), "utf8") : "");
+    mkdirSync(join(wt.path, ".toyon"), { recursive: true });
+    writeFileSync(
+      join(wt.path, ".toyon/settings.json"),
+      JSON.stringify({ setup: ["echo file >> RAN"], run: { web: "true" } }),
+    );
+    // what had run in the tree at each start of its procs
+    const starts: string[] = [];
+    const start = w.runtime.start.bind(w.runtime);
+    const spy = spyOn(w.runtime, "start").mockImplementation(async (row, r) => {
+      if (row.id === wt.id) starts.push(ran());
+      return start(row, r);
+    });
+    turnEnd(wt.id);
+    await settle();
+    expect(ran()).toBe("");
+    writeFileSync(join(wt.path, "go"), "");
+    await until(() => w.procs.get(wt.id)?.started.some((p) => p.name === "web") ?? false);
+    spy.mockRestore();
+    expect(ran()).toBe("guess\nfile\n");
+    expect(starts).toEqual(["guess\nfile\n"]);
   });
 
   test("a confirmed repo keeps its config whatever lands in the tree", async () => {

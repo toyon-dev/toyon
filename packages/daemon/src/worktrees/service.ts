@@ -334,6 +334,8 @@ export class WorktreeService {
   /** a claimed row's first message on its way to the agent's queue: a chat sent into the row
    * meanwhile goes behind it (settles either way, since the chat is not the claim's to refuse) */
   private firstPrompt = new Map<string, Promise<void>>();
+  /** the setup running or queued in each worktree, the last one asked for: see `setupAndStart` */
+  private setups = new Map<string, Promise<void>>();
   /** every row's badge numbers, read behind the frames rather than in them */
   /** the one reader of every row's git state: the rail's numbers and the panel's list come from it */
   readonly tree: TreeState;
@@ -2008,20 +2010,39 @@ export class WorktreeService {
    * `setupCommands: false` keeps the two copies (both no-ops when the destination already has the
    * files) and skips the settings' `setup` list, which has no such guard. Adoption uses it: those
    * commands are `bun install`, migrations, `docker compose up`, and a directory someone has been
-   * working in is the last place to re-run them behind their back. */
+   * working in is the last place to re-run them behind their back.
+   *
+   * `restart` is for settings that reached the copy after it was made: what runs under the
+   * earlier ones stops first, so the new commands come up only behind their own setup.
+   *
+   * One setup at a time in a tree. A second asked for while the first still runs (the birth's,
+   * under a guess, when the settings file lands in the same minute) waits for it, and only the
+   * last one starts the procs: a start by the first would be the new commands on a tree their
+   * setup has not reached. */
   async setupAndStart(
     wt: WorktreeInfo,
     repo: RepoInfo,
     depsSource = repo.path,
-    opts: { setupCommands?: boolean; start?: boolean } = {},
+    opts: { setupCommands?: boolean; start?: boolean; restart?: boolean } = {},
   ): Promise<void> {
     // marked for the runtime so a wake meanwhile (a tab landing on the row) does not start procs
     // on a tree whose deps are still being copied; the start at the end is this method's own
     this.d.runtime.markSetup(wt.id, true);
+    const before = this.setups.get(wt.id);
+    const last = () => this.setups.get(wt.id) === mine;
+    const mine: Promise<void> = (async () => {
+      // the earlier setup's failure is its own caller's to report
+      await before?.catch(() => {});
+      await this.setupThenStart(wt, repo, depsSource, opts, last);
+    })();
+    this.setups.set(wt.id, mine);
     try {
-      await this.setupThenStart(wt, repo, depsSource, opts);
+      await mine;
     } finally {
-      this.d.runtime.markSetup(wt.id, false);
+      if (last()) {
+        this.setups.delete(wt.id);
+        this.d.runtime.markSetup(wt.id, false);
+      }
     }
   }
 
@@ -2053,8 +2074,14 @@ export class WorktreeService {
     wt: WorktreeInfo,
     repo: RepoInfo,
     depsSource: string,
-    { setupCommands = true, start = true }: { setupCommands?: boolean; start?: boolean },
+    {
+      setupCommands = true,
+      start = true,
+      restart = false,
+    }: { setupCommands?: boolean; start?: boolean; restart?: boolean },
+    last: () => boolean,
   ): Promise<void> {
+    if (restart) await this.d.runtime.stopProcs(wt.id);
     await this.mirrorBaseIgnore(repo);
     // the tree's own file: an older branch installs and runs what its scripts answer to
     const cfg = configFor(wt, repo);
@@ -2125,8 +2152,9 @@ export class WorktreeService {
     if (setupCommands) await this.prepareProcs(wt, repo, spawnsOf(resolveRun(cfg, wt, repo.tier ?? {})), "setup", span);
     log.info(wt.id, `setup took ${took(Date.now() - began)}${spans.length > 0 ? `: ${spans.join(", ")}` : ""}`);
     // a cold worktree stops here: the first look at it, or the first request for its preview,
-    // wakes it through the runtime, which starts a worktree whose setup is done and procs are not up
-    if (start) await this.d.runtime.start(wt, repo);
+    // wakes it through the runtime, which starts a worktree whose setup is done and procs are not up.
+    // With another setup queued behind this one the start is that one's.
+    if (start && last()) await this.d.runtime.start(wt, repo);
   }
 
   // ---- landing ----

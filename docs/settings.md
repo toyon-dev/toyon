@@ -160,6 +160,8 @@ On APFS, btrfs and XFS a cache shares disk blocks with the copy it came from. On
 
 A `run` command must stay in the foreground and listen on `$PORT`. How it reloads is up to the command. A [terminal command](#terminal-commands) is exempt.
 
+A command that serves a page for a game or an emulator is an [adapter](adapters.md).
+
 - Each command gets its own `$PORT`.
 - Each command gets the addresses of the others: `<NAME>_URL` and `VITE_<NAME>_URL`, plus `API_URL` for a command named `api`. An address stays the same for the copy's life, whether the command runs in the copy, on main or at a remote.
 - Toyon's guess adds the port flag: `--port $PORT --strictPort` for Vite, `--port $PORT` for Astro.

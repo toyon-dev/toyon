@@ -2,6 +2,8 @@
 
 The preview is a browser frame showing your copy's dev server. How to use it is in [using.md](using.md); its shortcuts are listed under <kbd>⌘,</kbd>.
 
+To show a game or an emulator in it, see [adapters.md](adapters.md).
+
 ## What the agent is told
 
 With every message, Toyon tells the agent:

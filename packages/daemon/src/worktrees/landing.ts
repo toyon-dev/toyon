@@ -88,6 +88,10 @@ interface Flight {
   turning: boolean;
   /** the turn that was the last one as the run started: the sentence the answer carries is its */
   turn: number | undefined;
+  /** the run's question, from when it is asked until the run is over: it settles on the answer
+   * and never rejects, and a press that needs the message waits on this one rather than ask a
+   * second beside it */
+  asking?: Promise<LandVerdict | null>;
 }
 
 /** one run of the verdict: what it is for, and whether the model is asked or only the check runs */
@@ -152,6 +156,12 @@ export class LandingService {
       return;
     }
     if (!landing?.ready) return this.clear(worktreeId);
+    // the check is in and its run's own question is still out: the message stays on its way the
+    // same way, and is taken only if the turn leaves the tree as the verdict read it
+    if (flight?.asking) {
+      flight.turning = true;
+      return;
+    }
     // the words being refreshed behind a standing verdict were about the turn before this one
     this.judging.delete(worktreeId);
   }
@@ -160,6 +170,12 @@ export class LandingService {
   private flying(worktreeId: string): Flight | undefined {
     const flight = this.flights.get(worktreeId);
     return flight && this.judging.get(worktreeId) === flight.at ? flight : undefined;
+  }
+
+  /** the commit message is being written: the newest run's question is still out. Read per
+   * frame and kept nowhere, so a daemon that went down under the question leaves no mark of it. */
+  writing(worktreeId: string): boolean {
+    return !!this.flying(worktreeId)?.asking;
   }
 
   private note(worktreeId: string, status: AgentStatus) {
@@ -334,11 +350,15 @@ export class LandingService {
     const wt = this.d.state.worktree(worktreeId);
     if (!wt || !this.d.judge) return undefined;
     const repo = this.d.state.requireRepo(wt.repoId);
-    let verdict: LandVerdict | null = null;
-    try {
-      verdict = await this.d.judge(wt, landPrompt(await this.landInput(wt, repo)));
-    } catch (e) {
-      log.warn(worktreeId, "landing message unanswered at the press", e);
+    // the run's own question is still out: its answer is the message, and a second question
+    // beside it would only come later
+    let verdict = (await this.flying(worktreeId)?.asking) ?? null;
+    if (!verdict?.subject) {
+      try {
+        verdict = await this.d.judge(wt, landPrompt(await this.landInput(wt, repo)));
+      } catch (e) {
+        log.warn(worktreeId, "landing message unanswered at the press", e);
+      }
     }
     if (!verdict?.subject) return undefined;
     const now = this.d.state.worktree(worktreeId)?.landing;
@@ -418,11 +438,15 @@ export class LandingService {
     const live = () =>
       !this.stopping && this.judging.get(worktreeId) === opts.at && !!this.d.state.worktree(worktreeId);
 
-    // The check and the question go out together: neither reads the other's answer, and a message
-    // that waited on the check was missing for as long as the suite ran, and for good when it hung.
-    // The check still decides the word; the message is on the row as soon as it is written, so a
-    // commit can take it while the check is out, and it stays on a failed check for the commit
-    // that fixes it. A run that goes stale under either answer writes nothing more.
+    // The check and the question go out together: neither reads the other's answer, and each is
+    // on the row as soon as it is in. A message that waited on the check was missing for as long
+    // as the suite ran, and for good when it hung; a word that waited on the message read as a
+    // check still running after it had passed, and a repo with no check read as checking after
+    // every turn. The check alone decides the word, so its answer is the verdict the moment it
+    // arrives, marked as owed a message until the question's answer is folded in; the message is
+    // there for a commit while the check is out, and stays on a failed check for the commit that
+    // fixes it. A run that goes stale under either answer writes nothing more.
+    const asks = opts.ask && !!this.d.judge;
     // the check is the branch's own: its file names the suite its code passes
     const { config } = configFor(wt, repo);
     const command = config.check?.trim();
@@ -472,7 +496,7 @@ export class LandingService {
       return { check, ran: r, waited, ...(checkTail ? { checkTail } : {}) };
     };
     const asked = async (): Promise<Asked | undefined> => {
-      if (!opts.ask || !this.d.judge) return { verdict: null, unanswered: false };
+      if (!asks || !this.d.judge) return { verdict: null, unanswered: false };
       const prompt = landPrompt({ ...(await this.landInput(wt, repo)), ...(opts.note ? { note: opts.note } : {}) });
       let verdict: LandVerdict | null = null;
       let unanswered = false;
@@ -495,58 +519,136 @@ export class LandingService {
       }
       return { verdict, unanswered };
     };
-    const [checkResult, askResult] = await Promise.all([
-      checked().finally(() => {
-        checkDone = true;
-      }),
-      asked(),
-    ]);
-    if (!checkResult || !askResult || !live()) return;
-    const { check, checkTail, ran, waited = 0 } = checkResult;
-    const { verdict, unanswered } = askResult;
-    const fingerprint = await treeFingerprint(wt.path);
-    if (!live()) return;
-    // A turn ran beside the check and the tree is not the one the run started on: the answer is
-    // about bytes that are gone, pass or fail, and so is the message. The turn's end asks again
-    // about what it leaves.
-    if (flight.turning && fingerprint !== flight.before) {
-      log.info(worktreeId, `landing: check ${check} dropped, the tree moved under a turn beside it`);
-      return this.clear(worktreeId);
-    }
-    if (check === "pass" && !passed) this.d.hub.emit("checkPassed", worktreeId);
-
-    const landing: Landing = {
-      at: opts.at,
-      check,
-      ...(checkTail ? { checkTail } : {}),
-      // the facts decide: the model's doubt rides beside the word as `why`, never in front of it
-      ready: check !== "fail",
-      ...kept,
-      ...(verdict ? messageOf(verdict) : {}),
-      ...(unanswered ? { unanswered: true as const } : {}),
-      fingerprint,
+    // what the row's doubt says whatever the model does: read when the check's answer is written
+    let caveat: string | undefined;
+    /** The check's answer on the row, with the question's when that is in too (`answer`); without
+     * it the verdict says a message is owed, which is true for as long as the question is out and
+     * after, should it never come back. False when the run went stale, or the tree it read is gone. */
+    const write = async (checkResult: Checked, answer: Asked | undefined): Promise<boolean> => {
+      const { check, checkTail, waited = 0 } = checkResult;
+      const fingerprint = await treeFingerprint(wt.path);
+      if (!live()) return false;
+      // A turn ran beside the check and the tree is not the one the run started on: the answer is
+      // about bytes that are gone, pass or fail, and so is the message. The turn's end asks again
+      // about what it leaves.
+      if (flight.turning && fingerprint !== flight.before) {
+        log.info(worktreeId, `landing: check ${check} dropped, the tree moved under a turn beside it`);
+        this.clear(worktreeId);
+        return false;
+      }
+      if (check === "pass" && !passed) {
+        passed = true;
+        this.d.hub.emit("checkPassed", worktreeId);
+      }
+      const landing: Landing = {
+        at: opts.at,
+        check,
+        ...(checkTail ? { checkTail } : {}),
+        // the facts decide: the model's doubt rides beside the word as `why`, never in front of it
+        ready: check !== "fail",
+        ...kept,
+        ...(answer?.verdict ? messageOf(answer.verdict) : {}),
+        ...(!answer || answer.unanswered ? { unanswered: true as const } : {}),
+        fingerprint,
+      };
+      // a migration on a branch whose settings keep no worktree apart lands on the database every
+      // other worktree is using: said beside the word, where the doubt is read, never as a toast
+      caveat = await this.sharedMigration(wt, repo);
+      if (caveat) landing.why = landing.why ? `${landing.why}. ${caveat}` : caveat;
+      if (!live()) return false;
+      if (answer) {
+        this.judging.delete(worktreeId);
+        this.flights.delete(worktreeId);
+        // the sentence goes on the turn it describes; setLanding saves and broadcasts the record with it
+        if (answer.verdict) this.recapTurn(worktreeId, answer.verdict, flight);
+      }
+      // how long the word took to appear: the check and the side question are the two costs here,
+      // and a wait to start, behind the repo's other checks or for memory, is named so a slow
+      // verdict has a reason
+      log.info(
+        worktreeId,
+        `landing: check ${check}${landing.why ? ", doubted" : ""}${opts.ask ? "" : ", check only"}${answer ? "" : ", message still out"}, ${Date.now() - started}ms${waited > 100 ? ` (waited ${waited}ms to start)` : ""}`,
+      );
+      this.d.worktrees.setLanding(worktreeId, landing);
+      return true;
     };
-    // a migration on a branch whose settings keep no worktree apart lands on the database every
-    // other worktree is using: said beside the word, where the doubt is read, never as a toast
-    const caveat = await this.sharedMigration(wt, repo);
-    if (caveat) landing.why = landing.why ? `${landing.why}. ${caveat}` : caveat;
-    if (!live()) return;
-    this.judging.delete(worktreeId);
-    this.flights.delete(worktreeId);
-    // the sentence goes on the turn it describes; setLanding saves and broadcasts the record with it
-    if (verdict) this.recapTurn(worktreeId, verdict, flight);
-    // how long the word took to appear: the check and the side question are the two costs here,
-    // and a wait to start, behind the repo's other checks or for memory, is named so a slow
-    // verdict has a reason
-    log.info(
-      worktreeId,
-      `landing: check ${check}${landing.why ? ", doubted" : ""}${opts.ask ? "" : ", check only"}, ${Date.now() - started}ms${waited > 100 ? ` (waited ${waited}ms to start)` : ""}`,
-    );
-    this.d.worktrees.setLanding(worktreeId, landing);
+    /** The question's answer, for a verdict the check has already written. The record is read as
+     * it stands now: the check's answer was about the tree as the check left it, so the
+     * fingerprint and a stale mark set since stay, and a commit made meanwhile took the mark that
+     * a message was owed, so the words about work now in git are left out. False when the
+     * verdict is no longer this run's to add to. */
+    const fold = async (answer: Asked): Promise<boolean> => {
+      // a turn started beside the question: the words are about the tree the verdict read, and
+      // are dropped with a tree that has moved since, which the turn's end asks about again
+      const moved =
+        flight.turning && (await treeFingerprint(wt.path)) !== this.d.state.worktree(worktreeId)?.landing?.fingerprint;
+      if (!live()) return false;
+      this.judging.delete(worktreeId);
+      this.flights.delete(worktreeId);
+      const now = this.d.state.worktree(worktreeId)?.landing;
+      if (!now || now.at !== opts.at || now.check === "pending" || moved) {
+        // nothing of this answer is written, and the last frame still says a message is on its way
+        this.d.hub.emit("worktreesChanged");
+        return false;
+      }
+      const { verdict } = answer;
+      if (verdict) this.recapTurn(worktreeId, verdict, flight);
+      if (!now.unanswered || now.subject) {
+        this.d.worktrees.setLanding(worktreeId, now);
+        return true;
+      }
+      const { unanswered: _owed, why: _caveat, ...rest } = now;
+      const doubt = [verdict && !verdict.ready && verdict.why ? verdict.why : "", caveat ?? ""]
+        .filter(Boolean)
+        .join(". ");
+      log.info(
+        worktreeId,
+        `landing: message ${verdict?.subject ? "written" : "not written"}, ${Date.now() - started}ms`,
+      );
+      this.d.worktrees.setLanding(worktreeId, {
+        ...rest,
+        ...(verdict?.subject ? { subject: verdict.subject } : {}),
+        ...(verdict?.body ? { body: verdict.body } : {}),
+        ...(doubt ? { why: doubt } : {}),
+        ...(answer.unanswered ? { unanswered: true as const } : {}),
+      });
+      return true;
+    };
+
+    let askDone = false;
+    const checking = checked().finally(() => {
+      checkDone = true;
+    });
+    const asking = asked().finally(() => {
+      askDone = true;
+    });
+    // held on the flight until the run is over with its answer, not only until the answer is in:
+    // the row says a message is being written up to the frame that carries it
+    if (asks) {
+      flight.asking = asking.then(
+        (a) => a?.verdict ?? null,
+        () => null,
+      );
+    }
+    // the check is in and the question is not: the word does not wait on a sentence
+    let early = false;
+    const checkedFirst = checking.then(async (c) => {
+      if (c && asks && !askDone) early = await write(c, undefined);
+    });
+    const [checkResult, askResult] = await Promise.all([checking, asking, checkedFirst]).catch((e) => {
+      delete flight.asking;
+      throw e;
+    });
+    if (!checkResult || !askResult || !live()) {
+      delete flight.asking;
+      return;
+    }
+    if (!(early ? await fold(askResult) : await write(checkResult, askResult))) return;
     // After the verdict is on the row, since the turn this starts is what takes the verdict down.
     // Not for a check killed at its ceiling or stopped, which names nothing to fix, and not for
     // the quiet one after a discard: the person just took work out, and an agent set going on
     // what is left could put it back.
+    const { check, ran } = checkResult;
     if (command && check === "fail" && ran && typeof ran.exit === "number" && !opts.quiet)
       this.d.hub.emit("checkFailed", worktreeId, { toolId: ran.toolId, command, text: ran.text });
   }

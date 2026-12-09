@@ -24,7 +24,7 @@ import { openOut } from "../../ui/links.ts";
 import { useContextMenu } from "../../ui/menu.ts";
 import { tip } from "../../ui/Tooltip.tsx";
 import { behindNote } from "../chips/baseNote.ts";
-import { checkTip, mergeTip, messageGap, prCanMerge } from "../recap.ts";
+import { checkTip, MESSAGE_AT_PRESS, mergeTip, messageGap, prCanMerge } from "../recap.ts";
 import { RUN_STATUS_TIP, runFacts, runLine, runOf, runStopTip, runTicking, useLastingRun } from "../runs.ts";
 
 /** The foot of the changes panel, built like the chat composer: a message box over a row that says
@@ -119,11 +119,17 @@ export function CommitBox({
   // does in the composer, whatever the field holds
   const checking = verdict?.check === "pending";
   const stale = !!verdict?.stale;
+  // the question is out: the check may be in already, and the message follows it onto the row
+  const writing = !!active.messageWriting;
+  // A commit waits on nothing but its message, and with a model to write one it does not wait on
+  // that either: the press with an empty box takes the message still being written, or asks for
+  // one, as a land does. Without one (no quick model) the message is the person's to type.
+  const canCommit = !!typed || !!suggested || quick;
   const judge = () => {
     if (!op) sock?.send({ t: "judge", worktreeId: id });
   };
   const commit = () => {
-    if (op || (!typed && !suggested)) return;
+    if (op || !canCommit) return;
     shipOp(sock, dispatch, { t: "commit", worktreeId: id, message: typed ?? suggested ?? "" });
   };
   const land = () => {
@@ -216,18 +222,19 @@ export function CommitBox({
   else if (dirty) boxHeld.current = true;
   const boxUp = !!owned && (dirty || boxHeld.current);
   const lineInBox = boxUp && !!running;
-  // Under the knobs, the check's run while the message is still being written: its stage, its
-  // time against the ceiling and its status, with the stop at the end. A terminated run is over,
-  // and the verdict says what it gave up after; the check over with the message still being
-  // written says so. An op's run is on the op's line.
+  // Under the knobs, the check's run while it is out: its stage, its time against the ceiling
+  // and its status, with the stop at the end. A terminated run is over, and the verdict says
+  // what it gave up after. With no check out and the message still being written, the line says
+  // so: the words are on their way, and nothing in the row above waits on them. An op's run is
+  // on the op's line.
   const facts = op
     ? null
-    : !askedRun
-      ? checking
-        ? "writing the message"
-        : null
-      : shownRun
+    : askedRun
+      ? shownRun
         ? runFacts(shownRun, runSecs).join(" · ")
+        : null
+      : writing
+        ? "writing the message"
         : null;
   // the one stop the box offers: on the run its line is about, while there is a process to kill
   const stoppable = shownRun && (shownRun.status === "running" || shownRun.status === "detached") ? shownRun : null;
@@ -270,8 +277,11 @@ export function CommitBox({
               }}
               placeholder={
                 suggested ??
-                (gap === "unanswered"
-                  ? "no message yet: landing writes one, or write one here"
+                // while one is being written the box keeps its plain line: the line under the
+                // knobs says so, and a placeholder that named the wait would be replaced by the
+                // message a moment later
+                (gap === "unanswered" && !writing
+                  ? "no message yet: the commit writes one, or write one here"
                   : gap === "unasked"
                     ? "no message yet: write one here to commit or land"
                     : "commit message…")
@@ -308,9 +318,16 @@ export function CommitBox({
             <>
               {owned && dirty && (
                 <Button
-                  disabled={(!typed && !suggested) || !!op}
+                  disabled={!canCommit || !!op}
                   onClick={commit}
-                  {...tip(suggested && !typed ? "Commit with the suggested message" : "git add -A && git commit", "⌘⏎")}
+                  {...tip(
+                    typed || !canCommit
+                      ? "git add -A && git commit"
+                      : suggested
+                        ? "Commit with the suggested message"
+                        : MESSAGE_AT_PRESS,
+                    "⌘⏎",
+                  )}
                 >
                   commit
                 </Button>

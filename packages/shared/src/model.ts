@@ -728,8 +728,9 @@ export interface LastTurn {
 export interface Landing {
   /** the turn end it describes */
   at: number;
-  /** `pending` while the check runs and the message is written; `none`: the repo has no check
-   * command, so the turn alone is the word */
+  /** `pending` while the check runs, and no longer: the check's answer is written as it arrives,
+   * whether or not the message is in yet; `none`: the repo has no check command, so the turn
+   * alone is the word */
   check: "pending" | "pass" | "fail" | "none";
   /** the last lines of a failed check, for the placeholder */
   checkTail?: string;
@@ -741,9 +742,11 @@ export interface Landing {
   /** the suggested commit message: a subject, and a body when there was more to say */
   subject?: string;
   body?: string;
-  /** the question was put and never answered (the agent died, the model was unreachable), so no
-   * message was written and asking again is worth a press; without it, a missing subject means
-   * nothing could answer (an agent with no quick model) and the message is the person's to write */
+  /** the question was put and has no answer: still out behind a check that came in first (the
+   * row's `messageWriting` says so), or never answered (the agent died, the model was
+   * unreachable). Either way no message is written yet and the press that commits waits for one
+   * or asks again; without it, a missing subject means nothing could answer (an agent with no
+   * quick model) and the message is the person's to write */
   unanswered?: true;
   /** HEAD plus the diff's shape when this was written: a tree that no longer matches marks it stale */
   fingerprint: string;
@@ -1205,6 +1208,9 @@ export interface WorktreeStatus {
   /** a sync from main pressed while the agent was mid-turn with uncommitted work: it runs once
    * the turn ends, and a press meanwhile calls it off */
   syncQueued?: boolean;
+  /** the commit message is being written: the question is out, and a commit or a land pressed
+   * meanwhile waits on its answer rather than ask again */
+  messageWriting?: boolean;
   /** the agent's last reported figures here: context in use of the window, and the session's
    * spend when the agent prices itself. From the transcript, so a cold worktree has them too. */
   usage?: { used: number; size: number; cost?: number };

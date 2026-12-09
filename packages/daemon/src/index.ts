@@ -298,6 +298,7 @@ const worktrees = new WorktreeService({
   // not matter
   shown: (id) => idle.isShown(id),
   message: (wt): Promise<string | undefined> => landing.message(wt.id),
+  messageWriting: (id): boolean => landing.writing(id),
   watches,
 });
 // a subscriber arriving is when a worktree's panel tier and its watcher start; the last leaving

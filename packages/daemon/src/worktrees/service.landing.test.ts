@@ -775,6 +775,38 @@ describe("landing", () => {
     expect(w.writing.calls).toBe(2);
   });
 
+  test("a commit with no message asks for one at the press, as a land does", async () => {
+    const repoId = await registered();
+    const wt = await w.worktrees.create(repoId, "feature");
+    writeFileSync(join(wt.path, "feature.txt"), "x\n");
+    // nothing answers: the press is refused with the field named, and nothing is committed
+    const err = await w.worktrees.commit(wt.id, "").catch((e) => e);
+    expect(err).toBeInstanceOf(UserError);
+    expect(err.message).toBe("no commit message yet: write one in the changes panel");
+    expect(w.writing.calls).toBe(1);
+    expect((await git(wt.path, "status", "--porcelain")).out).not.toBe("");
+    // answered, the commit is made with it
+    w.writing.reply = "add the feature\n\nOne file.";
+    expect((await w.worktrees.commit(wt.id, "")).ok).toBe(true);
+    expect(w.writing.calls).toBe(2);
+    expect((await git(wt.path, "log", "-1", "--format=%s%n%b")).out).toBe("add the feature\nOne file.");
+    // a message typed, or one on the verdict: nobody is asked
+    writeFileSync(join(wt.path, "typed.txt"), "x\n");
+    expect((await w.worktrees.commit(wt.id, "typed by hand")).ok).toBe(true);
+    expect((await git(wt.path, "log", "-1", "--format=%s")).out).toBe("typed by hand");
+    writeFileSync(join(wt.path, "suggested.txt"), "x\n");
+    w.state.worktree(wt.id)!.landing = {
+      at: 1,
+      check: "pass",
+      ready: true,
+      subject: "written by the verdict",
+      fingerprint: await treeFingerprint(wt.path),
+    };
+    expect((await w.worktrees.commit(wt.id, "")).ok).toBe(true);
+    expect((await git(wt.path, "log", "-1", "--format=%s")).out).toBe("written by the verdict");
+    expect(w.writing.calls).toBe(2);
+  });
+
   test("a land on a detached HEAD is refused, and the commits it holds stay where they are", async () => {
     const repoId = await registered();
     const wt = await w.worktrees.create(repoId, "feature");

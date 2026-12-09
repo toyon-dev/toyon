@@ -1208,12 +1208,16 @@ export class Ship {
     });
   }
 
+  /** The commit alone. With no message typed and none on the verdict the press writes one first,
+   * the way a land does (messageOwed): the question still out is waited on, or asked here. */
   async commit(worktreeId: string, message: string): Promise<ShipOutcome> {
     const wt = this.d.state.requireWorktree(worktreeId);
-    const m = message.trim();
-    if (!m) throw new UserError("commit message required");
     const base = baseOf(this.d.state.requireRepo(wt.repoId));
-    return this.fixShip(wt, await this.ship(wt.id, "commit", "press", () => this.commitRecorded(wt, m)), base);
+    const out = await this.ship(wt.id, "commit", "press", async () => {
+      const owed = await this.messageOwed(wt, message, this.landWatch(wt));
+      return this.commitRecorded(wt, this.commitMessage(wt, owed));
+    });
+    return this.fixShip(wt, out, base);
   }
 
   /** What the landing record takes from a tree read the owner accepted: the branch the checkout

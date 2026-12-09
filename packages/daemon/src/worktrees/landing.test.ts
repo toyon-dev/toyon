@@ -151,22 +151,26 @@ function world(opts: Opts = {}) {
           },
         }),
   });
+  /** a run's question is still out on some worktree */
+  const asking = () => state.worktrees.some((x) => service.writing(x.id));
   const settle = async (end: LastTurn["end"] = "done", at = 100, wait = true) => {
     const turn: LastTurn = { at, end, facts: { turns: 1, edits: 1, toolErrors: 0 } };
     const row = state.worktree("w1");
     if (row) row.lastTurn = turn;
     hub.emit("turnSettled", "w1", turn);
     // the verdict is written in the background; it has settled once something past the pending
-    // mark was set (a clear counts: that is the answer for a tree with nothing to land)
-    const done = () => set.some((l) => l === undefined || l.check !== "pending");
+    // mark was set (a clear counts: that is the answer for a tree with nothing to land) and the
+    // question is no longer out, since the check's answer is written without waiting on it
+    const done = () => set.some((l) => l === undefined || l.check !== "pending") && !asking();
     for (let i = 0; wait && i < 50 && !done(); i++) await Bun.sleep(10);
   };
   const dirty = (id = "w1") => writeFileSync(join(state.requireWorktree(id).path, "feature.txt"), `${Date.now()}\n`);
-  /** a run asked for by hand or a recheck has settled once a verdict past pending was set */
+  /** a run asked for by hand or a recheck has settled once a verdict past pending was set and its
+   * question has come back */
   const settled = async () => {
     const n = set.length;
-    for (let i = 0; i < 50 && !set.slice(n).some((l) => l === undefined || l.check !== "pending"); i++)
-      await Bun.sleep(10);
+    const done = () => set.slice(n).some((l) => l === undefined || l.check !== "pending") && !asking();
+    for (let i = 0; i < 50 && !done(); i++) await Bun.sleep(10);
   };
   /** the answer question has settled once the turn carries its sentence, or a wait runs out */
   const recapSettled = async () => {
@@ -366,7 +370,7 @@ describe("LandingService", () => {
     await until(() => w?.started.length === 1);
     w.hub.emit("agentStatus", "w1", "working");
     w.end("w1");
-    await until(() => w?.wt()?.landing?.check === "pass");
+    await until(() => w?.wt()?.landing?.check === "pass" && !w.service.writing("w1"));
     expect(w.wt()?.landing).toMatchObject({ ready: true, subject: "add the feature" });
   });
 
@@ -423,7 +427,7 @@ describe("LandingService", () => {
     await until(() => w?.started.length === 1);
     w.hub.emit("agentStatus", "w1", "working");
     w.end("w1");
-    await until(() => w?.wt()?.landing?.check === "fail");
+    await until(() => w?.wt()?.landing?.check === "fail" && !w.service.writing("w1"));
     expect(w.fixed.length).toBe(1);
     w.hub.emit("agentStatus", "w1", "idle");
     await w.settle("done", 200, false);
@@ -666,15 +670,22 @@ describe("LandingService", () => {
       for (let i = 0; i < 200 && !w.judged.length; i++) await Bun.sleep(10);
       expect(w.judged.length).toBe(1);
       w.hub.emit("agentStatus", "w1", "working");
-      expect(w.wt()?.landing?.check).toBe("pending");
+      // no check to wait on, so the word is there already, with the message owed
+      expect(w.wt()?.landing).toMatchObject({ check: "none", ready: true, unanswered: true });
+      expect(w.service.writing("w1")).toBe(true);
       if (moves) writeFileSync(join(w.wtPath, "more.txt"), "y\n");
       release({ ready: true, subject: "add the feature", recap: "Added the feature." });
       await slow;
-      await until(() => w?.wt()?.landing?.check !== "pending");
+      await until(() => !w?.service.writing("w1"));
       if (moves) {
-        expect(w.wt()?.landing).toBeUndefined();
-        expect(w.set.every((l) => l === undefined || l.check === "pending")).toBe(true);
-      } else expect(w.wt()?.landing).toMatchObject({ check: "none", ready: true, subject: "add the feature" });
+        // the words were about a tree that is gone: the mark stays for the turn's end to answer
+        expect(w.wt()?.landing).toMatchObject({ check: "none", unanswered: true });
+        expect(w.wt()?.landing?.subject).toBeUndefined();
+        expect(w.wt()?.lastTurn?.recap).toBeUndefined();
+      } else {
+        expect(w.wt()?.landing).toMatchObject({ check: "none", ready: true, subject: "add the feature" });
+        expect(w.wt()?.landing?.unanswered).toBeUndefined();
+      }
       w.cleanup();
       w = undefined;
     }
@@ -839,7 +850,7 @@ describe("LandingService", () => {
     await w.service.judge("w1");
     await until(() => w?.started.length === 1);
     w.end("w1");
-    await until(() => w?.wt()?.landing?.check === "pass");
+    await until(() => w?.wt()?.landing?.check === "pass" && !w.service.writing("w1"));
     expect(w.wt()?.landing).toMatchObject({ ready: true, subject: "add the feature" });
     // asked again under the same turn, which this time writes a file while the check is out
     await w.service.judge("w1");
@@ -895,8 +906,9 @@ describe("LandingService", () => {
     await w.settle();
     expect(w.checks).toEqual(["bun run check"]);
     expect(w.judged.length).toBe(1);
-    // the check's word stands (it passed), the message does not, and the mark says one is owed
-    expect(w.set.map((l) => l?.check)).toEqual(["pending", "pass"]);
+    // the check's word stands (it passed), the message does not, and the mark says one is owed:
+    // written with the check's answer, and left as it was once the question had failed
+    expect(w.set.map((l) => l?.check)).toEqual(["pending", "pass", "pass"]);
     expect(w.wt()?.landing).toMatchObject({ check: "pass", ready: true, unanswered: true });
     expect(w.wt()?.landing?.subject).toBeUndefined();
     // the mark holds through a recheck, since only the check ran again
@@ -942,22 +954,20 @@ describe("LandingService", () => {
     expect(w.wt()?.landing?.why).toBeUndefined();
   });
 
-  test("stop() mid-question leaves the verdict pending, and boot() finishes it", async () => {
+  test("stop() with the check and the question out leaves the verdict pending, and boot() finishes it", async () => {
     let fail!: (e: Error) => void;
     const dying = new Promise<LandVerdict | null>((_, reject) => {
       fail = reject;
     });
-    let answers = 0;
-    w = world({
-      judge: () => (answers++ === 0 ? dying : Promise.resolve({ ready: true, subject: "add the feature" })),
-    });
+    w = world({ check: "bun run check", slow: true, judge: () => dying });
     w.dirty();
     await w.settle("done", 100, false);
-    for (let i = 0; i < 50 && w.judged.length === 0; i++) await Bun.sleep(10);
+    await until(() => w?.judged.length === 1 && w.started.length === 1);
     expect(w.wt()?.landing?.check).toBe("pending");
-    // the daemon goes down under the question: the agent's death is not an answer
+    // the daemon goes down under both: the agent's death is not an answer, nor the killed check
     w.service.stop();
     fail(new Error("ACP connection closed"));
+    w.end("w1");
     await Bun.sleep(30);
     expect(w.set.map((l) => l?.check)).toEqual(["pending"]);
     expect(w.wt()?.landing?.check).toBe("pending");
@@ -977,10 +987,131 @@ describe("LandingService", () => {
       check: async () => ({ exit: 0, text: "", toolId: "check-1" }),
       judge: async () => ({ ready: true, subject: "add the feature" }),
     });
-    const settledAt = w.settled();
     next.boot();
-    await settledAt;
-    expect(w.wt()?.landing).toMatchObject({ at: 100, check: "none", ready: true, subject: "add the feature" });
+    await until(() => !!w?.wt()?.landing?.subject && w.wt()?.landing?.check !== "pending");
+    expect(w.wt()?.landing).toMatchObject({ at: 100, check: "pass", ready: true, subject: "add the feature" });
+  });
+
+  test("stop() under the question alone leaves the check's verdict, with the message owed", async () => {
+    let fail!: (e: Error) => void;
+    const dying = new Promise<LandVerdict | null>((_, reject) => {
+      fail = reject;
+    });
+    w = world({ judge: () => dying });
+    w.dirty();
+    await w.settle("done", 100, false);
+    // the question is out, so its failing has someone to hear it
+    await until(() => w?.wt()?.landing?.check === "none" && w.judged.length === 1);
+    w.service.stop();
+    fail(new Error("ACP connection closed"));
+    await Bun.sleep(30);
+    // nothing more is written, and what stands is true of the tree: the land asks at its press
+    expect(w.set.map((l) => l?.check)).toEqual(["pending", "none"]);
+    expect(w.wt()?.landing).toMatchObject({ check: "none", ready: true, unanswered: true });
+  });
+
+  test("the check's answer is the verdict as soon as it is in, and the message follows it onto the row", async () => {
+    for (const check of ["bun run check", undefined]) {
+      let release: (v: LandVerdict) => void = () => {};
+      const slow = new Promise<LandVerdict>((r) => {
+        release = r;
+      });
+      w = world({ ...(check ? { check } : {}), judge: () => slow });
+      const passed: string[] = [];
+      w.hub.on("checkPassed", (id) => passed.push(id));
+      w.dirty();
+      await w.settle("done", 100, false);
+      const word = check ? "pass" : "none";
+      await until(() => w?.wt()?.landing?.check === word);
+      // the word does not wait on a sentence: the question is still out, and the row says so
+      expect(w.wt()?.landing).toMatchObject({ at: 100, check: word, ready: true, unanswered: true });
+      expect(w.wt()?.landing?.subject).toBeUndefined();
+      expect(w.wt()?.landing?.fingerprint).toBe(await treeFingerprint(w.wtPath));
+      expect(w.service.writing("w1")).toBe(true);
+      expect(passed).toEqual(check ? ["w1"] : []);
+      release({
+        ready: false,
+        why: "a question is open",
+        recap: "Feature in.",
+        subject: "add the feature",
+        body: "One file.",
+      });
+      await until(() => !w?.service.writing("w1"));
+      expect(w.wt()?.landing).toMatchObject({
+        at: 100,
+        check: word,
+        ready: true,
+        why: "a question is open",
+        subject: "add the feature",
+        body: "One file.",
+      });
+      expect(w.wt()?.landing?.unanswered).toBeUndefined();
+      expect(w.wt()?.lastTurn?.recap?.text).toBe("Feature in.");
+      expect(w.set.map((l) => l?.check)).toEqual(["pending", word, word]);
+      expect(w.judged.length).toBe(1);
+      expect(passed).toEqual(check ? ["w1"] : []);
+      w.cleanup();
+      w = undefined;
+    }
+  });
+
+  test("a failed check is on the row before the message, and is handed to the agent once the message is in", async () => {
+    let release: (v: LandVerdict) => void = () => {};
+    const slow = new Promise<LandVerdict>((r) => {
+      release = r;
+    });
+    w = world({ check: "bun run check", exit: 1, output: "1 error\n", judge: () => slow });
+    w.dirty();
+    await w.settle("done", 100, false);
+    await until(() => w?.wt()?.landing?.check === "fail");
+    expect(w.wt()?.landing).toMatchObject({ check: "fail", ready: false, checkTail: "1 error" });
+    expect(w.fixed).toEqual([]);
+    release({ ready: true, subject: "add the feature" });
+    await until(() => !w?.service.writing("w1"));
+    await until(() => w?.fixed.length === 1);
+    expect(w.wt()?.landing).toMatchObject({ check: "fail", ready: false, subject: "add the feature" });
+    expect(w.fixed).toEqual([{ toolId: "check-1", command: "bun run check", text: "1 error\n" }]);
+  });
+
+  test("a press that needs the message waits on the question still out, and asks no second one", async () => {
+    let release: (v: LandVerdict) => void = () => {};
+    const slow = new Promise<LandVerdict>((r) => {
+      release = r;
+    });
+    w = world({ judge: () => slow });
+    w.dirty();
+    await w.settle("done", 100, false);
+    await until(() => w?.wt()?.landing?.check === "none");
+    const pressed = w.service.message("w1");
+    release({ ready: true, subject: "add the feature", body: "One file." });
+    expect(await pressed).toBe("add the feature\n\nOne file.");
+    expect(w.judged.length).toBe(1);
+    await until(() => !w?.service.writing("w1"));
+    expect(w.wt()?.landing).toMatchObject({
+      check: "none",
+      ready: true,
+      subject: "add the feature",
+      body: "One file.",
+    });
+    expect(w.wt()?.landing?.unanswered).toBeUndefined();
+  });
+
+  test("a commit made while the message is being written takes the mark, and the late words stay off the row", async () => {
+    let release: (v: LandVerdict) => void = () => {};
+    const slow = new Promise<LandVerdict>((r) => {
+      release = r;
+    });
+    w = world({ judge: () => slow });
+    w.dirty();
+    await w.settle("done", 100, false);
+    await until(() => w?.wt()?.landing?.check === "none");
+    // the commit by hand supplied the message: the verdict follows the new HEAD without the mark
+    const { unanswered: _owed, ...kept } = w.wt()!.landing!;
+    w.wt()!.landing = { ...kept, fingerprint: "after the commit" };
+    release({ ready: true, subject: "add the feature" });
+    await until(() => !w?.service.writing("w1"));
+    expect(w.wt()?.landing).toMatchObject({ check: "none", ready: true, fingerprint: "after the commit" });
+    expect(w.wt()?.landing?.subject).toBeUndefined();
   });
 
   test("the fingerprint moves with the tree", async () => {

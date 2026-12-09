@@ -295,6 +295,9 @@ export interface WorktreeServiceDeps {
    * worktree's own agent at the press; none when nothing answers. Absent in tests that land with
    * a message in hand. */
   message?: (wt: WorktreeInfo) => Promise<string | undefined>;
+  /** whether that question is out for a worktree now, as the verdict's own run asks it: the row
+   * says the message is being written. Absent in tests. */
+  messageWriting?: (worktreeId: string) => boolean;
   /** watchman's watch on a worktree's directory, dropped once the directory is gone. Absent in
    * tests, which then never ask the machine's own watchman anything. */
   watches?: Pick<WatchmanWatches, "drop">;
@@ -2716,6 +2719,7 @@ export class WorktreeService {
           sessionId: this.d.state.session(wt.id),
           shipping: this.ship.shippingOf(wt.id),
           syncQueued: this.ship.syncWaiting(wt.id) || undefined,
+          messageWriting: this.d.messageWriting?.(wt.id) || undefined,
         };
       });
   }

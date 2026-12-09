@@ -12,8 +12,9 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends git curl ca-certificates openssh-client bubblewrap socat \
  && rm -rf /var/lib/apt/lists/*
 
-# Claude Code refuses bypassPermissions as root, so the daemon runs as `toyon`.
-RUN useradd --create-home --uid 1001 --shell /bin/bash toyon
+# Claude Code refuses bypassPermissions as root, so the daemon runs as `toyon`. Its home folder is
+# the volume, which the entrypoint owns and fills, so none is made here.
+RUN useradd --no-create-home --home-dir /data --uid 1001 --shell /bin/bash toyon
 
 WORKDIR /app
 COPY package.json ./
@@ -22,11 +23,10 @@ COPY dist ./dist
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod 0755 /entrypoint.sh && chown -R toyon:toyon /app
 
-# The agent adapters install on first boot, onto the volume under TOYON_HOME, and survive restarts.
+# The agent adapters install on first boot, onto the volume under ~/.toyon, and survive restarts.
 ENV TOYON_CLOUD=1 \
     TOYON_PORT=4141 \
-    TOYON_HOME=/data/toyon \
-    HOME=/data/home
+    HOME=/data
 
 EXPOSE 4141 10000 10001 10002 10003 10004 10005 10006 10007 10008
 ENTRYPOINT ["/entrypoint.sh"]

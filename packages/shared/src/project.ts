@@ -18,7 +18,12 @@ export function defaultParent(
   activeRepoId: string | null,
   home: string,
 ): string {
-  const dirs = repos.map((r) => r.path.slice(0, r.path.lastIndexOf("/"))).filter(Boolean);
+  const dirs = repos
+    .map((r) => r.path.slice(0, r.path.lastIndexOf("/")))
+    // A folder the home folder sits in is the machine's, not where this person keeps projects:
+    // /Users, for someone whose home folder is itself a repository. Its other folders are other
+    // people's homes, and a new project could not be made there anyway.
+    .filter((dir) => dir && !holds(dir, home));
   const active = repos.find((r) => r.id === activeRepoId);
   const activeDir = active?.path.slice(0, active.path.lastIndexOf("/"));
   const counts = new Map<string, number>();
@@ -35,6 +40,11 @@ export function defaultParent(
     }
   }
   return best ? collapseHome(best, home) : `~/${PROJECTS_FOLDER}`;
+}
+
+/** `dir` is an ancestor of `home`, on a segment boundary; never so while the home is not known yet */
+function holds(dir: string, home: string): boolean {
+  return home !== "" && home.startsWith(`${dir}/`);
 }
 
 /** `/Users/k/Projects` as `~/Projects`, the way it would be typed back in. Only on a segment

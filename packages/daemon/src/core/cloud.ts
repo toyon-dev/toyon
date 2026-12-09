@@ -8,11 +8,10 @@
 //   TOYON_PUBLIC_HOST=x.fly.dev the name the edge answers for (core/remote.ts)
 //   TOYON_PREVIEWS=<pattern>    the preview origin under it, `https://x.fly.dev:{port}` by default
 //                               or `https://w{id}.x.example.com` behind a wildcard domain
-//   TOYON_HOME=/data/toyon      state dir override (default ~/.toyon)
+//   TOYON_PROXY_PORTS=a-b       fixed proxy port range (one TLS port per worktree)
 //
 // The token is not an environment variable: children inherit the environment. A platform secret is
-// written to $TOYON_HOME/token by the entrypoint, which unsets it before the daemon starts.
-//   TOYON_PROXY_PORTS=a-b       fixed proxy port range (one TLS port per worktree)
+// written to ~/.toyon/token by the entrypoint, which unsets it before the daemon starts.
 
 const enabled = process.env.TOYON_CLOUD === "1";
 

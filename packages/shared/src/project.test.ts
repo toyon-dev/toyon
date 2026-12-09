@@ -72,6 +72,20 @@ describe("defaultParent", () => {
     expect(defaultParent(repos, null, HOME)).toBe("/opt/x"); // first by name, not by registration order
   });
 
+  test("never offers a folder the home folder sits in: its other folders are not projects", () => {
+    // a home folder that is itself a repository, dotfiles and all
+    const dotfiles = [repo("a", HOME)];
+    expect(defaultParent(dotfiles, "a", HOME)).toBe("~/Projects");
+    // once a project is kept somewhere of its own, that is where the next one goes
+    expect(defaultParent([...dotfiles, repo("b", "/Users/k/code/b")], "a", HOME)).toBe("~/code");
+    expect(defaultParent([...dotfiles, repo("b", "/srv/code/b")], "a", HOME)).toBe("/srv/code");
+    // the home folder itself is still a place to keep them, and so is a folder that only starts like it
+    expect(defaultParent([repo("a", "/Users/k/a")], null, HOME)).toBe("~");
+    expect(defaultParent([repo("a", "/Users/a")], null, "/Users-k/k")).toBe("/Users");
+    // before the daemon has said where home is, nothing is ruled out
+    expect(defaultParent(dotfiles, null, "")).toBe("/Users");
+  });
+
   test("with no project to learn from, offers the Projects folder a first project goes in", () => {
     expect(defaultParent([], null, HOME)).toBe("~/Projects");
   });

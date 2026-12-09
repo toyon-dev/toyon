@@ -50,7 +50,7 @@ export interface Paths {
   gitCredentialsFile: string;
 }
 
-/** TOYON_HOME lets cloud mode keep state on a mounted volume (see core/cloud.ts) */
+/** TOYON_HOME puts the state somewhere other than ~/.toyon: a second daemon on one machine, a test */
 export function makePaths(home = process.env.TOYON_HOME ?? join(homedir(), ".toyon")): Paths {
   return {
     home,

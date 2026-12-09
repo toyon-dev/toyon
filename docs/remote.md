@@ -122,7 +122,7 @@ The command prints `ok` or bubblewrap's error. After an error, Toyon starts on t
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` | Keys for the agents. |
 | `GITHUB_TOKEN`, `TOYON_REPO_URL` | Optional. A repository to clone on first start, and a token with access to it. |
 | `TOYON_PROC_SLEEP_MS` | Optional. How long an unopened copy keeps its servers running, in milliseconds. Default on a deployed machine: five minutes. Set to `off` to keep them running. |
-| `/data` | A disk that survives restarts. |
+| `/data` | A disk that survives restarts. Toyon keeps projects in `/data/Projects` and its own state in `/data/.toyon`. |
 | Ports | 4141 for Toyon, over https with the host's TLS in front. When previews use ports, 10000 for rendered HTML pages and 10001-10008 for previews. |
 
 A host with one public port needs your own wildcard domain and the `w{id}` form.
@@ -131,12 +131,12 @@ The host's TLS goes in front of port 4141 and of each preview port. Toyon refuse
 
 The first device needs the link with the token. The address alone asks a signed-in device to let it in, and no device is signed in yet.
 
-**Your repository.** Toyon opens the git repository at `/data/repo`. If there is no git repository there when the container starts, Toyon makes one:
+**Your repository.** On the first start, Toyon opens the first git repository in `/data/Projects`. If there is none, Toyon makes one:
 
-- With `TOYON_REPO_URL`, it clones that repository.
-- Without `TOYON_REPO_URL`, it creates a Vite React starter app.
+- With `TOYON_REPO_URL`, it clones that repository into a folder named after it.
+- Without `TOYON_REPO_URL`, it creates a Vite React starter app in `/data/Projects/starter`.
 
-To use a project of your own without cloning it, put a git repository at `/data/repo` on the disk before the first start. Toyon names the project `repo`. Each time the container starts, it sets the owner of the files under `/data` to user id 1001.
+To use a project of your own without cloning it, put a git repository in `/data/Projects` on the disk before the first start. Toyon names the project after its folder. A project you add later in the app goes in `/data/Projects` too, unless you choose another folder. Each time the container starts, it sets the owner of the files under `/data` to user id 1001.
 
 ### With Tailscale in front
 
@@ -206,7 +206,7 @@ Tailscale runs in a second container and Toyon shares its network. No port is pu
 4. Run `docker compose up -d`. The certificate can take a minute.
 5. Open `https://toyon.your-tailnet.ts.net/#token=your-token` on a device in your tailnet.
 
-To use your own repository, put it at `/srv/toyon/data/repo` before step 4.
+To use your own repository, put it in `/srv/toyon/data/Projects` before step 4.
 
 To open Toyon on a phone or a second computer, see [phone.md](phone.md#your-own-domain-fly-or-another-host).
 
@@ -224,4 +224,4 @@ See [trust.md](trust.md) for the sandbox, the tokens and the network traffic.
 - **Fly.** A browser opened Toyon and two copies' previews. An agent's edit appeared in a preview without a reload. Requests that should be refused were tested from outside the machine.
 - **Tailscale.** A phone opened Toyon and a preview, and an agent's edit appeared without a reload.
 - **Caddy.** Checked with requests shaped like Caddy's. Not opened from a phone yet.
-- **Another host.** On a Synology NAS with DSM 7.2.1, the compose file above started Toyon, and a browser on the tailnet opened it. A repository placed at `/data/repo` before the first start was opened as it was. The sandbox check failed there, and Toyon did not start the built-in agents. Outside Fly, the image has not run on a host that passes the check.
+- **Another host.** On a Synology NAS with DSM 7.2.1, the compose file above started Toyon, and a browser on the tailnet opened it. The sandbox check failed there, and Toyon did not start the built-in agents. Outside Fly, the image has not run on a host that passes the check.

@@ -336,6 +336,7 @@ export function PhoneFrame() {
                             gated={previewsGated(machine, remote)}
                             active={previewed}
                             url={url}
+                            seen={current || beside}
                             onTouch={onFrameTouch}
                           />
                         ) : null}

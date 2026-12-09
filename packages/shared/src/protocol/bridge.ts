@@ -64,7 +64,13 @@ export type ShellToBridgeMsg =
   /** report the finger (`touch` below): the shell on a phone slides between its screens under a
    * drag, and a drag on this frame is never seen by the shell. Off by default, so a desk's preview
    * streams nothing. */
-  | { type: "touches"; on: boolean };
+  | { type: "touches"; on: boolean }
+  /** For the page, and nothing the bridge acts on: whether its pane is on screen in Toyon. A
+   * frame that is mounted and not displayed goes on being called visible by the browser, so a
+   * page that works without drawing (a stream, a poll) has no other way to know. Sent each time
+   * the answer changes and in answer to a page's own `visible`. The tab being hidden is still
+   * the browser's to say. */
+  | { type: "visible"; on: boolean };
 
 /** a link a page offers: where it goes, as a path, and what it says */
 export type PageLink = { path: string; text: string };
@@ -103,6 +109,10 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     links: z.array(z.object({ path: z.string().max(2048), text: z.string().max(120) })).max(200),
   }),
   z.object({ type: z.literal("hmr") }),
+  /** a page asking whether its pane is on screen; the answer is the shell's `visible`. A page's
+   * listener is not there before its script runs, so the ask is how a page that loads hidden
+   * finds out. */
+  z.object({ type: z.literal("visible") }),
   /** one finger on the page, while asked for (`touches`): where it is in the frame's own
    * coordinates, at each phase of a drag the page leaves alone. The bridge reports only a drag
    * that starts on nothing that scrolls sideways or claims the sideways gesture through

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { carriedFrame, FRAME_ALLOW, mountPath, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mountPath, seenFrame, shownFrame } from "./frames.ts";
 
 // the rows these cases stand on: two worktrees of one project, and one of another
 const REPO: Record<string, string> = { main: "r", task: "r", elsewhere: "other" };
@@ -85,5 +85,25 @@ describe("what the frame passes on to a preview's page", () => {
   test("a copy button, a game and a sign-in with a passkey get what a tab of their own has", () => {
     for (const word of ["clipboard-write", "fullscreen", "gamepad", "publickey-credentials-get"])
       expect(passed).toContain(word);
+  });
+});
+
+describe("the frame whose page can be seen", () => {
+  const up = { shownId: "task", frameShown: true, areaHidden: false };
+
+  test("the one painted", () => {
+    expect(seenFrame(up)).toBe("task");
+  });
+
+  test("none under a view of Toyon's own", () => {
+    expect(seenFrame({ ...up, frameShown: false })).toBeNull();
+  });
+
+  test("none while a pane at full height has the centre", () => {
+    expect(seenFrame({ ...up, areaHidden: true })).toBeNull();
+  });
+
+  test("none with no frame painted", () => {
+    expect(seenFrame({ ...up, shownId: null })).toBeNull();
   });
 });

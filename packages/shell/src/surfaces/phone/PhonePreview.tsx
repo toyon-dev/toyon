@@ -47,12 +47,17 @@ export function PhonePreview({
   gated,
   active,
   url,
+  seen,
   onTouch,
 }: {
   /** the frame's first request carries a one-time code (previewGrant.ts) */
   gated: boolean;
   active: OwnedWorktree;
   url: string;
+  /** this face is on screen, or sliding in beside the one that is. The frame stays mounted under
+   * the worktree's other faces, where the browser still tells its page it is visible, so the page
+   * is told here. */
+  seen: boolean;
   /** the finger on the frame, as its bridge reports it (useSwipe takes it as the drag) */
   onTouch: (touch: FrameTouch) => void;
 }) {
@@ -123,6 +128,12 @@ export function PhonePreview({
       previewBus.shot = shot;
     };
   }, []);
+  // told on every change; a page that loads under another face asks, and is answered below
+  const seenRef = useRef(seen);
+  useEffect(() => {
+    seenRef.current = seen;
+    post.current({ type: "visible", on: seen });
+  }, [seen]);
   useEffect(() => {
     if (!origin) return;
     // only this frame, at the proxy origin it was given: the shell's own window hears every
@@ -135,6 +146,7 @@ export function PhonePreview({
       if (d && asks.current.hear(d)) return;
       if (d?.type === "traversed") frameWalks.tell({ dir: d.dir ?? null });
       else if (d?.type === "touch") touch.current(d);
+      else if (d?.type === "visible") post.current({ type: "visible", on: seenRef.current });
       // asked of every load, since a reload brings a bridge that has not been asked
       else if (d?.type === "loaded") frame.postMessage({ __toyon: true, type: "touches", on: true }, origin);
     };

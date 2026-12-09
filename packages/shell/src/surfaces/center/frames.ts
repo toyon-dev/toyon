@@ -107,3 +107,11 @@ export function shownFrame(o: {
   // nothing to carry: the frame itself, blank or on the proxy's waiting page, which beats an empty centre
   return o.previewId;
 }
+
+/** the frame whose page a person can see: the one painted, unless a view of Toyon's own or a pane
+ * at full height has the centre. Every other frame is mounted and not displayed, and its page is
+ * told so, since the browser goes on calling it visible. A frame carried over a switch is the one
+ * painted, so it is seen and the one arriving under it is not. */
+export function seenFrame(o: { shownId: string | null; frameShown: boolean; areaHidden: boolean }): string | null {
+  return o.frameShown && !o.areaHidden ? o.shownId : null;
+}

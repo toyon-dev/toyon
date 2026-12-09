@@ -92,7 +92,7 @@ import { Overlays } from "../overlays/Overlays.tsx";
 import { TerminalPane } from "../terminal/TerminalPane.tsx";
 import { chord, pageErrorText, previewUrl, relFile } from "../util.ts";
 import { Boot } from "./Boot.tsx";
-import { carriedFrame, FRAME_ALLOW, mountPath, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mountPath, seenFrame, shownFrame } from "./frames.ts";
 import { Greenfield } from "./Greenfield.tsx";
 import { Import } from "./Import.tsx";
 import { NewProject } from "./NewProject.tsx";
@@ -235,6 +235,8 @@ export function Center({
   // remembered until the load that follows it consumes it.
   const deadFrames = useRef(new Set<string>());
   const helloSinceLoad = useRef(new Set<string>());
+  // the frame whose page a person can see (frames.ts), as its page was last told
+  const seenRef = useRef<string | null>(null);
 
   // navigate a dead frame again: on another machine with a fresh code, since the one in its
   // address was spent by the request that opened it
@@ -320,6 +322,10 @@ export function Center({
             // the page hot-swapped what it runs: what it threw before is the daemon's to forget,
             // and a throw still there comes again on the fresh render
             sockRef.current?.send({ t: "page-loaded", worktreeId: id });
+            break;
+          case "visible":
+            // the page asks: its listener was not there for anything said before its script ran
+            previewBus.post(id, { type: "visible", on: seenRef.current === id });
             break;
           case "loaded":
             // this frame has a page on it now, so it is the one to show
@@ -679,6 +685,17 @@ export function Center({
   // and a frame in it has no size for its page to be drawn at
   const areaHidden = zenFile || (!(zen && hasPage) && ((!!editor && editorFull) || (designShown && designFull)));
   onScreen.current = frameShown && painted && !carried && !areaHidden ? shownId : null;
+  // A page is told when it leaves the screen and when it comes back. Every frame but the one
+  // painted is mounted and not displayed, which the browser still reports to its page as visible,
+  // so a page that streams or polls would go on working for nobody.
+  const seenId = seenFrame({ shownId, frameShown, areaHidden });
+  useEffect(() => {
+    const was = seenRef.current;
+    if (was === seenId) return;
+    seenRef.current = seenId;
+    if (was) previewBus.post(was, { type: "visible", on: false });
+    if (seenId) previewBus.post(seenId, { type: "visible", on: true });
+  }, [seenId]);
   // what stands above the panes is a chat and not their app: the project's own with nothing to
   // run, a removed worktree's, or that of a worktree toyon does not run
   const chatAbove = chatCentred || !!archivedPage || !!activeDiscovered;

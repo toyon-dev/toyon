@@ -13,6 +13,11 @@ describe("bridge messages", () => {
     expect(links([{ path: `/${"x".repeat(2048)}`, text: "" }])).toBeNull();
   });
 
+  test("a page may ask whether it is on screen, and cannot answer for the shell", () => {
+    expect(parseBridgeMsg({ __toyon: true, type: "visible" })).toEqual({ type: "visible" });
+    expect(parseBridgeMsg({ __toyon: true, type: "visible", on: true })).toEqual({ type: "visible" });
+  });
+
   test("a drop carries its files, and one without them is refused", () => {
     const f = new File(["hi"], "notes.md", { type: "text/markdown" });
     expect(parseBridgeMsg({ __toyon: true, type: "drop-files", files: [f] })).toEqual({

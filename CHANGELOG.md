@@ -2,6 +2,35 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.30.0 (2026-12-09)
+
+Land can run your own merge command, a terminal command's pictures are drawn in the terminal, and the preview allows fullscreen and gamepads.
+
+### New
+- With `mergeWith` in `.toyon/settings.json`, one land press commits, pushes the branch, opens the pull request and runs a command of your own to merge it, such as `gh pr merge --admin --squash` or your team's landing tool. It runs as soon as the pull request is open, without waiting for GitHub's checks or reviews, and its output shows in the chat. The setup pane offers it as "a command merges it".
+- The terminal draws pictures a terminal command prints: a PNG, JPEG or GIF sent as an iTerm2 inline image, or a sixel picture. After a reload the terminal shows the last 8 MB the run printed.
+- The project switcher has a GitHub button on the row under the pointer, and the project menu has "open on GitHub", "reveal in Finder" and "copy path". The GitHub items show only for a project whose origin is on GitHub.
+- With more than one machine listed, the new, clone and open flows in the project switcher let you choose the machine.
+
+### Changed
+- The project switcher lists the projects from every machine in one list you can filter, with the machine's name after each project. The rows for a new project, open, clone and adding a machine stay at the bottom while the list scrolls.
+- The setup screen shows the commands Toyon found and one start button, with the settings behind a settings toggle. "Let the agent work it out" has the agent read the project and write the file.
+- The preview allows fullscreen, gamepads, the keyboard layout, the screen wake lock, motion sensors, WebXR, writing to the clipboard and protected video. The share sheet, screen capture, passkeys and the Payment Request sheet work after you confirm in the browser's dialog. The camera, the microphone and your location stay off: open the page in its own tab to use them.
+- A file your app's server sends compressed reaches the browser compressed and with its length, and the preview passes the address the browser asked for in a `Forwarded` header.
+- A WebGL canvas is in a picture of the page when the page redraws it at least ten times a second, as a game does.
+- The version mismatch card says whether Toyon on the other machine is older or newer and which side to update, and has a button that opens that machine's page.
+- A notice from the agent shows as a compact notice row instead of a quote. A tooltip that shows a path wraps after a slash.
+- On a server, Toyon keeps its state in `/data/.toyon` and projects in `/data/Projects`. A repository cloned from `TOYON_REPO_URL` goes in a folder named after it, and the starter app in `/data/Projects/starter`.
+
+### Fixed
+- A screenshot row treated the page it pictured as a file, so it had an open button that Toyon then refused.
+- On a phone, choosing new project or a clone row in the project switcher left the screen blank.
+- In a narrow changes dock the sync note under the commit box broke in the middle of a phrase.
+
+### Not yet
+- A server disk made by an earlier image is not moved to the new folders. The new image finds no state in `/data/.toyon` and starts as a fresh install; the earlier files stay on the disk in `/data/toyon`, `/data/home` and `/data/repo`.
+- A WebGL canvas the page redraws only when something changes, as a map does, is still blank in a picture.
+
 ## 0.29.0 (2026-12-06)
 
 You can send the agent a picture of the page, the agent can take one itself, and a command-line project runs in a terminal where the preview would be.

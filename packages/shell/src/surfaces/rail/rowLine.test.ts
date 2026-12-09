@@ -307,7 +307,7 @@ describe("the lines under main's state", () => {
       "Main has diverged from origin.",
     ]);
     expect(leadLines([], [], { ...trunk, fetchFailed: "no route to host" }, "main")[0]).toMatch(
-      /^Could not reach origin since \d\d:\d\d: no route to host\.$/,
+      /^Origin last answered \d\d:\d\d: no route to host\.$/,
     );
     // never fetched: nothing to say about origin
     expect(leadLines([], [], { id: "t", dirty: 0, empty: false }, "main")).toEqual([]);

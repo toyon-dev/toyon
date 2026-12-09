@@ -22,7 +22,8 @@ export function hhmm(at: number): string {
  * on main that the pull would overwrite holds it where it is (the pull's own refusal names it,
  * and the come-along check is the way to clear main from here), or its history diverged, which
  * is a terminal's job. A fetch that failed comes ahead of any count, since "0 behind" means
- * nothing while origin cannot be reached. */
+ * nothing while origin cannot be reached. The clock in it is when origin last answered and
+ * is worded as that, since the failure came some time after it. */
 export function originNote(
   defaultBranch: string,
   trunk: {
@@ -34,8 +35,8 @@ export function originNote(
   },
 ): string | null {
   if (trunk.fetchFailed) {
-    const since = trunk.fetchedAt ? ` since ${hhmm(trunk.fetchedAt)}` : "";
-    return `could not reach origin${since}: ${trunk.fetchFailed}`;
+    const lead = trunk.fetchedAt ? `origin last answered ${hhmm(trunk.fetchedAt)}` : "could not reach origin";
+    return `${lead}: ${trunk.fetchFailed}`;
   }
   const n = trunk.behind ?? 0;
   if (n === 0) return null;

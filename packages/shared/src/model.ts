@@ -1083,8 +1083,9 @@ export interface TrunkStatus {
   /** when origin last answered a fetch; absent until one has. A count against origin is as true
    * as this fetch, so the rail says so beside the count. */
   fetchedAt?: number;
-  /** the last fetch failed, and git's first line about it. Stands ahead of any count, since
-   * "0 behind" means nothing while origin cannot be reached; gone with the next fetch that answers. */
+  /** the last fetch failed, and git's first line about it; a background fetch has failed twice
+   * running before it is said. Stands ahead of any count, since "0 behind" means nothing while
+   * origin cannot be reached; gone with the next fetch that answers. */
   fetchFailed?: string;
   /** the landing op out on the checkout (a pull), while one is */
   shipping?: Shipping;

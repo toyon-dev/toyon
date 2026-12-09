@@ -7,7 +7,7 @@ import { pullStep, type TrunkStatus, type WorktreeInfo } from "@toyon/shared";
 import type { Hub } from "../core/hub.ts";
 import { fireAndForget, log } from "../core/log.ts";
 import type { StateStore } from "../core/state.ts";
-import { GIT, NO_PROMPT, run } from "../git/exec.ts";
+import { GIT, type GitResult, NO_PROMPT, run } from "../git/exec.ts";
 import { fastForwardFetched, type LandWatch, refused, type TrunkFf, UNWATCHED } from "../git/land.ts";
 import { withFetchLock, withRepoLock } from "../git/lock.ts";
 import { behindUpstream } from "../git/status.ts";
@@ -20,6 +20,10 @@ export interface TrunkDeps {
   /** main's own numbers are in doubt (a fetch landed, main moved): its record is read again. The
    * other rows' counts against main move with its ref, which the watcher reports as a repoTick. */
   invalidateCounts: (mainId: string) => void;
+  /** the fetch of main's upstream and the wait before a second try: git and the clock, unless a
+   * test stands in for them */
+  fetch?: (path: string) => Promise<GitResult>;
+  sleep?: (ms: number) => Promise<unknown>;
 }
 
 /** how often main's upstream is fetched while its row is being counted */
@@ -27,6 +31,12 @@ const FETCH_EVERY_MS = 5 * 60_000;
 /** how soon after a fetch opening the plus fetches again: a fetch holds the network for seconds,
  * and one per open of a hot monorepo is the cost the plus is allowed */
 const OPEN_FETCH_MIN_MS = 60_000;
+/** how long a background fetch that failed waits for its second try: long enough for a host that
+ * reset one connection to take the next, short enough that a real outage is said within the minute */
+const FETCH_RETRY_MS = 20_000;
+
+/** git's first line about a fetch that failed: what the note and the log quote */
+const firstLine = (err: string): string => err.split("\n").find((l) => l.trim()) ?? "fetch failed";
 
 /** the repo's main checkout record */
 export function mainOf(state: StateStore, repoId: string): WorktreeInfo | undefined {
@@ -57,7 +67,7 @@ export class Trunk {
       this.lastFetch.set(path, Date.now());
       fireAndForget(
         "fetch",
-        withFetchLock(path, () => run(GIT, ["fetch", "--quiet"], path, NO_PROMPT)).then(async (r) => {
+        this.fetchQuiet(this.d.state.worktree(mainId)?.repoId, path).then(async (r) => {
           const main = this.d.state.worktree(mainId);
           if (main) this.noteFetch(main.repoId, r);
           if (!r.ok) return;
@@ -84,11 +94,26 @@ export class Trunk {
     const last = this.lastFetch.get(repo.path) ?? 0;
     if (Date.now() - last < OPEN_FETCH_MIN_MS) return;
     this.lastFetch.set(repo.path, Date.now());
-    const f = await withFetchLock(repo.path, () => run(GIT, ["fetch", "--quiet"], repo.path, NO_PROMPT));
+    const f = await this.fetchQuiet(repo.id, repo.path);
     this.noteFetch(repo.id, f);
     if (!f.ok) return;
     this.d.invalidateCounts(main.id);
     await this.follow(main.id);
+  }
+
+  /** A fetch nobody pressed for. One refused connection is not an outage, and the note it would
+   * raise stands for minutes after origin answers again, so a first failure is tried once more a
+   * little later and only that answer reaches the rows. A fetch that hung to the ceiling has had
+   * its wait already, and while an outage stands the next periodic fetch is the second try. */
+  private async fetchQuiet(repoId: string | undefined, path: string): Promise<GitResult> {
+    const fetchMain = this.d.fetch ?? ((p: string) => run(GIT, ["fetch", "--quiet"], p, NO_PROMPT));
+    const once = () => withFetchLock(path, () => fetchMain(path));
+    const first = await once();
+    const failing = repoId !== undefined && this.fetches.get(repoId)?.failed !== undefined;
+    if (first.ok || first.exit === "timeout" || failing) return first;
+    log.info("fetch", `trying ${path} again: ${firstLine(first.err)}`);
+    await (this.d.sleep ?? ((ms: number) => Bun.sleep(ms)))(FETCH_RETRY_MS);
+    return once();
   }
 
   /** A fetch ran, in here or on a row's behalf (fetchBase before a land or a sync): the time
@@ -100,7 +125,7 @@ export class Trunk {
     const was = this.fetches.get(repoId) ?? {};
     const next: { at?: number; failed?: string } = r.ok
       ? { at: Date.now() }
-      : { ...(was.at ? { at: was.at } : {}), failed: r.err.split("\n").find((l) => l.trim()) ?? "fetch failed" };
+      : { ...(was.at ? { at: was.at } : {}), failed: firstLine(r.err) };
     this.fetches.set(repoId, next);
     const path = this.d.state.repo(repoId)?.path ?? repoId;
     if (next.failed !== undefined && next.failed !== was.failed)

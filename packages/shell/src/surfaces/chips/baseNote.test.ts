@@ -38,7 +38,7 @@ describe("originNote when origin cannot be reached", () => {
       "could not reach origin: could not resolve host",
     );
     expect(originNote("main", { behind: 3, dirty: 2, stale: "dirty", fetchedAt: at, fetchFailed: "timed out" })).toBe(
-      "could not reach origin since 14:02: timed out",
+      "origin last answered 14:02: timed out",
     );
     expect(originNote("main", { behind: 3, dirty: 0, fetchedAt: at })).toBe("3 behind origin");
   });

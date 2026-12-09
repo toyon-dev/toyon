@@ -835,6 +835,27 @@ describe("chat folding", () => {
     ]);
     expect(other.local.a?.chat.map((i) => i.kind)).toEqual(["assistant", "error"]);
   });
+  test("an agent's notice is a row of its own between the two halves of the reply it cut", () => {
+    const s = run([
+      hello(wt("a")),
+      agent("a", { type: "text-delta", text: "Downloading." }),
+      agent("a", {
+        type: "agent-notice",
+        severity: "warning",
+        title: "A hook didn't answer in time, so it didn't check this action.",
+        ts: 0,
+      }),
+      agent("a", { type: "text-delta", text: "Both are on disk." }),
+      agent("a", { type: "agent-notice", severity: "info", title: "Task stopped by user", detail: "build.", ts: 0 }),
+    ]);
+    expect(s.local.a?.chat).toMatchObject([
+      { kind: "assistant", text: "Downloading." },
+      { kind: "notice", severity: "warning", title: "A hook didn't answer in time, so it didn't check this action." },
+      { kind: "assistant", text: "Both are on disk." },
+      { kind: "notice", severity: "info", title: "Task stopped by user", detail: "build." },
+    ]);
+    expect(s.local.a?.chat[1]).not.toHaveProperty("detail");
+  });
   test("a graft marker is a divider item; what follows folds as usual", () => {
     const s = run([
       hello(wt("a")),

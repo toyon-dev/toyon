@@ -1561,6 +1561,11 @@ export class AcpSession implements AgentAdapter {
           // drops AskUserQuestion from the model's tool list entirely without it. `url` stays
           // unadvertised: it is for sending someone to a browser mid-turn, which toyon cannot do.
           elicitation: { form: {} },
+          // what an adapter has to say to the person itself (a hook that timed out, an MCP server
+          // that did not start) comes as a `notice` to a client that declares it, and as a quoted
+          // paragraph inside the agent's reply to one that does not, where it reads as the model's
+          // own words. The chat draws a notice as a row of the daemon's (map.ts).
+          session: { notices: {} },
           // an agent offers its terminal login only to a client that says it can run one; toyon's
           // terminal pane can (OpenCode's `opencode auth login`). `terminal_output_delta` asks the
           // Claude adapter for a command's output while it runs, and with it the adapter sends

@@ -36,6 +36,7 @@ import type {
   LogLine,
   ManagedView,
   NewsFrom,
+  NoticeSeverity,
   OwnedWorktree,
   PageEntry,
   PageLink,
@@ -202,6 +203,9 @@ export type ChatItem =
   /** the chat runs another model than the chip asked for, from here on; `asked` is a model the
    * agent does not list */
   | { kind: "switched"; name: string; asked?: string }
+  /** the agent's adapter speaking for itself, which the model did not write: a hook that timed
+   * out, a server that did not start. `detail` is what it put under the sentence. */
+  | { kind: "notice"; severity: NoticeSeverity; title: string; detail?: string }
   /** the daemon's word on a land that merged, kept for the record */
   | { kind: "landed"; text: string; mark?: LandMark; url?: string; held?: string; ts: number }
   /** the daemon's word on a restore from the archive: when it went, what branch it came back on,
@@ -4141,6 +4145,16 @@ function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatIte
       return [...items, { kind: "grafted", title: event.title, branch: event.branch }];
     case "model-switched":
       return [...items, { kind: "switched", name: event.name, ...(event.asked ? { asked: event.asked } : {}) }];
+    case "agent-notice":
+      return [
+        ...items,
+        {
+          kind: "notice",
+          severity: event.severity,
+          title: event.title,
+          ...(event.detail ? { detail: event.detail } : {}),
+        },
+      ];
     case "landed":
       return [
         ...items,

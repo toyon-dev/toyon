@@ -705,6 +705,20 @@ describe("mapUpdate", () => {
     ]);
   });
 
+  test("a notice is the adapter's word and never the reply's: title, detail, and a severity it knows", () => {
+    const events = run([
+      { sessionUpdate: "notice", severity: "warning", title: "A hook didn't answer in time." },
+      { sessionUpdate: "notice", severity: "error", title: " MCP server failed ", description: " Run /mcp. " },
+      { sessionUpdate: "notice", severity: "loud", title: "", description: "Only a description." },
+      { sessionUpdate: "notice", severity: "info", title: " ", description: null },
+    ]);
+    expect(events.map((e) => ({ ...e, ts: 0 }))).toEqual([
+      { type: "agent-notice", severity: "warning", title: "A hook didn't answer in time.", ts: 0 },
+      { type: "agent-notice", severity: "error", title: "MCP server failed", detail: "Run /mcp.", ts: 0 },
+      { type: "agent-notice", severity: "info", title: "Only a description.", ts: 0 },
+    ]);
+  });
+
   test("a Task and the calls it spawned carry the spawn flag and the parent id", () => {
     expect(
       run([

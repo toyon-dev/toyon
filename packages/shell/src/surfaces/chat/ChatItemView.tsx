@@ -2,6 +2,7 @@ import {
   type AttachmentRef,
   HANDOFF_TOOL,
   LOGIN_STREAM,
+  type NoticeSeverity,
   type PickMeta,
   type ReplyPicture,
   SHELL_TOOL,
@@ -211,6 +212,10 @@ function Markdown({
  * the agent did, and a file written whole is hundreds of lines of it: past this the rest is a line
  * that opens the file's own diff, where reading it is what the surface is for. */
 const DIFF_LINES = 40;
+
+/** the tag on a notice's row. An `info` one is the adapter's own word for the rest, since
+ * "info" names a log level and not a thing said. */
+const NOTICE_WORD: Record<NoticeSeverity, string> = { info: "notice", warning: "warning", error: "error" };
 
 type PaintedBlock = ReturnType<typeof paintBlocks>[number];
 
@@ -1493,6 +1498,19 @@ export const ChatItemView = memo(function ChatItemView({
           below={item.asked ? `${item.asked} is not on the agent's list` : "the agent switched to it"}
         >
           <span className="daemon-text">{item.name}</span>
+        </DaemonRow>
+      );
+    case "notice":
+      // the adapter's word and not the model's, so it is a row and never a paragraph of the
+      // reply: the tag says how loud it is, and red is kept for the one that says something broke
+      return (
+        <DaemonRow
+          icon="alert"
+          word={NOTICE_WORD[item.severity]}
+          tone={item.severity === "error" ? "red" : "quiet"}
+          below={item.detail?.split("\n").filter((line) => line.trim())}
+        >
+          <span className="daemon-text">{item.title}</span>
         </DaemonRow>
       );
     case "asked":

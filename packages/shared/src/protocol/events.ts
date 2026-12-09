@@ -380,6 +380,9 @@ export interface StoppedBy {
   reason: string;
 }
 
+/** how loud an agent's notice is. ACP leaves the list open; a word outside it reads as `info`. */
+export type NoticeSeverity = "info" | "warning" | "error";
+
 export type AgentEvent =
   | { type: "user-message"; text: string; ts: number; attachments?: AttachmentRef[] }
   /** A message Toyon sent the agent on another agent's behalf, which the chat draws as a row of
@@ -516,6 +519,12 @@ export type AgentEvent =
    * or the record asked for one the agent does not list (`asked`), which is left unsent. `name`
    * is the model now running, in the agent's words. */
   | { type: "model-switched"; name: string; asked?: string; ts: number }
+  /** A word for the person from the agent's adapter, which the model did not write: a hook that
+   * gave no answer in time, an MCP server that did not start, a mode the model cannot run. It is
+   * ACP's `notice`, which an agent sends only to a client that declares it can show one;
+   * undeclared, the same words come as a quoted paragraph inside the reply. `title` is the
+   * sentence, `detail` what the adapter put under it. */
+  | { type: "agent-notice"; severity: NoticeSeverity; title: string; detail?: string; ts: number }
   /** a land put this worktree's work on main: the daemon's word on it, kept on the transcript so
    * the row reads back after a reload. `mark` is the landing as the record keeps it, what landed
    * included; absent on a row written before marks said so. `url` is the pull request when the

@@ -3055,6 +3055,25 @@ describe("AcpSession ask cards", () => {
     await w.session.close();
   });
 
+  test("initialize advertises notices, and one the agent sends is its own event, not reply text", async () => {
+    const fake = fakeAgent(async (p, client) => {
+      const update = (u: acp.SessionUpdate) =>
+        client.notify(acp.methods.client.session.update, { sessionId: p.sessionId, update: u });
+      await update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Fetching." } });
+      await update({ sessionUpdate: "notice", severity: "warning", title: "A hook didn't answer in time." });
+      return { stopReason: "end_turn" };
+    });
+    const w = world(fake);
+    w.session.send("go");
+    await w.idle();
+    expect(fake.inits[0]!.clientCapabilities?.session).toEqual({ notices: {} });
+    expect(w.events.filter((e) => e.type === "agent-notice")).toEqual([
+      { type: "agent-notice", severity: "warning", title: "A hook didn't answer in time.", ts: expect.any(Number) },
+    ]);
+    expect(w.events.filter((e) => e.type === "text-delta").map((e) => e.text)).toEqual(["Fetching."]);
+    await w.session.close();
+  });
+
   test("a question blocks the turn, and the answer goes back in the agent's own field names", async () => {
     const fake = fakeAgent(asks());
     const w = world(fake);

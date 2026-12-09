@@ -62,6 +62,7 @@ export type IconName =
   | "laptop"
   | "devices"
   | "cube"
+  | "alert"
   | "dot";
 
 const ICON_PATHS: Record<IconName, string> = {
@@ -217,6 +218,11 @@ const ICON_PATHS: Record<IconName, string> = {
   // It says nothing about where the service runs, since one is as often a local process as a
   // host, which is why it is not a cloud; and not a plug, which reads as a plugin of the app
   cube: "M8 2.4 13.2 5.2v5.6L8 13.6 2.8 10.8V5.2z M2.8 5.2 8 8l5.2-2.8 M8 8v5.6",
+  // a stem over its point, with no ring or triangle round it: something the agent's own tooling
+  // has to say. One line at the set's stroke is the slightest mark in a column of rows, so the stem
+  // and the point are each a sliver traced all the way round, which the stroke fills to 2px: the
+  // mass of the lock and the swap beside it, with no stroke width of its own.
+  alert: "M7.65 3.1v5.8h.7V3.1z M7.65 12.3h.7v.3h-.7z",
   // a step that happened under a name we cannot read: a marker, deliberately without a meaning
   dot: "M8 4.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 1 0 0-6.8z",
 };

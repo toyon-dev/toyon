@@ -284,7 +284,7 @@ const CLAUDE: AdapterWire = {
         "Updates toyon gets and does not read: `plan` (the task list; `plan_update` and `plan_removed` go " +
         "to a client declaring `clientCapabilities.plan`), `current_mode_update` beyond the plan check, " +
         "and the title the adapter generates for the session. Withheld for want of a capability toyon " +
-        "does not declare: `notice` (`session.notices`), `compaction_update` (`session.compaction`; a " +
+        "does not declare: `compaction_update` (`session.compaction`; a " +
         "compaction comes as a tool call instead), `prompt_suggestions_update` (`session.promptSuggestions`, " +
         "since 0.109.0; Claude Code is not asked to predict at all without it) and `cursor_update` " +
         "(`session.cursors`). Since 0.114.0 `current_mode_update` also follows the mode Claude Code itself " +
@@ -654,11 +654,11 @@ export const PROTOCOL: AdapterWire = {
         "Capabilities toyon does not declare, so the agent never sends what rides on them: client fs (the " +
         "agent edits with its own tools), a client terminal (a terminal content block is a marker with " +
         "nothing behind it; a command's output comes on the adapters' `_meta` terminal keys instead), URL " +
-        "elicitation (a browser mid-turn), `session.notices`, and the AIR meta above.",
+        "elicitation (a browser mid-turn), and the AIR meta above.",
       here:
-        "session.ts initialize declares form elicitation, terminal-auth and `terminal_output_delta` only. " +
-        "No flag.",
-      upstream: "Toyon's choice per capability; notices and URL elicitation are the two worth revisiting.",
+        "session.ts initialize declares form elicitation, `session.notices`, terminal-auth and " +
+        "`terminal_output_delta` only. No flag.",
+      upstream: "Toyon's choice per capability; URL elicitation is the one worth revisiting.",
       open: true,
     },
   },

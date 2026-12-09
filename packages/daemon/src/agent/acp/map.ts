@@ -541,6 +541,25 @@ export function mapUpdate(
         },
       ];
     }
+    case "notice": {
+      // the adapter's own word to the person (a hook that timed out, a server that did not
+      // start), which it sends as a notice only because session.ts declares the capability. The
+      // text is plain: the adapter strips the markdown a hook's message carried.
+      const title = update.title.trim();
+      const detail = update.description?.trim();
+      if (!title && !detail) return [];
+      const severity = update.severity === "warning" || update.severity === "error" ? update.severity : "info";
+      return [
+        {
+          type: "agent-notice",
+          severity,
+          // a notice with nothing but a description still has one sentence to lead with
+          title: title || (detail as string),
+          ...(title && detail ? { detail } : {}),
+          ts: Date.now(),
+        },
+      ];
+    }
     default:
       // plans, mode/compaction updates: nothing renders them yet. Slash commands
       // are taken by the session before they reach here, since they are not transcript content.

@@ -73,7 +73,8 @@ function rowOf(r: StepResult): StepRow | undefined {
 
 /** How a landing's steps are run. `step` names the one starting, for the person waiting on the
  * press; `git` runs one git command with its output watched, so a hook's minutes read live and
- * what it printed is kept whole when it refuses. `moving` brackets the steps that rewrite the
+ * what it printed is kept whole when it refuses. `sh` runs a command the repo's settings wrote,
+ * through the person's login shell, as it would be typed in the worktree. `moving` brackets the steps that rewrite the
  * worktree's files (a rebase, a merge, the carry, a landing commit built on a detached HEAD):
  * the one stretch of an op an agent must not start work in. A commit's hooks, a fetch, a push
  * and gh move no file and run outside it. The daemon
@@ -82,6 +83,7 @@ function rowOf(r: StepResult): StepRow | undefined {
 export interface LandWatch {
   step(name: string): void;
   git(cwd: string, args: string[]): Promise<StepResult>;
+  sh(cwd: string, command: string, env?: Record<string, string>): Promise<StepResult>;
   moving<T>(run: () => Promise<T>): Promise<T>;
 }
 
@@ -98,6 +100,9 @@ export const stepRun = (
 export const UNWATCHED: LandWatch = {
   step() {},
   git: (cwd, args) => stepRun(cwd, args),
+  // a login shell, so PATH is the person's own and a gh extension or a team's tool is found
+  sh: (cwd, command, env) =>
+    runWatched(process.env.SHELL || "sh", ["-lc", command], cwd, { env, timeoutMs: STEP_TIMEOUT_MS }),
   moving: (run) => run(),
 };
 
@@ -676,6 +681,8 @@ export interface OpenPr {
   own: boolean;
   /** the method auto-merge uses; unset follows the repo's allowed methods */
   method?: MergeMethod;
+  /** the repo's own command that lands the PR, run once it is open */
+  mergeWith?: string;
 }
 
 /** Push the branch to origin, tracking, and never over work that is not here.
@@ -775,7 +782,12 @@ export async function openPr(o: OpenPr, w: LandWatch = UNWATCHED): Promise<ShipR
   const queue = (await viewQueue(o.worktreePath, number))?.queue === true;
   let note = "";
   let automerge = false;
-  if (o.automerge) {
+  if (o.mergeWith) {
+    // the PR stands whatever the command did, so a failure is a note on an opened PR and the
+    // land word on it runs the command again
+    const ran = await mergePrWith(o.worktreePath, { number, url }, o.mergeWith, w);
+    note = ran.ok ? `; ${o.mergeWith} ran on it` : `, but ${ran.message}`;
+  } else if (o.automerge) {
     const method = await ghMethod(o.worktreePath, o.method);
     const auto = method ? await gh(["pr", "merge", String(number), "--auto", `--${method}`], o.worktreePath) : null;
     // the record says auto-merge only when GitHub took it: a PR marked so offers no land word,
@@ -832,6 +844,29 @@ export async function mergePr(
   if (/merge queue/i.test(`${r.out}\n${r.err}`))
     return { ok: true, message: `PR #${number} joins the merge queue once GitHub's rules allow` };
   return { ok: true, message: `PR #${number} merged` };
+}
+
+/** The repo's own command in place of GitHub's merge (`land.mergeWith`): a landing tool, an admin
+ * merge, a comment a bot answers. Run in the worktree with the branch pushed and the PR open, the
+ * way it would be typed there, and told which PR through the environment for a command that does
+ * not read it off the branch. Nothing waits on GitHub's checks first: the command is the repo's
+ * answer to when a PR may land. What it did is its own business, so nothing is read off its
+ * output: an exit of 0 is the PR handed over, and the poll hears of the merge. */
+export async function mergePrWith(
+  worktreePath: string,
+  pr: { number: number; url: string },
+  command: string,
+  w: LandWatch = UNWATCHED,
+): Promise<ShipResult> {
+  w.step(`running ${command}`);
+  const r = await w.sh(worktreePath, command, { TOYON_PR: String(pr.number), TOYON_PR_URL: pr.url });
+  if (r.ok) return { ok: true, url: pr.url, message: `${command} ran on PR #${pr.number}` };
+  if (r.exit === "timeout") {
+    const after = describeDuration(r.ceilingMs ?? STEP_TIMEOUT_MS);
+    return { ok: false, url: pr.url, message: `${command} gave up after ${after}` };
+  }
+  const said = r.shown ? "what it printed is on the chat" : r.text.trim().slice(-300) || `exit ${r.exit}`;
+  return { ok: false, url: pr.url, message: `${command} failed: ${said}` };
 }
 
 function compareUrl(remoteUrl: string, base: string, branch: string): string | null {

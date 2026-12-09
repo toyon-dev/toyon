@@ -56,6 +56,8 @@ export interface ExecOpts {
   timeoutMs?: number;
   /** the command is up: its process group, and the kill a stop presses */
   onSpawn?: (pgid: number, stop: () => void) => void;
+  /** what the command sees beyond the worktree's own shell environment */
+  env?: Record<string, string>;
 }
 
 export class ExecService {
@@ -132,7 +134,7 @@ export class ExecService {
     const cwd = wt.path;
     // a login shell so PATH is the person's own; TERM=dumb and NO_COLOR because escape codes would
     // print as text in the transcript, which has no terminal to interpret them
-    const env = { ...this.deps.runtime.shellEnv(wt), PWD: cwd, TERM: "dumb", NO_COLOR: "1" };
+    const env = { ...this.deps.runtime.shellEnv(wt), ...opts.env, PWD: cwd, TERM: "dumb", NO_COLOR: "1" };
     let proc: Subprocess;
     try {
       proc = Bun.spawn([process.env.SHELL || "sh", "-lc", command], {

@@ -289,6 +289,7 @@ const worktrees = new WorktreeService({
   drafts,
   cache,
   watch: (id, command, run) => exec.watch(id, command, run),
+  command: (id, command, opts) => exec.exec(id, command, undefined, opts),
   runs,
   fix,
   pageErrors: (id) => pageErrors.ambient(id),

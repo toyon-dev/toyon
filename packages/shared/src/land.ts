@@ -29,14 +29,24 @@ export const MERGE_METHODS: ReadonlyArray<{ id: MergeMethod; name: string; descr
   { id: "merge", name: "merge commit", description: "the commits stay as they are, under one merge commit" },
 ];
 
-/** on the PR route: who presses merge. Toyon's own word in the chat, or GitHub's auto-merge */
-export const PR_MERGERS: ReadonlyArray<{ id: "you" | "github"; name: string; description: string }> = [
+/** who merges the PR, as the setup pane names the three answers */
+export type PrMerger = "you" | "github" | "command";
+
+/** on the PR route: who presses merge. Toyon's own word in the chat, GitHub's auto-merge, or a
+ * command of the repo's own */
+export const PR_MERGERS: ReadonlyArray<{ id: PrMerger; name: string; description: string }> = [
   { id: "you", name: "you merge it", description: "the chat offers merge once GitHub would take the PR" },
   {
     id: "github",
     name: "GitHub merges it",
     description:
       "auto-merge: GitHub merges the PR itself once its rules allow (checks, reviewers, or nothing); where main has a merge queue, it queues the PR instead",
+  },
+  {
+    id: "command",
+    name: "a command merges it",
+    description:
+      "your own command lands the PR as soon as it is open, without waiting on GitHub's checks: a landing tool, an admin merge",
   },
 ];
 
@@ -52,6 +62,8 @@ export interface LandPolicy {
   land: LandRoute;
   /** pr only: GitHub merges the PR itself once its rules allow */
   automerge: boolean;
+  /** pr only: the repo's own command lands the PR, in place of GitHub's merge */
+  mergeWith?: string;
   /** unset means the local default locally (a fast-forward, or a merge commit for a branch that
    * holds a merge), and the repo's allowed methods on GitHub */
   merge?: MergeMethod;
@@ -77,6 +89,7 @@ export function landPolicy(config: Pick<ToyonConfig, "land">): LandPolicy {
   return {
     land,
     automerge: land === "pr" && config.land?.automerge === true,
+    ...(land === "pr" && config.land?.mergeWith?.trim() ? { mergeWith: config.land.mergeWith.trim() } : {}),
     ...(config.land?.method ? { merge: config.land.method } : {}),
   };
 }
@@ -186,10 +199,11 @@ export function prStanding(wt: Standing): PrState | undefined {
 /** The word on the press that puts work on main: "land", on every route, so one word means one
  * thing. The one press that does not is creating the PR on the PR route, before a PR exists (or
  * after the last one closed or was landed and left behind), so that press says so; once the PR
- * exists, landing it is landing. "create", not "open": open reads as opening the PR's page. */
-export function landWord(policy: Pick<LandPolicy, "land">, wt: Standing): "land" | "create pr" {
+ * exists, landing it is landing. "create", not "open": open reads as opening the PR's page.
+ * Where the repo's own command lands the PR as it opens (`mergeWith`), that press lands too. */
+export function landWord(policy: Pick<LandPolicy, "land" | "mergeWith">, wt: Standing): "land" | "create pr" {
   const pr = prStanding(wt);
-  return policy.land === "pr" && (!pr || pr.state === "closed") ? "create pr" : "land";
+  return policy.land === "pr" && !policy.mergeWith && (!pr || pr.state === "closed") ? "create pr" : "land";
 }
 
 /** what the one land verb does here, for its tooltip and its menu row */
@@ -204,6 +218,7 @@ export function describeLand(policy: LandPolicy, defaultBranch = "main"): string
     case "push":
       return `Commit, ${how} ${defaultBranch} on origin and push it`;
     case "pr":
+      if (policy.mergeWith) return `Commit, push the branch, create a PR and land it with ${policy.mergeWith}`;
       return policy.automerge
         ? "Commit, push the branch and create a PR that GitHub merges when its rules allow"
         : "Commit, push the branch and create a PR";

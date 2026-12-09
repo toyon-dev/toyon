@@ -9,6 +9,10 @@ export interface LandConfig {
   route?: "merge" | "push" | "pr";
   /** pr only: GitHub merges the PR itself once its rules (checks, reviewers) allow */
   automerge?: boolean;
+  /** pr only: a command of the repo's own that lands the PR in place of GitHub's merge (a landing
+   * bot's CLI, an admin merge). Run in the worktree once the PR is open, and again by a land
+   * press on the open PR, whatever GitHub's checks say */
+  mergeWith?: string;
   /** how the commits arrive on main: the commits as they are (the local default), one squashed
    * commit, or a merge commit. Unset on the PR route follows what the repo allows, squash first */
   method?: "merge" | "squash" | "rebase";

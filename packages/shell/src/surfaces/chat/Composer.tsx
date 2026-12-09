@@ -933,14 +933,14 @@ export function Composer({
           run: () => archiveWorktrees(sock, dispatch, [id]),
         }
       : pr?.state === "open" && !prMissing
-        ? prCanMerge(pr)
+        ? prCanMerge(pr, policy.mergeWith)
           ? {
               // landing the PR is landing: the same word as on the local routes, and the tip
               // says it is the PR being merged
               word: "land",
               kind: "merge",
               line: verbLine(said ?? prLine(pr)),
-              tip: `${prLine(pr)} ${mergeTip(pr)}.`,
+              tip: `${prLine(pr)} ${mergeTip(pr, policy.mergeWith)}.`,
               ...prLinked,
               run: land,
               ships: true,

@@ -70,6 +70,7 @@ import { fireAndForget, log, took } from "../core/log.ts";
 import type { Paths } from "../core/paths.ts";
 import { moveToWatches, type StateStore } from "../core/state.ts";
 import type { DraftStore } from "../drafts/store.ts";
+import type { ExecOpts, ExecResult } from "../exec/service.ts";
 import { archiveRef, checkOutKept, commitOf, dropLandRefs, type KeptState, keepState, keptAt } from "../git/archive.ts";
 import { excludeBlock } from "../git/exclude.ts";
 import { GIT, git, gitOrThrow, gitRaw, isGitRepo, NO_PROMPT, nulSplit, run } from "../git/exec.ts";
@@ -278,6 +279,9 @@ export interface WorktreeServiceDeps {
     command: string,
     run: (onText: (text: string) => void, signal: AbortSignal) => Promise<T>,
   ) => Promise<T & { shown: boolean; toolId: string }>;
+  /** a command the repo's settings wrote for a landing (`land.mergeWith`), run in the worktree as
+   * a `!` command is (ExecService.exec): its rows on the transcript, its answer back */
+  command?: (worktreeId: string, command: string, opts?: ExecOpts) => Promise<ExecResult>;
   /** the setup and commit runs as the rows carry them; the daemon shares one with the landing
    * service and the handlers, a test may leave it to the service */
   runs?: RunService;
@@ -386,6 +390,7 @@ export class WorktreeService {
       headMoved: (id) => this.headMoved(id),
       recountAll: () => this.recountAll(),
       watch: d.watch,
+      command: d.command,
       fingerprint: d.fingerprint,
       message: d.message,
     });

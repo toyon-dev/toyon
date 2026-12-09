@@ -363,6 +363,17 @@ describe("settings files", () => {
     if (r && !r.ok) expect(r.reason).toMatch(/land\.automerge/);
   });
 
+  test("a merge command needs the pr route, and stands in auto-merge's place, never beside it", () => {
+    const ok = readConfigFile(folder({ run: {}, land: { route: "pr", mergeWith: "gh pr merge --admin" } }));
+    expect(ok).toMatchObject({ ok: true, config: { land: { route: "pr", mergeWith: "gh pr merge --admin" } } });
+    const local = readConfigFile(folder({ run: {}, land: { mergeWith: "gh pr merge --admin" } }));
+    expect(local?.ok).toBe(false);
+    if (local && !local.ok) expect(local.reason).toMatch(/land\.mergeWith/);
+    const both = readConfigFile(folder({ run: {}, land: { route: "pr", automerge: true, mergeWith: "x" } }));
+    expect(both?.ok).toBe(false);
+    if (both && !both.ok) expect(both.reason).toMatch(/keep one/);
+  });
+
   test("a save writes the local file, else the shared one, else a new file by how the project arrived", () => {
     expect(configTarget(repo({}), false)).toBe(".toyon/settings.local.json");
     expect(configTarget(repo({}), true)).toBe(".toyon/settings.json");

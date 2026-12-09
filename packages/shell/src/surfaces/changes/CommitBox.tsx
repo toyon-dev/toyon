@@ -181,7 +181,7 @@ export function CommitBox({
     dirty && midTurn
       ? `Merge ${base} into this worktree once the turn ends, uncommitted changes kept`
       : `Merge ${base} into this worktree${dirty ? ", uncommitted changes kept" : ""}`;
-  const canMerge = prOpen && !prMissing && prCanMerge(pr);
+  const canMerge = prOpen && !prMissing && prCanMerge(pr, policy.mergeWith);
   // the word a land runs under here: the one the row offered, since what the row can do does not
   // change while the op runs
   const landWord = canLand ? routeWord : canUpdate ? "update" : "land";
@@ -343,7 +343,7 @@ export function CommitBox({
                 </Button>
               )}
               {canMerge && (
-                <Button tone="primary" disabled={!!op} data-tip={mergeTip(pr)} onClick={land}>
+                <Button tone="primary" disabled={!!op} data-tip={mergeTip(pr, policy.mergeWith)} onClick={land}>
                   land
                 </Button>
               )}

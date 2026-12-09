@@ -45,6 +45,7 @@ import {
   landingCommit,
   landLocally,
   mergePr,
+  mergePrWith,
   openPr,
   pushBranch,
   pushLanding,
@@ -130,6 +131,7 @@ export interface ShipDeps {
   /** main moved under every row: all of them read again for the op's closing frame */
   recountAll: () => Promise<void>;
   watch?: WorktreeServiceDeps["watch"];
+  command?: WorktreeServiceDeps["command"];
   fingerprint?: WorktreeServiceDeps["fingerprint"];
   message?: WorktreeServiceDeps["message"];
 }
@@ -321,6 +323,20 @@ export class Ship {
     return {
       step: (name) => this.step(wt.id, name),
       moving: (run) => this.moving(wt.id, run),
+      // The repo's own command is a `!` command typed for the person: its row is on the chat
+      // whether it passed or not, since what it printed is the only word on what it did. With no
+      // transcript to write to it runs plain.
+      sh: async (cwd, command, env) => {
+        if (this.d.command) {
+          try {
+            const r = await this.d.command(wt.id, command, { timeoutMs: STEP_TIMEOUT_MS, ...(env ? { env } : {}) });
+            return { ok: r.exit === 0, out: "", err: "", ...r, shown: true, command };
+          } catch (e) {
+            log.warn(wt.id, `landing command runs unwatched: ${e instanceof Error ? e.message : e}`);
+          }
+        }
+        return UNWATCHED.sh(cwd, command, env);
+      },
       git: async (cwd, args) => {
         const where = cwd === wt.path ? "git" : `git -C ${cwd}`;
         const commit = args[0] === "commit";
@@ -641,6 +657,8 @@ export class Ship {
       const dirty = (await statusFiles(wt.path)).length > 0;
       const missing = dirty || ((await aheadUpstream(wt.path, wt.branch)) ?? 0) > 0;
       if (!missing) {
+        // the repo's own command stands where GitHub's merge would, queue and method included
+        if (policy.mergeWith) return { result: await mergePrWith(wt.path, wt.pr, policy.mergeWith, w) };
         const result = await mergePr(wt.path, wt.pr.number, policy.merge, w);
         // queued rather than merged: the row says so now, not on the poll's next pass
         if (result.ok && result.queued) this.setPr(wt.id, { ...wt.pr, queue: true, queued: "waiting", at: Date.now() });
@@ -709,6 +727,7 @@ export class Ship {
         automerge: policy.automerge,
         own,
         method: policy.merge,
+        ...(policy.mergeWith ? { mergeWith: policy.mergeWith } : {}),
       },
       w,
     );

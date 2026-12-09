@@ -88,6 +88,15 @@ If it is the [`preview`](#keys) command, it is shown in a terminal where the pre
 - `route`: `merge` merges into main on your machine and pushes nothing. This is the default. `push` merges, then pushes main. `pr` pushes the branch and opens a pull request on GitHub.
 - `method`: `rebase` to keep each commit with no merge commit, `squash` for one commit, `merge` for a merge commit. Default on the `merge` and `push` routes: `rebase`, except that a branch holding a merge commit lands under a merge commit. With `rebase` written, that branch is refused until it is rebased. Default on the `pr` route: whatever the repository allows, squash first.
 - `automerge`: `pr` only. GitHub merges the pull request once its rules allow.
+- `mergeWith`: `pr` only. A command of your own that lands the pull request, in place of GitHub's merge: `gh pr merge --admin --squash`, or your team's landing tool. It cannot be set together with `automerge`.
+
+With `mergeWith`, one `land` press commits, pushes the branch, opens the pull request and runs the command.
+
+- It runs in the copy, in your login shell, on the pushed branch. `TOYON_PR` holds the pull request's number and `TOYON_PR_URL` its address.
+- It runs as soon as the pull request is open. Toyon does not wait for GitHub's checks or reviews, so `check` is the gate.
+- Its output shows in the chat. If it exits with an error, the pull request stays open and `land` runs the command again.
+- The copy shows as landed once GitHub reports the pull request merged.
+- `method` is not used. The command decides how the commits arrive.
 
 The `pr` route needs the `gh` CLI, signed in. Without it, Toyon still pushes the branch and you open the pull request yourself. `toyon doctor` reports whether `gh` is installed and signed in.
 

@@ -13,6 +13,7 @@ import {
   type MergeMethod,
   methodToWrite,
   PR_MERGERS,
+  type PrMerger,
   type RepoInfo,
   type RunProc,
 } from "@toyon/shared";
@@ -97,7 +98,12 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
   const [check, setCheck] = useState(() => repo.config.check ?? "");
   // how work lands: the route only matters with somewhere to push, the method always
   const [land, setLand] = useState<LandRoute>(() => landPolicy(repo.config).land);
-  const [automerge, setAutomerge] = useState(() => landPolicy(repo.config).automerge);
+  // who merges the pull request: one answer of three, and the command where it is a command
+  const [merger, setMerger] = useState<PrMerger>(() => {
+    const policy = landPolicy(repo.config);
+    return policy.mergeWith ? "command" : policy.automerge ? "github" : "you";
+  });
+  const [mergeWith, setMergeWith] = useState(() => repo.config.land?.mergeWith ?? "");
   const [merge, setMerge] = useState<MergeMethod | "default">(() => landPolicy(repo.config).merge ?? "default");
   // which file of the pair the save writes. The daemon's default is already in `configFile`:
   // the file that is there, else committed in a project toyon made and local in one that was
@@ -108,6 +114,8 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
   const file = configSibling(repo.configFile, kind);
   // the route row is only drawn with an origin, so without one the PR route is never in force
   const onPr = !!repo.remote && land === "pr";
+  // the command stands where GitHub's merge would, so the merge row asks for it and not a method
+  const byCommand = onPr && merger === "command";
   const multi = procs.length > 1;
   const canStart = procs.some((p) => p.name.trim() && p.cmd.trim());
   // the agent's button is there until the repo is confirmed: it leads while there is nothing to
@@ -130,10 +138,14 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
   const edited = (): typeof repo.config => {
     const { check: _check, land: _land, teardown: _teardown, ...rest } = repo.config;
     const route = repo.remote ? land : DEFAULT_LAND_ROUTE;
-    const method = methodToWrite(route, merge, repo.config.land?.method);
+    // a command picked and left empty is nobody's answer: the file says nothing, which is "you"
+    const command = route === "pr" && merger === "command" ? mergeWith.trim() : "";
+    // the command decides how the commits arrive, so a method beside it would promise nothing
+    const method = command ? undefined : methodToWrite(route, merge, repo.config.land?.method);
     const landing = {
       ...(route !== DEFAULT_LAND_ROUTE ? { route } : {}),
-      ...(route === "pr" && automerge ? { automerge: true } : {}),
+      ...(route === "pr" && merger === "github" ? { automerge: true } : {}),
+      ...(command ? { mergeWith: command } : {}),
       ...(method ? { method } : {}),
     };
     return {
@@ -326,7 +338,7 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
 
           {/* one route per repo: the land word everywhere does this. Without an origin there is only
           landing here, so the row would be a choice of one. On the PR route a second chip says who
-          presses merge: a value with two states, so a chip like its neighbours and not a switch. */}
+          presses merge: one answer of a few, so a chip like its neighbours and not a switch. */}
           {repo.remote && (
             <FormRow label="land" hint="where a worktree's finished work goes; one way per repo">
               <div className="form-picks">
@@ -340,11 +352,11 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
                   placeholder="where work lands"
                 />
                 {onPr && (
-                  <ChipPicker<"you" | "github">
+                  <ChipPicker<PrMerger>
                     answer
-                    value={automerge ? "github" : "you"}
+                    value={merger}
                     options={PR_MERGERS.map((m) => ({ id: m.id, label: m.name, description: m.description }))}
-                    onChange={(id) => setAutomerge(id === "github")}
+                    onChange={setMerger}
                     hint="who merges the pull request"
                     placeholder="who merges it"
                   />
@@ -355,35 +367,54 @@ export function Setup({ repo, onClose }: { repo: RepoInfo; onClose?: () => void 
 
           {/* unset shows as what it does: a rebase here. On GitHub unset follows the repo's own
           allowed methods, which is none of the three, so there it is a row of its own. */}
-          <FormRow
-            label="merge"
-            hint={
-              onPr ? "how GitHub merges the pull request; only what the repo allows" : "how the commits arrive on main"
-            }
-          >
-            <div className="form-picks">
-              <ChipPicker<MergeMethod | "default">
-                className="form-pick"
-                answer
-                value={merge === "default" && !onPr ? DEFAULT_MERGE_METHOD : merge}
-                options={[
-                  ...(onPr
-                    ? [
-                        {
-                          id: "default" as const,
-                          label: "what the repo allows",
-                          description: "the repo's allowed methods on GitHub: squash, else a merge commit, else rebase",
-                        },
-                      ]
-                    : []),
-                  ...MERGE_METHODS.map((m) => ({ id: m.id, label: m.name, description: m.description })),
-                ]}
-                onChange={setMerge}
-                hint="how the commits arrive on main"
-                placeholder="how the commits arrive"
+          {byCommand && (
+            <FormRow
+              label="merge"
+              hint="the command that lands the pull request; it runs in the worktree once the pull request is open, without waiting on GitHub's checks"
+            >
+              <Field
+                size="md"
+                rule
+                value={mergeWith}
+                placeholder="gh pr merge --admin --squash"
+                onChange={(e) => setMergeWith(e.target.value)}
               />
-            </div>
-          </FormRow>
+            </FormRow>
+          )}
+          {!byCommand && (
+            <FormRow
+              label="merge"
+              hint={
+                onPr
+                  ? "how GitHub merges the pull request; only what the repo allows"
+                  : "how the commits arrive on main"
+              }
+            >
+              <div className="form-picks">
+                <ChipPicker<MergeMethod | "default">
+                  className="form-pick"
+                  answer
+                  value={merge === "default" && !onPr ? DEFAULT_MERGE_METHOD : merge}
+                  options={[
+                    ...(onPr
+                      ? [
+                          {
+                            id: "default" as const,
+                            label: "what the repo allows",
+                            description:
+                              "the repo's allowed methods on GitHub: squash, else a merge commit, else rebase",
+                          },
+                        ]
+                      : []),
+                    ...MERGE_METHODS.map((m) => ({ id: m.id, label: m.name, description: m.description })),
+                  ]}
+                  onChange={setMerge}
+                  hint="how the commits arrive on main"
+                  placeholder="how the commits arrive"
+                />
+              </div>
+            </FormRow>
+          )}
 
           {/* one row for every command, each with what is its own under it, and one line closing the
           list: the way to add to it where the next command would start, and what is true of every

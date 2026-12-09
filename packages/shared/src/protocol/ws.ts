@@ -552,6 +552,7 @@ const runEntrySchema = z.union([shellCommand, runProcSchema]);
 export const landConfigSchema = z.object({
   route: z.enum(["merge", "push", "pr"]).optional(),
   automerge: z.boolean().optional(),
+  mergeWith: shellCommand.optional(),
   method: z.enum(["merge", "squash", "rebase"]).optional(),
 });
 
@@ -604,6 +605,16 @@ export const toyonConfigSchema = z
     // auto-merge is GitHub's; on a local route it would promise something nothing does
     if (c.land?.automerge !== undefined && c.land.route !== "pr")
       ctx.addIssue({ code: "custom", path: ["land", "automerge"], message: 'automerge needs "route": "pr"' });
+    // the command stands where GitHub's merge would, so it has a PR to land or nothing to do
+    if (c.land?.mergeWith !== undefined && c.land.route !== "pr")
+      ctx.addIssue({ code: "custom", path: ["land", "mergeWith"], message: 'mergeWith needs "route": "pr"' });
+    // two answers to who merges the PR: GitHub once its rules allow, or the command now
+    if (c.land?.mergeWith !== undefined && c.land.automerge)
+      ctx.addIssue({
+        code: "custom",
+        path: ["land", "mergeWith"],
+        message: "mergeWith and automerge both say who merges the pull request: keep one",
+      });
     // the preview is the one proc every worktree runs itself: a page served from main would show
     // main's code in a worktree's frame, and a page pointed elsewhere would show no frame at all
     const top = previewProc(Object.keys(c.run), c.preview);

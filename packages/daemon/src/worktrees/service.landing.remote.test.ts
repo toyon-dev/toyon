@@ -1013,4 +1013,86 @@ describe("landing", () => {
       process.env.PATH = path;
     }
   });
+
+  /** a script standing in for the repo's own landing tool: it records the PR it was told of, where
+   * it ran and that it ran, and exits as asked */
+  const landTool = (exit = 0) => {
+    const bin = join(w.repo, "..", "bin");
+    mkdirSync(bin, { recursive: true });
+    const tool = join(bin, "landit");
+    const ran = join(w.repo, "..", "ran");
+    writeFileSync(tool, `#!/bin/sh\necho "$TOYON_PR $TOYON_PR_URL $PWD" >> "${ran}"\necho landing\nexit ${exit}\n`, {
+      mode: 0o755,
+    });
+    return { tool, ran };
+  };
+
+  test("with a merge command, the land press on an open PR runs it in the worktree and never asks GitHub", async () => {
+    const repoId = await registered();
+    await withOrigin(repoId);
+    const { tool, ran } = landTool();
+    w.state.requireRepo(repoId).config.land = { route: "pr", mergeWith: tool };
+    // a gh that would fail the press if the merge were asked of it
+    const bin = join(w.repo, "..", "bin");
+    writeFileSync(join(bin, "gh"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      const wt = await w.worktrees.create(repoId, "feature");
+      writeFileSync(join(wt.path, "feature.txt"), "x\n");
+      sh(wt.path, "git", "add", "-A");
+      sh(wt.path, "git", "commit", "-q", "-m", "add feature");
+      sh(wt.path, "git", "push", "-q", "-u", "origin", wt.branch);
+      // checks still running: nothing the command waits on
+      w.worktrees.setPr(wt.id, { number: 7, url: "https://x/pull/7", state: "open", checks: "pending", at: 1 });
+      const { result } = await w.worktrees.land(wt.id);
+      expect(result).toMatchObject({ ok: true, url: "https://x/pull/7", message: `${tool} ran on PR #7` });
+      expect(readFileSync(ran, "utf8").trim()).toBe(`7 https://x/pull/7 ${wt.path}`);
+      // the merge is GitHub's to report: the landing is the poll's, and the row is still open
+      expect(w.state.worktree(wt.id)?.landed).toBeUndefined();
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
+  test("a merge command that fails leaves the PR open and says so; the next press runs it again", async () => {
+    const repoId = await registered();
+    await withOrigin(repoId);
+    const { tool, ran } = landTool(3);
+    w.state.requireRepo(repoId).config.land = { route: "pr", mergeWith: tool };
+    const wt = await w.worktrees.create(repoId, "feature");
+    writeFileSync(join(wt.path, "feature.txt"), "x\n");
+    sh(wt.path, "git", "add", "-A");
+    sh(wt.path, "git", "commit", "-q", "-m", "add feature");
+    sh(wt.path, "git", "push", "-q", "-u", "origin", wt.branch);
+    w.worktrees.setPr(wt.id, { number: 7, url: "https://x/pull/7", state: "open", at: 1 });
+    const first = await w.worktrees.land(wt.id);
+    expect(first.result.ok).toBe(false);
+    expect(first.result.message).toStartWith(`${tool} failed: `);
+    expect(w.state.worktree(wt.id)?.pr).toMatchObject({ number: 7, state: "open" });
+    await w.worktrees.land(wt.id);
+    expect(readFileSync(ran, "utf8").trim().split("\n")).toHaveLength(2);
+  });
+
+  test("with a merge command, the press that creates the PR runs it on the PR it opened", async () => {
+    const repoId = await registered();
+    await withOrigin(repoId);
+    const { tool, ran } = landTool();
+    w.state.requireRepo(repoId).config.land = { route: "pr", mergeWith: tool };
+    // gh as GitHub would answer it: the PR's page, on whatever it is asked
+    const bin = join(w.repo, "..", "bin");
+    writeFileSync(join(bin, "gh"), "#!/bin/sh\necho https://x/pull/9\n", { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path}`;
+    try {
+      const wt = await w.worktrees.create(repoId, "feature");
+      writeFileSync(join(wt.path, "feature.txt"), "x\n");
+      const { result } = await w.worktrees.land(wt.id, "add feature");
+      expect(result).toMatchObject({ ok: true, url: "https://x/pull/9", message: `PR #9 opened; ${tool} ran on it` });
+      expect(readFileSync(ran, "utf8").trim()).toBe(`9 https://x/pull/9 ${wt.path}`);
+      expect(w.state.worktree(wt.id)).toMatchObject({ pr: { number: 9, state: "open" } });
+    } finally {
+      process.env.PATH = path;
+    }
+  });
 });

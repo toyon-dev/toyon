@@ -96,6 +96,7 @@ export function world() {
       return treeFingerprint(path, read);
     },
     watch: (id, command, run) => exec.watch(id, command, run),
+    command: (id, command, opts) => exec.exec(id, command, undefined, opts),
     fix,
     pageErrors: (id) => pageErrors.ambient(id),
     message: async () => {

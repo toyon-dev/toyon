@@ -87,6 +87,13 @@ describe("landWord", () => {
     expect(landWord({ land: "pr" }, { pr: merged })).toBe("land");
   });
 
+  test("where the repo's own command lands the PR as it opens, the press that creates one lands", () => {
+    const policy = { land: "pr" as const, mergeWith: "gh pr merge --admin" };
+    expect(landWord(policy, {})).toBe("land");
+    expect(landWord(policy, { pr: { ...merged, state: "closed" } })).toBe("land");
+    expect(landWord(policy, { pr: { ...merged, state: "open" } })).toBe("land");
+  });
+
   test("a merged PR left behind by new work is history: the next press creates a new one", () => {
     const taken = { pr: merged, lands: [{ ...land, pr: 7 }] };
     expect(landWord({ land: "pr" }, { ...taken, landed: true })).toBe("land");
@@ -146,6 +153,16 @@ describe("prPending", () => {
     expect(prPending({ pr: merged, lands: [{ ...land, pr: 7 }] })).toBe(false);
     expect(prPending({ pr: { ...merged, state: "closed" } })).toBe(false);
     expect(prPending({ lands: [land] })).toBe(false);
+  });
+});
+
+describe("who merges the PR", () => {
+  test("a merge command is read on the pr route alone, and the land word's tip names it", () => {
+    const policy = landPolicy({ land: { route: "pr", mergeWith: " gh pr merge --admin " } });
+    expect(policy).toEqual({ land: "pr", automerge: false, mergeWith: "gh pr merge --admin" });
+    expect(describeLand(policy)).toBe("Commit, push the branch, create a PR and land it with gh pr merge --admin");
+    expect(landPolicy({ land: { route: "push", mergeWith: "x" } }).mergeWith).toBeUndefined();
+    expect(landPolicy({ land: { route: "pr", mergeWith: "  " } }).mergeWith).toBeUndefined();
   });
 });
 

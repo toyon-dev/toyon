@@ -370,4 +370,18 @@ describe("prLine", () => {
     ])
       expect(prCanMerge(pr(over))).toBe(false);
   });
+
+  test("with the repo's own merge command an open PR is enough, whatever GitHub is waiting on", () => {
+    const command = "gh pr merge --admin";
+    for (const over of [
+      {},
+      { checks: "pending" as const },
+      { checks: "fail" as const },
+      { review: "review_required" as const },
+    ])
+      expect(prCanMerge(pr(over), command)).toBe(true);
+    expect(prCanMerge(pr({ state: "merged" }), command)).toBe(false);
+    expect(prCanMerge(pr({ state: "closed" }), command)).toBe(false);
+    expect(mergeTip(pr({ queue: true }), command)).toBe("Land the PR with gh pr merge --admin");
+  });
 });

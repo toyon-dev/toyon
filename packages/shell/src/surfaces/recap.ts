@@ -145,17 +145,22 @@ export function prLine(pr: PrState): string {
   return `${n} open and ready to merge${up}`;
 }
 
-/** what the land press does to an open PR, for the word's tip: a merge, or on a base branch that
- * merges through a queue, a place in the queue */
-export function mergeTip(pr: Pick<PrState, "queue">): string {
+/** what the land press does to an open PR, for the word's tip: the repo's own command where the
+ * settings name one, else a merge, or on a base branch that merges through a queue, a place in
+ * the queue */
+export function mergeTip(pr: Pick<PrState, "queue">, mergeWith?: string): string {
+  if (mergeWith) return `Land the PR with ${mergeWith}`;
   return pr.queue
     ? "Add the PR to the merge queue; GitHub merges it in turn"
     : "Merge the PR now, by the method the repo allows";
 }
 
 /** GitHub would take the merge now: nothing waiting, nothing failed, nothing conflicting, and
- * not in a merge queue already, which is a merge under way */
-export function prCanMerge(pr: PrState): boolean {
+ * not in a merge queue already, which is a merge under way. Where the repo's own command lands
+ * the PR (`mergeWith`), an open PR is enough: when it may land is the command's to say, and a
+ * command that failed is run again by the same press. */
+export function prCanMerge(pr: PrState, mergeWith?: string): boolean {
+  if (mergeWith) return pr.state === "open";
   return (
     pr.state === "open" &&
     !pr.automerge &&

@@ -16,6 +16,7 @@ import type {
   ProcStatus,
   PrState,
   ShotMark,
+  Stop,
 } from "@toyon/shared";
 import { attachmentLabel, clipOutput, fmtBytes, lineSpan, makesProject, upOrComing } from "@toyon/shared";
 import { expandTilde } from "../repos/browse.ts";
@@ -202,17 +203,22 @@ function commandFixPrompt(command: string): string {
   ].join(" ");
 }
 
-/** How the last turn ended, for the press that sends the agent on: stopped by the person, or
- * failed on an error, with the error's words */
-export type Stop = { kind: "stopped" } | { kind: "failed"; error: string };
-
 /** how much of the error the agent is told: its first line, not a stack */
 const STOP_ERROR_CHARS = 300;
 
 /** What the agent is sent to go on from where its turn stopped or failed. The person pressed for
  * it, so the turn is theirs to want; what the agent had done is on the tree whichever way the turn
- * ended, and after a failure its process is a fresh one, so the message says where to pick up. */
-export function goOnPrompt(stop: Stop): string {
+ * ended, and after a failure its process is a fresh one, so the message says where to pick up.
+ * `planOpen`: the stop was Toyon closing a plan card nobody had answered (a restart, or the wait
+ * running out), so there is no work to go on with and one thing to do, which is to ask again: a
+ * bare "go on" leaves the agent to guess whether the plan was turned down. */
+export function goOnPrompt(stop: Stop, planOpen = false): string {
+  if (stop.kind === "stopped" && planOpen)
+    return [
+      "Your last turn was stopped while your plan waited for an answer:",
+      "Toyon closed the card before anyone answered it, so the plan was neither approved nor turned down.",
+      "Ask for its approval again, as it stands.",
+    ].join(" ");
   if (stop.kind === "stopped")
     return [
       "Your last turn was stopped before it finished.",
@@ -229,7 +235,8 @@ export function goOnPrompt(stop: Stop): string {
 }
 
 /** what the row on the chat says in the message's place: why the agent was sent on */
-export function goOnWhy(stop: Stop): string {
+export function goOnWhy(stop: Stop, planOpen = false): string {
+  if (stop.kind === "stopped" && planOpen) return "to ask about the plan again";
   return stop.kind === "stopped" ? "to go on after the stop" : "to go on after the error";
 }
 

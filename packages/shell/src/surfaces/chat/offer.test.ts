@@ -22,7 +22,13 @@ const passed = (id: string, command: string): ChatItem => ({
   done: true,
   toolKind: "execute",
 });
-const rest: OfferStanding = { queued: 0, sending: false, card: false, dismissed: new Set() };
+const rest: OfferStanding = { stop: null, queued: 0, sending: false, card: false, dismissed: new Set() };
+/** the transcript ends on a stop, or on an error, at `seq` */
+const stoppedAt = (seq: number): OfferStanding => ({ ...rest, stop: { kind: "stopped", seq } });
+const failedAt = (seq: number, error = "API Error: 529"): OfferStanding => ({
+  ...rest,
+  stop: { kind: "failed", error, seq },
+});
 
 describe("offerOf", () => {
   test("a failed command the daemon marked, last in the chat, is offered by its row", () => {
@@ -34,36 +40,40 @@ describe("offerOf", () => {
     });
   });
 
-  test("a stop or an error the last turn ended on offers to go on, keyed by its place", () => {
+  test("a stop or an error the transcript ends on offers to go on, keyed by its place", () => {
     const stop = { kind: "stopped", seq: 7 } as const;
     const error = { kind: "error", text: "API Error: 529", seq: 9 } as const;
-    expect(offerOf([{ kind: "user", text: "hi" }, stop], rest)).toEqual({
+    expect(offerOf([{ kind: "user", text: "hi" }, stop], stoppedAt(7))).toEqual({
       verb: "continue",
       key: "stopped:7",
       after: "stop",
     });
-    expect(offerOf([error], rest)).toEqual({ verb: "continue", key: "error:9", after: "error" });
-    // the ask the press sends lands after the row and retires it; so does anything else
-    expect(offerOf([stop, { kind: "asked", about: "stopped", why: "to go on after the stop" }], rest)).toBeNull();
+    expect(offerOf([error], failedAt(9))).toEqual({ verb: "continue", key: "error:9", after: "error" });
+    expect(offerOf([stop], { ...stoppedAt(7), dismissed: new Set(["stopped:7"]) })).toBeNull();
+    // the rows alone offer nothing: the ask the press sends, a reply, or anything else done since
+    // is the transcript no longer ending on the stop, which is the daemon's reading and not a row's
+    expect(offerOf([stop], rest)).toBeNull();
     expect(offerOf([error, { kind: "assistant", text: "Back." }], rest)).toBeNull();
-    expect(offerOf([stop], { ...rest, dismissed: new Set(["stopped:7"]) })).toBeNull();
-    // a line the daemon answered a press with is not the turn's end
+    // a line the daemon answered a press with is on no transcript: it neither makes an offer nor
+    // takes one away, so a press refused for a moment can be pressed again
     expect(offerOf([{ kind: "error", text: "nothing runs on main" }], rest)).toBeNull();
+    expect(offerOf([stop, { kind: "error", text: "worktree still starting" }], stoppedAt(7))).toMatchObject({
+      verb: "continue",
+    });
   });
 
   test("the same error straight after a press that went on after it is offered as a repeat", () => {
     const limit = "You've hit your session limit · resets 2:20pm (Europe/Berlin)";
     const pressed = { kind: "asked", about: "failed", why: "to go on after the error" } as const;
     const again = [{ kind: "error", text: limit, seq: 3 }, pressed, { kind: "error", text: limit, seq: 5 }] as const;
-    expect(offerOf([...again], rest)).toEqual({ verb: "continue", key: "error:5", after: "error", again: true });
+    const at = failedAt(5, limit);
+    expect(offerOf([...again], at)).toEqual({ verb: "continue", key: "error:5", after: "error", again: true });
     // a different error, a turn that said something first, or a press after a stop: a fresh chance
-    expect(offerOf([{ kind: "error", text: "overloaded", seq: 3 }, pressed, again[2]], rest)).not.toHaveProperty(
+    expect(offerOf([{ kind: "error", text: "overloaded", seq: 3 }, pressed, again[2]], at)).not.toHaveProperty("again");
+    expect(offerOf([again[0], pressed, { kind: "assistant", text: "On it." }, again[2]], at)).not.toHaveProperty(
       "again",
     );
-    expect(offerOf([again[0], pressed, { kind: "assistant", text: "On it." }, again[2]], rest)).not.toHaveProperty(
-      "again",
-    );
-    expect(offerOf([again[0], { ...pressed, about: "stopped" }, again[2]], rest)).not.toHaveProperty("again");
+    expect(offerOf([again[0], { ...pressed, about: "stopped" }, again[2]], at)).not.toHaveProperty("again");
   });
 
   test("nothing for a failure the daemon did not mark, or a row still running", () => {

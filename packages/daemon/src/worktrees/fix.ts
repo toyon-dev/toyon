@@ -8,7 +8,7 @@
 // too: not a failure to fix, but the same kind of message, Toyon's own and shown as its reason.
 
 import type { AgentEvent, Failed } from "@toyon/shared";
-import { isMain } from "@toyon/shared";
+import { isMain, lastStop } from "@toyon/shared";
 import type { AgentAdapter } from "../agent/adapter.ts";
 import { rowFailure } from "../agent/failure.ts";
 import { untold } from "../agent/news.ts";
@@ -21,7 +21,6 @@ import {
   goOnPrompt,
   goOnWhy,
   type OwnFailure,
-  type Stop,
 } from "../agent/prompt.ts";
 import { isMessage, type TranscriptEntry } from "../agent/transcript.ts";
 import { UserError } from "../core/errors.ts";
@@ -68,24 +67,21 @@ function recordOf(f: OwnFailure): Failed {
   };
 }
 
-/** How the chat ends, when it ends on a turn that was stopped or that failed and nothing has been
- * said since: the same reading the box makes to offer the press, so a press on a stale page sends
- * nothing. The figures a turn leaves behind it are not words, so they are read past; so is the
- * end of a turn that failed, was refused a login or was lost with its daemon, to the row before
- * it that says why. Null once anything else is the last thing, including the ask a press already
- * sent. */
-export function lastStop(entries: readonly TranscriptEntry[]): Stop | null {
-  for (let i = entries.length - 1; i >= 0; i--) {
-    const e = entries[i]!.event;
-    // nor is a failure's record, which draws nothing on the chat
-    if (e.type === "usage" || e.type === "session-info" || e.type === "failure") continue;
-    if (e.type === "turn-end" && (e.stopReason === "failed" || e.stopReason === "auth" || e.stopReason === "lost"))
-      continue;
-    if (e.type === "turn-end" && e.stopReason === "interrupted") return { kind: "stopped" };
-    if (e.type === "agent-error") return { kind: "failed", error: e.message };
-    return null;
-  }
-  return null;
+/** Whether the turn the chat ends on was stopped under a plan card nobody answered: Toyon closed
+ * it as expired, on its way down or when the wait for an answer ran out. A plan's call is the one
+ * that switches the mode, and its card names the plan's file when the worktree took one. */
+export function planLeftOpen(entries: readonly TranscriptEntry[]): boolean {
+  const turn = entries.slice(entries.findLastIndex(({ event }) => event.type === "turn-start") + 1);
+  const expired = new Set<string>();
+  for (const { event } of turn)
+    if (event.type === "agent-ask-end" && event.outcome === "expired") expired.add(event.id);
+  return turn.some(({ event: card }) => {
+    if (card.type !== "agent-permission" || !expired.has(card.id)) return false;
+    if (card.plan) return true;
+    return turn.some(
+      ({ event }) => event.type === "tool-start" && event.toolId === card.toolId && event.kind === "switch_mode",
+    );
+  });
 }
 
 export class FixService {
@@ -162,9 +158,11 @@ export class FixService {
   }
 
   /** The press that sends the agent on after a stop or an error: Toyon's own message, read off
-   * how the transcript ends and never from the client. A second press after the first was heard
-   * finds the ask last and sends nothing, like a second press on a row. An agent that failed has
-   * no process; its next send starts one, as a message of the person's would. */
+   * how the transcript ends and never from the client, by the reading the box made to offer the
+   * press (`lastStop`, shared), so a press on a stale page sends nothing. A second press after
+   * the first was heard finds the ask last and sends nothing, like a second press on a row. An
+   * agent that failed has no process; its next send starts one, as a message of the person's
+   * would. */
   goOn(worktreeId: string): void {
     const wt = this.d.state.requireWorktree(worktreeId);
     if (isMain(wt)) throw new UserError("nothing runs on main");
@@ -177,6 +175,7 @@ export class FixService {
       if (entries.at(-1)?.event.type === "fix-asked") return;
       throw new UserError("nothing to go on from");
     }
-    agent.send(goOnPrompt(stop), { asked: { kind: stop.kind, why: goOnWhy(stop) } });
+    const planOpen = stop.kind === "stopped" && planLeftOpen(entries);
+    agent.send(goOnPrompt(stop, planOpen), { asked: { kind: stop.kind, why: goOnWhy(stop, planOpen) } });
   }
 }

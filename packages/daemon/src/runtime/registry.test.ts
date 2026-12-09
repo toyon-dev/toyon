@@ -164,6 +164,43 @@ describe("RuntimeRegistry", () => {
     expect(registry.get(wt.id)).toBeUndefined();
   });
 
+  test("a wake that lands while the worktree is being stopped starts nothing and makes no second agent", async () => {
+    const { registry, agents, procs } = make();
+    await registry.start(wt, repo);
+    const first = agents.get(wt.id)!;
+    const ran = procs.get(wt.id)!;
+    // the agent's close ends its turn, and a turn's end wakes a preview someone was watching
+    let during: unknown;
+    first.close = async () => {
+      during = registry.ensureAgent(wt).agent;
+      await registry.wake(wt.id);
+      await registry.start(wt, repo);
+    };
+    await registry.stop(wt.id);
+    // the one session went on answering for its transcript, and nothing was spawned beside it
+    expect(during).toBe(first);
+    expect(agents.get(wt.id)).toBe(first);
+    expect(procs.get(wt.id)).toBe(ran);
+    expect(registry.get(wt.id)).toBeUndefined();
+    // the stop through, the worktree starts again as any cold one does
+    await registry.wake(wt.id);
+    expect(agents.get(wt.id)).not.toBe(first);
+    expect(procs.get(wt.id)).not.toBe(ran);
+  });
+
+  test("shutdown() stops every runtime, and nothing starts after it", async () => {
+    const { registry, agents, procs } = make();
+    await registry.start(wt, repo);
+    await registry.shutdown();
+    expect(agents.get(wt.id)?.closes).toBe(1);
+    expect(procs.get(wt.id)?.stopped).toBe(true);
+    const ran = procs.get(wt.id);
+    await registry.wake(wt.id);
+    await registry.start(wt, repo);
+    expect(registry.get(wt.id)?.procs ?? null).toBeNull();
+    expect(procs.get(wt.id)).toBe(ran);
+  });
+
   test("stopProcs() keeps the agent; the next start() rebuilds procs around it", async () => {
     const { registry, agents, procs } = make();
     await registry.start(wt, repo);

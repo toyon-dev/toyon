@@ -1,11 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentEvent } from "@toyon/shared";
-import { CHECK_TOOL, SHELL_TOOL } from "@toyon/shared";
+import { CHECK_TOOL, lastStop, SHELL_TOOL } from "@toyon/shared";
 import type { FakeAgent } from "../../test/helpers/fakes.ts";
 import { registered, useWorld, w } from "../../test/helpers/world.ts";
 import { formatOutput } from "../agent/output.ts";
 import type { Failure } from "../agent/prompt.ts";
-import { lastStop, RESPONSE } from "./fix.ts";
+import { planLeftOpen, RESPONSE } from "./fix.ts";
 
 useWorld();
 
@@ -254,7 +254,9 @@ describe("FixService.goOn", () => {
     const entry = (event: AgentEvent) => ({ seq: 0, event });
     const ended = (stopReason: string): AgentEvent => ({ type: "turn-end", stopReason, ts: 1 });
     const card: AgentEvent = { type: "agent-auth-required", agent: "claude", agentName: "Claude", methods: [], ts: 1 };
-    expect(lastStop([entry(stopped), entry({ type: "usage", used: 1, size: 2, ts: 1 })])).toEqual({ kind: "stopped" });
+    expect(lastStop([entry(stopped), entry({ type: "usage", used: 1, size: 2, ts: 1 })])).toMatchObject({
+      kind: "stopped",
+    });
     // a failed turn's own end is read past to the row that says why; a refused one's to the card
     expect(
       lastStop([entry(failed), entry(ended("failed")), entry({ type: "usage", used: 1, size: 2, ts: 1 })]),
@@ -285,6 +287,58 @@ describe("FixService.goOn", () => {
     agent.note({ type: "user-message", text: "never mind", ts: 2 });
     expect(() => w.fix.goOn(wt.id)).toThrow("nothing to go on from");
     expect(asks()).toEqual([]);
+  });
+
+  // What a daemon stopped under an open plan card left on a real chat, both ways it has been
+  // written: by the one session closing, and by two sessions over the one file, whose lines
+  // landed interleaved with the list's close after the stop.
+  const card: AgentEvent = {
+    type: "agent-permission",
+    id: "ask1",
+    title: "Approve Plan",
+    plan: ".toyon/plans/1.md",
+    choices: [{ id: "yes", name: "Yes", kind: "allow_once" }],
+    toolId: "plan1",
+    ts: 1,
+  };
+  const expired: AgentEvent = { type: "agent-ask-end", id: "ask1", outcome: "expired", ts: 2 };
+  const listClosed: AgentEvent = {
+    type: "handoff-declined",
+    id: "l1",
+    reason: "the plan card closed before it was answered",
+    ts: 2,
+  };
+  const lost: AgentEvent = { type: "turn-end", stopReason: "lost", ts: 1 };
+  const open: AgentEvent[] = [
+    { type: "turn-start", ts: 1 },
+    { type: "tool-start", toolId: "plan1", name: "ExitPlanMode", input: {}, kind: "switch_mode" },
+    card,
+  ];
+
+  test.each([
+    ["one session closing", [expired, listClosed, stopped]],
+    ["two sessions over one file", [expired, expired, listClosed, lost, stopped, listClosed]],
+  ])("a plan card the daemon closed unanswered is asked again by the press: %s", async (_how, ending) => {
+    const { wt, agent, asks } = await setup();
+    for (const e of [...open, ...ending]) agent.note(e);
+    w.fix.goOn(wt.id);
+    expect(asks()).toHaveLength(1);
+    expect(asks()[0]?.asked).toEqual({ kind: "stopped", why: "to ask about the plan again" });
+    expect(asks()[0]?.text).toContain("neither approved nor turned down");
+    expect(asks()[0]?.text).toContain("Ask for its approval again");
+  });
+
+  test("only a plan card nobody answered changes what the press says", () => {
+    const entries = (events: AgentEvent[]) => events.map((event, seq) => ({ seq, event }));
+    expect(planLeftOpen(entries([...open, expired, stopped]))).toBe(true);
+    // a card with no file is still the plan's: its call is the one that switches the mode
+    const { plan: _file, ...bare } = card as Extract<AgentEvent, { type: "agent-permission" }>;
+    expect(planLeftOpen(entries([open[0]!, open[1]!, bare, expired, stopped]))).toBe(true);
+    // a stop the person pressed cancels the card, and what they meant by it is theirs to say
+    expect(planLeftOpen(entries([...open, { ...expired, outcome: "cancelled" }, stopped]))).toBe(false);
+    // a command's card, and a plan from a turn before this one
+    expect(planLeftOpen(entries([open[0]!, { ...bare, toolId: "bash1" }, expired, stopped]))).toBe(false);
+    expect(planLeftOpen(entries([...open, expired, stopped, { type: "turn-start", ts: 3 }, stopped]))).toBe(false);
   });
 
   test("a second press after the first was heard sends nothing more", async () => {

@@ -62,6 +62,7 @@ import type {
   ShipOp,
   Shipping,
   Stamps,
+  StopAt,
   StoppedBy,
   TailscaleReadiness,
   TermServerMsg,
@@ -103,6 +104,7 @@ import {
   resolveTheme,
   runView,
   SHELL_STREAM,
+  stopAfter,
   toyonDark,
 } from "@toyon/shared";
 import { stoppedAsk, stoppedBy } from "../surfaces/chat/ask.ts";
@@ -465,6 +467,10 @@ export interface WorktreeLocal {
   /** the question a stop closed, brought back into the box to be answered as a message; without
    * it that question is a line at the top of the plain box */
   askRevived?: string;
+  /** how the chat ends, when it ends on a turn that was stopped or that failed and nothing has
+   * been done since: kept an event at a time by the rule the daemon answers the press with
+   * (`stopAfter`, shared), so the box offers to go on only where the daemon will */
+  stop?: StopAt;
   /** the slash commands this worktree's agent advertises; empty until it has run once */
   commands: AgentCommand[];
   /** which stream the terminal pane is showing for this worktree: its shell or one of its procs.
@@ -3376,15 +3382,17 @@ function onHello(s: State, msg: Extract<StoreServerMsg, { t: "hello" }>, recall:
  * backfill and a recall both do */
 function chatFrom(
   events: readonly { seq: number; event: AgentEvent }[],
-  onto: ChatItem[] = [],
-): { chat: ChatItem[]; usage?: UsageFigures } {
-  let chat: ChatItem[] = onto;
+  onto: { chat: ChatItem[]; stop?: StopAt } = { chat: [] },
+): { chat: ChatItem[]; usage?: UsageFigures; stop?: StopAt } {
+  let chat: ChatItem[] = onto.chat;
   let usage: UsageFigures | undefined;
-  for (const { seq, event } of events) {
-    chat = applyEvent(chat, event, seq);
-    if (event.type === "usage") usage = figuresOf(event);
+  let stop = onto.stop ?? null;
+  for (const entry of events) {
+    chat = applyEvent(chat, entry.event, entry.seq);
+    if (entry.event.type === "usage") usage = figuresOf(entry.event);
+    stop = stopAfter(stop, entry);
   }
-  return usage ? { chat, usage } : { chat };
+  return { chat, ...(usage ? { usage } : {}), ...(stop ? { stop } : {}) };
 }
 
 /**
@@ -3400,9 +3408,10 @@ function onRecall(s: State, hello: HelloSnapshot, chats: Record<string, ChatSnap
   for (const [id, c] of Object.entries(chats)) {
     if (!next.rows.some((w) => w.id === id)) continue;
     try {
-      const { chat, usage } = chatFrom(c.events);
-      next = withLocal(next, id, (l) => ({
+      const { chat, usage, stop } = chatFrom(c.events);
+      next = withLocal(next, id, ({ stop: _was, ...l }) => ({
         ...l,
+        ...(stop ? { stop } : {}),
         chat: closeOpenCalls(chat),
         chatAt: newestTs(c.events) ?? hello.at,
         running: undefined,
@@ -3685,11 +3694,13 @@ function onServer(s: State, msg: StoreServerMsg): State {
         const row = s.rows.find((w) => w.id === id);
         const busy = isBusy(row?.agent);
         const said = !l.sending ? l : busy ? settled(l) : { ...l, sending: { at: l.sending.at } };
-        const base = askSettled(ev.type === "user-message" ? said : spent ? settled(l) : l, ev);
+        const { stop: _was, ...base } = askSettled(ev.type === "user-message" ? said : spent ? settled(l) : l, ev);
+        const stop = stopAfter(l.stop ?? null, msg);
         return {
           // a message sent moves the conversation on from the hit a search landed on
           ...(ev.type === "user-message" ? withoutMark(base, "reveal") : base),
           chat,
+          ...(stop ? { stop } : {}),
           // a delta that changed nothing (a chunk for a row that never opened) is not a sign of life
           ...(chat !== l.chat ? { chatAt: Date.now() } : {}),
           ...(running !== l.running ? { running } : {}),
@@ -3739,14 +3750,16 @@ function onServer(s: State, msg: StoreServerMsg): State {
       // (a restore's checkout, say) hears it here rather than live
       const heard = (text: string) =>
         msg.events.some(({ event }) => event.type === "user-message" && event.text === text);
-      return withLocal(s, msg.worktreeId, ({ sending, ...l }) => {
+      return withLocal(s, msg.worktreeId, ({ sending, stop: was, ...l }) => {
         // the frame follows the `since` this page sent, which named the chat it holds: the events
         // are what came after, folded onto it the way live ones are. Without one it is the whole
         // transcript, and replaces whatever is held. The keeper (recall.ts) strips the `after`
         // from a tail this page cannot add to, so it is the one place that decides.
-        const { chat, usage } = msg.after !== undefined ? chatFrom(msg.events, l.chat) : chatFrom(msg.events);
+        const { chat, usage, stop } =
+          msg.after !== undefined ? chatFrom(msg.events, { chat: l.chat, stop: was }) : chatFrom(msg.events);
         return {
           ...l,
+          ...(stop ? { stop } : {}),
           ...(sending && !(sending.message && heard(sending.message.text)) ? { sending } : {}),
           chat,
           chatAt: Date.now(),

@@ -1408,6 +1408,66 @@ describe("chat folding", () => {
     expect(lost.local.a?.chat).toEqual([{ kind: "tool", id: "t1", name: "Bash", input: {}, done: true }]);
   });
 
+  test("a daemon stopped under an open plan card leaves a chat the box offers to go on from", () => {
+    const at = (seq: number, event: AgentEvent): Action => server({ t: "agent", worktreeId: "a", seq, event });
+    const listClosed: AgentEvent = {
+      type: "handoff-declined",
+      id: "l1",
+      reason: "the plan card closed before it was answered",
+      ts: 2,
+    };
+    const expired: AgentEvent = { type: "agent-ask-end", id: "ask1", outcome: "expired", ts: 2 };
+    const open = [
+      hello(wt("a")),
+      at(0, { type: "turn-start", ts: 0 }),
+      at(1, {
+        type: "agent-permission",
+        id: "ask1",
+        title: "Approve Plan",
+        plan: ".toyon/plans/1.md",
+        choices: [{ id: "yes", name: "Yes", kind: "allow_once" }],
+        ts: 1,
+      }),
+      at(2, { type: "handoff-proposed", id: "l1", pieces: [], mode: "plan", held: true, by: "toyon", ts: 1 }),
+    ];
+    // as two sessions over the one file once wrote it: both ends, and the list closed after the stop
+    const s = run([
+      ...open,
+      at(3, expired),
+      at(3, expired),
+      at(4, listClosed),
+      at(4, { type: "turn-end", stopReason: "lost", ts: 1 }),
+      at(5, { type: "turn-end", stopReason: "interrupted", ts: 2 }),
+      at(5, listClosed),
+    ]);
+    expect(s.local.a?.chat.at(-1)).toEqual({ kind: "stopped", seq: 5 });
+    expect(s.local.a?.stop).toEqual({ kind: "stopped", seq: 5 });
+    // a page that loads the chat whole reads the same end, and one that takes its tail goes on from it
+    const events: { seq: number; event: AgentEvent }[] = [
+      { seq: 3, event: expired },
+      { seq: 4, event: listClosed },
+      { seq: 5, event: { type: "turn-end", stopReason: "interrupted", ts: 2 } },
+    ];
+    const tail = run([...open, server({ t: "backfill", worktreeId: "a", events, last: 5, after: 2 })]);
+    expect(tail.local.a?.stop).toEqual({ kind: "stopped", seq: 5 });
+    // the press's own message, or a word of the person's, and the chat no longer ends on the stop
+    const pressed = run(
+      [at(6, { type: "fix-asked", kind: "stopped", why: "to ask about the plan again", text: "Ask again.", ts: 3 })],
+      s,
+    );
+    expect(pressed.local.a?.stop).toBeUndefined();
+    const whole = run([
+      hello(wt("a")),
+      server({
+        t: "backfill",
+        worktreeId: "a",
+        events: [...events, { seq: 6, event: { type: "user-message", text: "go", ts: 3 } }],
+        last: 6,
+      }),
+    ]);
+    expect(whole.local.a?.stop).toBeUndefined();
+  });
+
   test("a failed turn's own end closes the calls the failure cut", () => {
     const s = run([
       hello(wt("a")),

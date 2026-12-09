@@ -32,6 +32,7 @@ export * from "./railOrder.ts";
 export * from "./restart.ts";
 export * from "./routes.ts";
 export * from "./sandbox.ts";
+export * from "./stop.ts";
 export * from "./themes.ts";
 export * from "./update.ts";
 export * from "./viewers.ts";

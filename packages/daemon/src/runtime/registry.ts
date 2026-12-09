@@ -523,6 +523,11 @@ export class RuntimeRegistry {
   /** runtimes stop() has taken out of `runtimes` and is still killing: the ledger keeps their
    * groups until the kills are through, or a daemon dying mid-stop would have nothing to reclaim */
   private stopping = new Map<string, Runtime>();
+  /** the daemon is on its way out: every runtime is being stopped, and nothing starts again. A
+   * turn that ends as its agent closes reads as activity (the idle policy brings a watched
+   * worktree's preview up when its turn settles), and dev servers spawned from here on would
+   * outlive the process that owns them */
+  private down = false;
   /** groups other services run on a worktree and ask the ledger to carry (noteGroup), by pgid */
   private extraGroups = new Map<string, Map<number, string>>();
 
@@ -650,7 +655,7 @@ export class RuntimeRegistry {
    * are up or its setup is still running. Every edge that needs a worktree running comes here. */
   async wake(id: string): Promise<void> {
     const wt = this.deps.state.worktree(id);
-    if (!wt) return;
+    if (!wt || this.down) return;
     const rt = this.runtimes.get(id);
     if (rt?.procs) {
       if (!rt.procs.asleep) return;
@@ -843,9 +848,12 @@ export class RuntimeRegistry {
     return (this.runtimes.get(id) ?? this.stopping.get(id))?.agent.transcript();
   }
 
-  /** the agent exists from the moment the worktree does; procs come later */
+  /** The agent exists from the moment the worktree does; procs come later. A runtime still being
+   * stopped answers for its worktree until the stop is through: its session has the end of its
+   * turn in memory and not yet on disk, and a second session over the same file would read the
+   * turn as left open and write that end again, under seq numbers the first is still using. */
   ensureAgent(wt: WorktreeInfo): Runtime {
-    const existing = this.runtimes.get(wt.id);
+    const existing = this.runtimes.get(wt.id) ?? this.stopping.get(wt.id);
     if (existing) return existing;
     const rt: Runtime = {
       info: wt,
@@ -883,6 +891,9 @@ export class RuntimeRegistry {
   async start(wt: WorktreeInfo, repo: RepoInfo): Promise<void> {
     const record = this.deps.state.worktree(wt.id);
     if (!record) return; // removed while setup was running
+    // nothing comes up under a stop: not while this worktree's runtime is being taken down (its
+    // agent closing ends a turn, and that end wakes a watched preview), not once the daemon is going
+    if (this.down || this.stopping.has(wt.id)) return;
     const rt = this.ensureAgent(wt);
     // parked: every edge that wakes a worktree ends here, and none of them is someone asking for
     // this one's preview
@@ -1658,6 +1669,7 @@ export class RuntimeRegistry {
   }
 
   async shutdown(): Promise<void> {
+    this.down = true;
     this.pruneLooseShells(new Set());
     await Promise.all([...this.runtimes.keys()].map((id) => this.stop(id)));
   }

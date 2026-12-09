@@ -365,19 +365,22 @@ export function Composer({
     !drafting &&
     !cardUp &&
     installOfferDue({ prompt: installPrompt, offered: installOffered, agent: active?.agent, chat });
-  // a failure, a stop or an error waiting for a press, read off the chat: its last row
+  // a stop or an error waiting for a press, read off how the transcript ends; a failed command,
+  // off the chat's last row
   const dismissedOffers = useDismissedOffers();
+  const stop = useLocalField(id, "stop");
   const offer = useMemo(
     () =>
       id && !drafting
         ? offerOf(chat, {
+            stop: stop ?? null,
             queued: queue.length,
             sending: !!sending,
             card: !!(cardUp || parked),
             dismissed: dismissedOffers,
           })
         : null,
-    [id, drafting, chat, queue.length, sending, cardUp, parked, dismissedOffers],
+    [id, drafting, chat, stop, queue.length, sending, cardUp, parked, dismissedOffers],
   );
   const setText = (t: string) => boxId && dispatch({ a: "set-draft", id: boxId, text: t });
   const clientId = useStore((s) => s.clientId);

@@ -21,7 +21,9 @@ import type {
   AuthStatus,
   PermissionMode,
   ToolOutput,
+  TranscriptEntry,
 } from "@toyon/shared";
+import { lastStop } from "@toyon/shared";
 import { AttachmentStore } from "../attachments.ts";
 import { formatOutput } from "../output.ts";
 import { ownPlanPath, PLANS_DIR, planEdited, writePlanDoc } from "../planDoc.ts";
@@ -6167,6 +6169,37 @@ describe("AcpSession handoff", () => {
     });
     expect(w2.types()).not.toContain("handoff-shown");
     await w2.session.close();
+  });
+
+  test("a daemon stopped under an open plan card leaves one end of the turn, and the next boot adds none", async () => {
+    const id = `w${Math.random().toString(36).slice(2, 8)}`;
+    const { fake, release } = planner();
+    const deps = { mode: () => "plan" as const, onPlan: async () => ".toyon/plans/1.md" };
+    const w = world(fake, claudeSpec, 60_000, id, deps);
+    w.session.send("plan it");
+    release();
+    await waitFor(() => !!openAsk(w.events));
+    w.session.note({ ...held, by: "toyon" } as AgentEvent);
+    await w.session.close();
+    const onDisk = (): TranscriptEntry[] =>
+      readFileSync(join(home, `${id}.jsonl`), "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    const ends = (entries: TranscriptEntry[]) =>
+      entries
+        .map((e) => e.event.type)
+        .filter((t) => t === "agent-ask-end" || t === "handoff-declined" || t === "turn-end");
+    const left = onDisk();
+    expect(ends(left)).toEqual(["agent-ask-end", "handoff-declined", "turn-end"]);
+    expect(left.at(-1)?.event).toMatchObject({ type: "turn-end", stopReason: "interrupted" });
+    expect(new Set(left.map((e) => e.seq)).size).toBe(left.length);
+    // the chat ends on the stop, which is what the press to go on is offered and answered from
+    expect(lastStop(left)).toMatchObject({ kind: "stopped" });
+    // the daemon that comes back reads a turn that was closed: nothing is sealed a second time
+    const back = world(fakeAgent(say("hi")), claudeSpec, 60_000, id, deps);
+    await back.session.close();
+    expect(onDisk()).toEqual(left);
   });
 
   test("the plan sent back sends the list back with it", async () => {

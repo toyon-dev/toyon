@@ -93,8 +93,11 @@ export class RepoRegistry {
     // A scaffold lands during a turn, and the repo it landed in was registered while empty, so
     // the guess it carries is stale. turn-end is already an edge, and it fires before the status
     // flips to idle, so the fresh guess reaches the shell before the frame that ends the busy state.
+    // A settings file does not wait for it: the call that wrote one has ended by its tool-end, and
+    // the turn that scaffolded the project can then look at its own preview.
     d.hub.on("agent", (worktreeId, _seq, event) => {
       if (event.type === "turn-end") this.redetect(worktreeId);
+      else if (event.type === "tool-end") this.takeSettings(worktreeId);
     });
   }
 
@@ -501,21 +504,36 @@ export class RepoRegistry {
     fireAndForget(repo.id, this.d.worktrees.spare.refresh(repo.id), "spare refresh");
   }
 
-  /** An unconfirmed repo re-reads its guess after every agent turn: the agent may have written
-   * a settings file, in which case it applies like any hand-written one, or it may have scaffolded
-   * something detection recognises, in which case the setup pane comes back prefilled. Never a
-   * confirmed repo: its file is the config, and only the watcher replaces it. The guess is never
-   * confirmed here either; the person does that. Detection is a few existsSync calls on the
-   * worktree the turn ran in, which is where the scaffold is. */
+  /** An unconfirmed repo takes a settings file its agent wrote once the call that wrote it has
+   * ended: main's like any hand-written one, else the one in the worktree the agent runs in. The
+   * file is the agent saying what runs, and it is told to write it last, so it does not wait for
+   * the turn to end the way the guess does. One that will not read yet is mid-edit and changes
+   * nothing. A command that comes up before the scaffold can run it crashes, and a proc that
+   * crashed under a turn is restarted when the turn ends. Never a confirmed repo: its file is the
+   * config, and only the watchers replace it. True when a file was taken. */
+  private takeSettings(worktreeId: string): boolean {
+    const wt = this.d.state.worktree(worktreeId);
+    const repo = wt && this.d.state.repo(wt.repoId);
+    if (!wt || !repo?.needsSetup) return false;
+    if (readConfigFile(repo.path)?.ok) {
+      this.reloadConfig(repo.id);
+      return true;
+    }
+    return wt.path !== repo.path && this.adoptConfig(repo, wt);
+  }
+
+  /** An unconfirmed repo re-reads its guess after every agent turn: the agent may have scaffolded
+   * something detection recognises, in which case the setup pane comes back prefilled. A settings
+   * file comes first, for one that no call's end saw: a background command wrote it, or it came
+   * with the branch and the turn called no tool. Never a confirmed repo. The guess is never
+   * confirmed here either; the person does that. It waits for the turn to end because a scaffold
+   * is half written before then, and a guess read from half of one is wrong. Detection is a few
+   * existsSync calls on the worktree the turn ran in, which is where the scaffold is. */
   private redetect(worktreeId: string) {
+    if (this.takeSettings(worktreeId)) return;
     const wt = this.d.state.worktree(worktreeId);
     const repo = wt && this.d.state.repo(wt.repoId);
     if (!wt || !repo?.needsSetup) return;
-    if (readConfigFile(repo.path)?.ok) {
-      this.reloadConfig(repo.id);
-      return;
-    }
-    if (wt.path !== repo.path && this.adoptConfig(repo, wt)) return;
     const detected = detectConfig(wt.path);
     const services = detectServices(wt.path);
     const same =

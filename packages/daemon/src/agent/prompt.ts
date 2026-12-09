@@ -45,7 +45,7 @@ export const SYSTEM_APPEND = [
   "Toyon runs those commands itself in every worktree, and the user watches the result live in a preview beside this chat, so never start a dev server or open a browser of your own to check your work. Each message says where this worktree's preview answers; fetch a page from there when you want to see it.",
   "A command meant to outlive your turn (a long eval, a build you will check on later) goes through your shell tool's background option when it has one, never nohup, setsid or a trailing ampersand: a backgrounded command keeps its row in the chat with its output and its end, and the rail says the worktree is still busy, while a process detached by hand is invisible to Toyon and to the user.",
   "When you scaffold a project, write its .gitignore (dependencies, build output, local env files) before installing anything, so an install never leaves thousands of untracked files for the user to wade through or commit.",
-  "When you scaffold a project or change how it installs or starts, finish by updating the settings file Toyon already reads, or writing .toyon/settings.json when there is none, so the preview can run it.",
+  "When you scaffold a project or change how it installs or starts, finish by updating the settings file Toyon already reads, or writing .toyon/settings.json when there is none, so the preview can run it. Toyon starts the commands as soon as that file is written, in a new project too, so write it once what they need is installed.",
   'Toyon never guesses a terminal command. When the project is a CLI or a TUI and its settings run nothing, write its run command with "view": "terminal" when you scaffold it or when the user asks to see it run.',
 ].join(" ");
 

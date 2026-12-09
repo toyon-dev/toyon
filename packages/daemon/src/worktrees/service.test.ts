@@ -1064,6 +1064,79 @@ describe("redetect at turn end", () => {
   });
 });
 
+describe("a settings file written mid-turn", () => {
+  const toolEnd = (id: string) => w.hub.emit("agent", id, 0, { type: "tool-end", toolId: "t" });
+  const turnEnd = (id: string) => w.hub.emit("agent", id, 0, { type: "turn-end", stopReason: "end_turn", ts: 0 });
+  const settings = (path: string, text: string) => {
+    mkdirSync(join(path, ".toyon"), { recursive: true });
+    writeFileSync(join(path, ".toyon/settings.json"), text);
+  };
+  const startedIn = (id: string) => w.procs.get(id)?.started.map((p) => p.command) ?? [];
+
+  test("a new project's first worktree runs its settings once the call that wrote them ends", async () => {
+    const repo = await w.repos.register(w.repo);
+    const wt = await w.worktrees.create(repo.id, "make a site");
+    const main = w.state.worktrees.find((x) => x.repoId === repo.id && x.kind === "main")!;
+    await settle();
+    expect(startedIn(wt.id)).toEqual([]);
+    settings(wt.path, JSON.stringify({ run: { web: "vite --port $PORT" } }));
+    toolEnd(wt.id);
+    // the turn is still running: nothing has ended it
+    expect(w.state.requireRepo(repo.id)).toMatchObject({
+      needsSetup: false,
+      config: { run: { web: "vite --port $PORT" } },
+    });
+    await until(() => startedIn(wt.id).includes("vite --port $PORT"));
+    // main has none of the scaffold the command needs until the worktree lands
+    expect(startedIn(main.id)).toEqual([]);
+    // the calls after it and the turn's end find a confirmed project and start nothing twice
+    toolEnd(wt.id);
+    turnEnd(wt.id);
+    await settle();
+    expect(startedIn(wt.id)).toEqual(["vite --port $PORT"]);
+  });
+
+  test("a file that will not read yet changes nothing, and the call that finishes it is the one taken", async () => {
+    const repo = await w.repos.register(w.repo);
+    const wt = await w.worktrees.create(repo.id, "make a site");
+    let repos = 0;
+    w.hub.on("reposChanged", () => repos++);
+    settings(wt.path, '{ "run": { "web": ');
+    toolEnd(wt.id);
+    expect(w.state.requireRepo(repo.id).needsSetup).toBe(true);
+    expect(repos).toBe(0);
+    settings(wt.path, JSON.stringify({ run: { web: "true" } }));
+    toolEnd(wt.id);
+    expect(w.state.requireRepo(repo.id)).toMatchObject({ needsSetup: false, config: { run: { web: "true" } } });
+  });
+
+  test("the guess still waits for the turn to end, since a scaffold is half written before it", async () => {
+    const repo = await w.repos.register(w.repo);
+    const wt = await w.worktrees.create(repo.id, "make a site");
+    let repos = 0;
+    w.hub.on("reposChanged", () => repos++);
+    writeFileSync(join(wt.path, "package.json"), JSON.stringify({ scripts: { dev: "vite" } }));
+    toolEnd(wt.id);
+    expect(w.state.requireRepo(repo.id)).toMatchObject({ needsSetup: true, config: { run: {} } });
+    expect(w.state.requireRepo(repo.id).guess).toBeUndefined();
+    expect(repos).toBe(0);
+    turnEnd(wt.id);
+    expect(w.state.requireRepo(repo.id).guess).toBe("package.json");
+    expect(w.state.requireRepo(repo.id).needsSetup).toBe(true);
+  });
+
+  test("a confirmed repo is not read at a call's end: its worktree's file is the runtime watcher's", async () => {
+    const repoId = await registered();
+    const wt = await w.worktrees.create(repoId, "feature");
+    let repos = 0;
+    w.hub.on("reposChanged", () => repos++);
+    settings(wt.path, JSON.stringify({ run: { web: "other" } }));
+    toolEnd(wt.id);
+    expect(w.state.requireRepo(repoId).config).toEqual({ run: { web: "true" } });
+    expect(repos).toBe(0);
+  });
+});
+
 describe("open a ref", () => {
   test("the row runs the default agent with what the composer picked for new worktrees of it", async () => {
     const repoId = await registered();

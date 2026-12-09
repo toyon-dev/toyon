@@ -2200,11 +2200,8 @@ export class AcpSession implements AgentAdapter {
     // the list's yes; the list stays held until a choice is made, so a card a stop cancels leaves
     // it for the turn's end to show as Toyon's own
     const handoff = plan ? heldUnshown(this.log.entries)?.id : undefined;
-    // no list for this plan: Toyon may read one off it, which lands as a held list while the card
-    // is up and is answered with it (a late list, below)
-    if (plan && planPath && !handoff && detail.trim()) this.d.onPlanUnsplit?.(detail, planPath);
     if (plan) this.holdForPlan();
-    return this.openAsk<acp.RequestPermissionResponse>(
+    const asked = this.openAsk<acp.RequestPermissionResponse>(
       (id) => ({
         type: "agent-permission",
         id,
@@ -2280,6 +2277,11 @@ export class AcpSession implements AgentAdapter {
       undefined,
       plan,
     );
+    // no list for this plan: Toyon may read one off it, which lands as a held list while the card
+    // is up and is answered with it (a late list, above). Asked once the card is on the
+    // transcript, so the read can name the card it is for.
+    if (plan && planPath && !handoff && detail.trim()) this.d.onPlanUnsplit?.(detail, planPath);
+    return asked;
   }
 
   /** A plan approved with a list beside it. The approval is an option id and says nothing of the

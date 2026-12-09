@@ -5461,6 +5461,29 @@ describe("a list read off the plan", () => {
       plan: ".toyon/plans/1.md",
       state: "held",
     });
+    // and the card learns its list, so it says what its yes starts
+    expect(s.local.a?.chat.at(-2)).toMatchObject({ kind: "ask", id: "k1", ask: { handoff: "l2" } });
+  });
+
+  test("the card says the read is under way until a list lands, the read finds none, or the card closes", () => {
+    const reading: AgentEvent = { type: "plan-read", card: "k1", ts: 2 };
+    const asked = (s: State) => {
+      const item = s.local.a?.chat.find((i) => i.kind === "ask" && i.id === "k1");
+      return item?.kind === "ask" && item.ask.kind === "permission" ? item.ask : null;
+    };
+    const up = run([hello(wt("a")), agent("a", card), agent("a", reading)]);
+    expect(asked(up)?.reading).toBe(true);
+    const landed = reducer(up, agent("a", late));
+    expect(asked(landed)).toMatchObject({ handoff: "l2" });
+    expect(asked(landed)).not.toHaveProperty("reading");
+    const none = reducer(up, agent("a", { type: "plan-read", card: "k1", none: true, ts: 3 }));
+    expect(asked(none)).not.toHaveProperty("reading");
+    expect(asked(none)).not.toHaveProperty("handoff");
+    const closed = reducer(up, agent("a", { type: "agent-ask-end", id: "k1", outcome: "expired", ts: 3 }));
+    expect(asked(closed)).not.toHaveProperty("reading");
+    // a read for a card that is not up marks nothing
+    const other = run([hello(wt("a")), agent("a", card), agent("a", { type: "plan-read", card: "k9", ts: 2 })]);
+    expect(asked(other)).not.toHaveProperty("reading");
   });
 });
 

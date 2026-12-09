@@ -972,20 +972,30 @@ export class HandoffService implements ToolProvider {
   }
 
   /** A plan card went up with no list for it: read the pieces off the plan on the quick model and
-   * hold them beside that card. Only while the card is still up and no list arrived meanwhile; a
-   * plan that reads as one piece of work gets nothing. */
+   * hold them beside that card. Only for the card that is up and while no list is open; a plan
+   * that reads as one piece of work gets nothing. The read takes seconds, and a yes pressed
+   * before it lands splits nothing, so the chat is told as it starts (`plan-read`) and again if
+   * it ends with no list for a card still up. */
   async read(worktreeId: string, markdown: string, planPath: string): Promise<void> {
     const wt = this.d.state.worktree(worktreeId);
     if (!wt) return;
     const agent = this.d.runtime.ensureAgent(wt).agent;
-    if (openHandoff(agent.transcript()).length > 0) return;
-    const found = await this.d.reader(wt, markdown);
-    if (!found || found.length < 2) return;
-    // the card may have been answered while the model read: a list held now would wait for a
-    // card that is not coming
-    const card = openPlanCard(agent.transcript());
-    if (!card || card.plan !== planPath || openHandoff(agent.transcript()).length > 0) return;
-    await this.proposeRead(wt, markdown, found);
+    const asked = openPlanCard(agent.transcript());
+    if (asked?.plan !== planPath || openHandoff(agent.transcript()).length > 0) return;
+    agent.note({ type: "plan-read", card: asked.id, ts: Date.now() });
+    const up = () => openPlanCard(agent.transcript())?.id === asked.id;
+    let held: Proposed | null = null;
+    try {
+      const found = await this.d.reader(wt, markdown);
+      // the card may have been answered while the model read: a list held now would wait for a
+      // card that is not coming
+      if (found && found.length >= 2 && up() && openHandoff(agent.transcript()).length === 0) {
+        held = await this.proposeRead(wt, markdown, found);
+      }
+    } finally {
+      // a list that landed ended the read on the chat itself, and so did the card closing
+      if (!held && up()) agent.note({ type: "plan-read", card: asked.id, none: true, ts: Date.now() });
+    }
   }
 
   /** The pieces read off a plan as a held list on the chat. A piece's text is its section of the plan, verbatim, when the heading it

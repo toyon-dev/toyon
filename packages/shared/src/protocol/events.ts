@@ -589,6 +589,11 @@ export type AgentEvent =
       by?: "toyon";
       ts: number;
     }
+  /** Toyon started reading the pieces off the plan of a card that came with no list, on the quick
+   * model; `card` is that plan card's id. The read takes seconds and a yes pressed during it
+   * splits nothing, so the card says a list may still land. Over when a held list lands beside
+   * the card, when a second one with `none` says the read found no split, or when the card closes. */
+  | { type: "plan-read"; card: string; none?: true; ts: number }
   /** a held proposal whose turn ended with no plan card: Toyon's own card from here */
   | { type: "handoff-shown"; id: string; plan?: string; ts: number }
   /** the person moved a piece; the last one per piece stands when go is pressed */

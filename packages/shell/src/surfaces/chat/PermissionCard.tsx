@@ -182,6 +182,10 @@ export function PermissionCard({
               </Button>
               .
             </>
+          ) : ask.reading ? (
+            // the list is still being read off the plan, and the yes acts on the list held as it
+            // is pressed: said here so an early yes is a choice
+            "Reading the plan for pieces. A yes now builds the whole plan here."
           ) : ask.review ? (
             `Reviewer: ${REVIEW_NOTES[ask.review]}`
           ) : undefined

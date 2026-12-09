@@ -1169,6 +1169,37 @@ describe("read off the plan", () => {
       ["The composer", "worktree", "## 2. The composer (sibling worktree, after this lands)\n\nMove the box."],
     ]);
     expect(read.pieces[1]!.after).toMatchObject({ id: a.id });
+    // the chat heard the read start, naming the card; the list landing is its end
+    expect(recorded(a.id, "plan-read")).toMatchObject([{ card: "ask-.toyon/plans/1.md" }]);
+    expect(recorded(a.id, "plan-read")[0]).not.toHaveProperty("none");
+  });
+
+  test("a read that ends with no list says so while the card is up, and nothing once it closed", async () => {
+    const repoId = await registered();
+    const a = await w.worktrees.create(repoId, "task", { title: "Rail", mode: "plan" });
+    const card = "ask-.toyon/plans/1.md";
+    planReader.fn = () => [TWO[0]!];
+    cardOn(a.id, ".toyon/plans/1.md");
+    w.hub.emit("planUnsplit", a.id, PLAN, ".toyon/plans/1.md");
+    await until(() => recorded(a.id, "plan-read").length === 2);
+    expect(recorded(a.id, "plan-read")).toMatchObject([{ card }, { card, none: true }]);
+    // a read that throws ends the same way
+    planReader.fn = () => {
+      throw new Error("no quick model");
+    };
+    w.hub.emit("planUnsplit", a.id, PLAN, ".toyon/plans/1.md");
+    await until(() => recorded(a.id, "plan-read").length === 4);
+    expect(recorded(a.id, "plan-read")[3]).toMatchObject({ card, none: true });
+    // answered while the model read: the card took the line with it
+    let answer = () => {};
+    planReader.fn = () => new Promise((resolve) => (answer = () => resolve(TWO)));
+    w.hub.emit("planUnsplit", a.id, PLAN, ".toyon/plans/1.md");
+    await until(() => recorded(a.id, "plan-read").length === 5);
+    agentOf(a.id).note({ type: "agent-ask-end", id: card, outcome: "answered", ts: 2 });
+    answer();
+    await settle();
+    expect(recorded(a.id, "plan-read")).toHaveLength(5);
+    expect(recorded(a.id, "handoff-proposed")).toHaveLength(0);
   });
 
   test("one piece, no card for that plan, or a list already there: nothing is read", async () => {

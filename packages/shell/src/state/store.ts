@@ -252,6 +252,9 @@ export type ChatItem =
             plan?: string;
             /** the pieces list this plan card carries beside it, whose yes is the plan's */
             handoff?: string;
+            /** Toyon is reading the pieces off this plan: a list may still land beside the card,
+             * and a yes pressed before it does splits nothing */
+            reading?: true;
             /** why the reviewer did not pass the command this card asks about */
             review?: ReviewFlag;
             choices: AskChoice[];
@@ -4217,13 +4220,18 @@ function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatIte
     case "handoff-proposed": {
       // a list held while a plan card is already up (read off the plan by Toyon, or handed over
       // late) is that card's, and sits on the card's file
-      const card = event.held
-        ? items.findLast((i) => i.kind === "ask" && !i.outcome && i.ask.kind === "permission" && !!i.ask.plan)
-        : undefined;
-      const late =
-        card?.kind === "ask" && card.ask.kind === "permission" ? { companion: card.id, plan: card.ask.plan } : {};
+      const at = event.held
+        ? items.findLastIndex((i) => i.kind === "ask" && !i.outcome && i.ask.kind === "permission" && !!i.ask.plan)
+        : -1;
+      const found = items[at];
+      const card = found?.kind === "ask" ? found : null;
+      const asked = card?.ask.kind === "permission" ? card.ask : null;
+      const late = card && asked ? { companion: card.id, plan: asked.plan } : {};
+      // the card learns its list in turn, so it says what its yes starts; the read that found
+      // the list is over
+      const carried = card && asked ? items.with(at, { ...card, ask: { ...unread(asked), handoff: event.id } }) : items;
       return [
-        ...items,
+        ...carried,
         {
           kind: "handoff",
           id: event.id,
@@ -4240,6 +4248,13 @@ function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatIte
           ts: event.ts,
         },
       ];
+    }
+    case "plan-read": {
+      const idx = items.findLastIndex((i) => i.kind === "ask" && i.id === event.card && !i.outcome);
+      const card = items[idx];
+      if (card?.kind !== "ask" || card.ask.kind !== "permission") return items;
+      const ask = unread(card.ask);
+      return items.with(idx, { ...card, ask: event.none ? ask : { ...ask, reading: true } });
     }
     case "handoff-shown": {
       const idx = handoffIndex(items, event.id, ["held", "proposed"]);
@@ -4417,7 +4432,9 @@ function applyEvent(items: ChatItem[], event: AgentEvent, seq?: number): ChatIte
       if (open.toolId && allowed(open, event.choiceId)) return [...items.slice(0, idx), ...items.slice(idx + 1)];
       const next = items.slice();
       next[idx] = {
-        ...(next[idx] as Extract<ChatItem, { kind: "ask" }>),
+        ...open,
+        // a read still running has no card to land a list on
+        ask: open.ask.kind === "permission" ? unread(open.ask) : open.ask,
         outcome: event.outcome,
         ...(event.answers ? { answers: event.answers } : {}),
         ...(event.choiceId ? { choiceId: event.choiceId } : {}),
@@ -4481,6 +4498,12 @@ function allowed(card: AskCard, choiceId: string | undefined): boolean {
 /** A card and the tool row it came from are one call, so the card takes the row's place: a
  * one-line "AskUserQuestion" above a card that already asks the question is noise. A later
  * tool-end for that id then finds nothing, which is already a no-op. */
+/** a plan card's ask with no read of its plan under way */
+function unread<A extends { reading?: true }>(ask: A): Omit<A, "reading"> {
+  const { reading: _read, ...rest } = ask;
+  return rest;
+}
+
 function addAsk(items: ChatItem[], toolId: string | undefined, card: ChatItem): ChatItem[] {
   const at = toolId ? items.findLastIndex((i) => i.kind === "tool" && i.id === toolId) : -1;
   return at === -1 ? [...items, card] : [...items.slice(0, at), ...items.slice(at + 1), card];

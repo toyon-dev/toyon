@@ -120,7 +120,7 @@ export function world() {
     prompted: (id) => worktrees.markPrompted(id),
     counts: (id) => worktrees.tree.counts(id),
     // a test plants what the quick model would read off a plan; nothing, by default
-    reader: async (wt, markdown) => planReader.fn?.(wt, markdown) ?? null,
+    reader: async (wt, markdown) => (await planReader.fn?.(wt, markdown)) ?? null,
     archivedTitle: (id) => worktrees.archivedTitle(id),
     project: {
       plan: (opts) => repos.planNew(opts),
@@ -157,7 +157,9 @@ export function world() {
 export let w: World;
 
 /** what the quick model reads off a plan, planted by a test; cleared before each */
-export const planReader: { fn: ((wt: WorktreeInfo, markdown: string) => ReadPiece[] | null) | null } = { fn: null };
+export const planReader: {
+  fn: ((wt: WorktreeInfo, markdown: string) => ReadPiece[] | null | Promise<ReadPiece[] | null>) | null;
+} = { fn: null };
 
 /** a world per test: built before each, shut down and deleted after */
 export function useWorld(): void {

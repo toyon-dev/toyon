@@ -171,10 +171,10 @@ export function tipRect(anchor: Anchor, pointer: Point): Rect {
   return anchor.placement === "follow" ? pointRect(pointer) : anchor.el.getBoundingClientRect();
 }
 
-/** A path cut after each slash, the places it may wrap. Chromium offers no break inside a path, so
- * the box's own wrap rule cut one wherever the line ran out, mid-word; a break offered at a dot or
- * an underscore as well would fill the first line greedily and split the file name instead. A
- * piece longer than the box still breaks anywhere. */
+/** A path cut after each slash, the places it may wrap. A break offered at a dot or an underscore
+ * as well would fill the first line greedily and split the file name instead. Each piece is drawn
+ * as a box of its own (.tooltip-piece), because a hyphen is a break the browser offers unasked and
+ * takes ahead of a slash further back; a piece longer than the box still breaks inside. */
 export function pathPieces(path: string): string[] {
   return path.split(/(?<=\/)/);
 }
@@ -330,7 +330,7 @@ export function Tooltips() {
         // biome-ignore lint/suspicious/noArrayIndexKey: the pieces never reorder
         <Fragment key={i}>
           {i > 0 && <wbr />}
-          {piece}
+          <span className="tooltip-piece">{piece}</span>
         </Fragment>
       ))
     : anchor.text;

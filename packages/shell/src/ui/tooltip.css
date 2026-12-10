@@ -44,6 +44,13 @@
     font: var(--type-mono);
     line-height: 1.5;
   }
+  /* a folder or a file name, whole on its line: an inline box is one unit to the line breaker, so
+   the hyphens inside a name are no place to wrap the path, and the line turns at a slash. Capped
+   at the box's width, so a name longer than the box wraps inside itself instead of running out. */
+  .tooltip-piece {
+    display: inline-block;
+    max-width: 100%;
+  }
   .tooltip-key {
     margin-left: 12px;
     color: var(--text1);

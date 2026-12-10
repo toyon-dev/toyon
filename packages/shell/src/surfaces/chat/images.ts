@@ -69,9 +69,94 @@ export async function readText(file: File, max: number): Promise<string | null> 
   }
 }
 
+const SVG_MIME = "image/svg+xml";
+/** the long edge a small drawing is raised to: an icon drawn at its own 24px is a smudge to a
+ * model, and a vector costs nothing to draw larger */
+const SVG_MIN_EDGE = 512;
+/** what a drawing with neither a size nor a viewBox is laid out in, as a browser does */
+const SVG_DEFAULT = { width: 300, height: 150 };
+
+/** CSS px to each unit that means a size off the page; em, ex and % mean nothing without one */
+const PX_PER: Record<string, number> = {
+  "": 1,
+  px: 1,
+  pt: 4 / 3,
+  pc: 16,
+  in: 96,
+  cm: 96 / 2.54,
+  mm: 96 / 25.4,
+  q: 96 / 101.6,
+};
+
+function lengthPx(value: string | null): number | null {
+  const m = /^\s*\+?(\d*\.?\d+(?:e[+-]?\d+)?)\s*([a-z%]*)\s*$/i.exec(value ?? "");
+  const px = m ? Number(m[1]) * (PX_PER[m[2]!.toLowerCase()] ?? 0) : 0;
+  return px > 0 && Number.isFinite(px) ? px : null;
+}
+
+/**
+ * The pixels an svg is drawn into, and the viewBox that fills them, from what its root says.
+ * A drawing with only a viewBox has no size of its own, which is where the decoders stop: one
+ * refuses it and another draws nothing. Its viewBox is its size here, a missing side follows the
+ * viewBox's shape, and the long edge lands between SVG_MIN_EDGE and the models' ceiling.
+ */
+export function svgRaster(root: { width: string | null; height: string | null; viewBox: string | null }): {
+  width: number;
+  height: number;
+  viewBox: string;
+} {
+  const box = (root.viewBox ?? "")
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number);
+  const boxed = box.length === 4 && box.every(Number.isFinite) && box[2]! > 0 && box[3]! > 0;
+  const shape = boxed ? box[3]! / box[2]! : null;
+  let width = lengthPx(root.width);
+  let height = lengthPx(root.height);
+  if (shape) {
+    if (!width && !height) width = box[2]!;
+    width ??= height! / shape;
+    height ??= width * shape;
+  }
+  width ??= SVG_DEFAULT.width;
+  height ??= SVG_DEFAULT.height;
+  const edge = Math.max(width, height);
+  const scale = Math.min(Math.max(edge, SVG_MIN_EDGE), IMAGE_MAX_EDGE) / edge;
+  return {
+    width: Math.max(1, Math.round(width * scale)),
+    height: Math.max(1, Math.round(height * scale)),
+    // without one, a new size would crop or pad the drawing instead of scaling it
+    viewBox: boxed ? box.join(" ") : `0 0 ${width} ${height}`,
+  };
+}
+
+/** An svg as pixels. No decoder takes the file itself in every browser, so its root is given the
+ * size it is wanted at and the drawing goes through an image element. */
+async function drawSvg(file: File): Promise<ImageBitmap> {
+  const root = new DOMParser().parseFromString(await file.text(), SVG_MIME).documentElement;
+  if (root.localName !== "svg") throw new Error("not an svg");
+  const size = svgRaster({
+    width: root.getAttribute("width"),
+    height: root.getAttribute("height"),
+    viewBox: root.getAttribute("viewBox"),
+  });
+  root.setAttribute("width", String(size.width));
+  root.setAttribute("height", String(size.height));
+  root.setAttribute("viewBox", size.viewBox);
+  const img = new Image();
+  // a data URL and not a blob's: WebKit taints a canvas drawn from a blob svg holding a foreignObject
+  img.src = `data:${SVG_MIME};charset=utf-8,${encodeURIComponent(new XMLSerializer().serializeToString(root))}`;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = size.width;
+  canvas.height = size.height;
+  canvas.getContext("2d")!.drawImage(img, 0, 0, size.width, size.height);
+  return createImageBitmap(canvas);
+}
+
 async function decode(file: File): Promise<ImageBitmap> {
   try {
-    return await createImageBitmap(file);
+    return await (file.type === SVG_MIME ? drawSvg(file) : createImageBitmap(file));
   } catch {
     throw new Error(`${file.name || "image"}: not a readable image`);
   }

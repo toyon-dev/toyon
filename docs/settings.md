@@ -134,6 +134,8 @@ A new copy starts with main's `node_modules`, cloned where the filesystem suppor
 ```
 
 - The paths are saved when `check` passes, and restored into each new copy before `setup` runs.
+- `cache` is read from main's settings file. A `cache` key added in a copy has no effect until it lands.
+- A cache is saved once for each commit of main that a copy starts from: at the first `check` that passes. Later checks on that commit save nothing.
 - A path that does not exist is skipped. A path the new copy already has is not replaced.
 - A SQLite file is saved with its `-wal` and `-journal` files.
 - A cache is reused only with the same platform, lockfiles and tool versions. Of those that match, a copy takes the one saved at its base commit, or the newest.

@@ -111,6 +111,27 @@ How a change reaches the screen is up to the adapter.
 
 Some changes need the command to start again, such as startup code. The agent restarts a command with its [`restart`](agents.md#restart) tool. To restart one yourself, open the command palette and choose "restart" and the command's name.
 
+## A slow first build
+
+A game engine or an emulator can take minutes to build, and each new copy builds it again. List the build folder under [`cache`](settings.md#cache), and a new copy starts with the last build.
+
+For a Rust project:
+
+```json
+{
+  "check": "cargo check --locked",
+  "cache": ["target"],
+  "timeouts": { "setup": "30m" }
+}
+```
+
+- `check` is required. A cache is saved when it passes.
+- `timeouts.setup` is for the first build. Toyon stops a setup command after 10 minutes by default.
+- Cargo builds your own crates again in a new copy and reuses every dependency.
+- A change to `Cargo.lock` or a new `rustc` starts from a full build.
+
+Measured on a Bevy game, with the build folder copied the way the cache copies it: the build took 27 seconds, against 312 seconds from nothing. The copy of a 4.9 GB folder took 0.2 seconds and under 10 MB of disk, on APFS.
+
 ## Limits
 
 - One command is shown per copy: the [`preview`](settings.md#keys) command.

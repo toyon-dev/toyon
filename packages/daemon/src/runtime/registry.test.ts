@@ -252,6 +252,45 @@ describe("RuntimeRegistry", () => {
     expect(registry.runOf(wt.id)).toBeUndefined();
   });
 
+  describe("the preview command's own still", () => {
+    const stills: RepoInfo = {
+      ...repo,
+      config: { run: { api: { cmd: "true", still: "/api.png" }, web: { cmd: "true", still: "/still.png?scale=2" } } },
+    };
+
+    test("is on the port the preview command answers on", async () => {
+      const { registry } = make({ repo: stills });
+      await registry.start(wt, stills);
+      const port = registry.previewTarget(wt.id)!.port;
+      expect(registry.stillOf(wt.id)).toEqual({
+        name: "web",
+        path: "/still.png?scale=2",
+        url: `http://127.0.0.1:${port}/still.png?scale=2`,
+        port,
+      });
+    });
+
+    test("is down while the command is, and is not looked for on another command", async () => {
+      const { registry } = make({ repo: stills });
+      expect(registry.stillOf(wt.id)).toBeNull();
+      await registry.start(wt, stills);
+      await registry.sleep(wt.id, "test");
+      expect(registry.stillOf(wt.id)).toBe("down");
+      // only `api` names one here, and `api` is not what the preview shows
+      const apiOnly: RepoInfo = { ...repo, config: { run: { api: { cmd: "true", still: "/api.png" }, web: "true" } } };
+      const other = make({ repo: apiOnly });
+      await other.registry.start(wt, apiOnly);
+      expect(other.registry.stillOf(wt.id)).toBeNull();
+    });
+
+    test("is nothing for a command that names none", async () => {
+      const { registry } = make();
+      await registry.start(wt, repo);
+      expect(registry.stillOf(wt.id)).toBeNull();
+      expect(registry.stillOf("nope")).toBeNull();
+    });
+  });
+
   test("previewTarget() is the running preview proc", async () => {
     const { registry } = make();
     await registry.start(wt, repo);

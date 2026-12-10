@@ -3,7 +3,7 @@
 // record. Pure so the registry's start path, the flip, the tool and the tests share one answer.
 
 import type { TierProc, WorktreeInfo } from "@toyon/shared";
-import { ownedBy, previewProc, remoteOf, runCmd, runRemotes, runRerun, runView } from "@toyon/shared";
+import { ownedBy, previewProc, remoteOf, runCmd, runRemotes, runRerun, runStill, runView } from "@toyon/shared";
 import { log } from "../core/log.ts";
 import type { WorktreeConfig } from "../repos/config.ts";
 
@@ -27,6 +27,8 @@ export interface ResolvedRun {
   terminal: string[];
   /** the terminal commands Toyon runs again when the files change, in config order */
   rerun: string[];
+  /** proc -> the path it answers at with a picture of its own screen, for the procs that name one */
+  still: Record<string, string>;
 }
 
 /** the run of a worktree with nothing confirmed to run */
@@ -39,6 +41,7 @@ export const EMPTY_RUN: ResolvedRun = {
   paths: {},
   terminal: [],
   rerun: [],
+  still: {},
 };
 
 /** `tier` is what main runs for everyone, settled from the repo's file and main's tree: a proc the
@@ -75,6 +78,11 @@ export function resolveRun(
     }
   }
   const borrowed = wt.kind === "main" ? [] : shared.filter((n) => !owned.has(n) && !(n in pointed));
+  const still: Record<string, string> = {};
+  for (const n of names) {
+    const path = runStill(cfg.run[n]!);
+    if (path !== undefined) still[n] = path;
+  }
   return {
     procs,
     preview: previewProc(names, cfg.preview),
@@ -84,6 +92,7 @@ export function resolveRun(
     paths,
     terminal,
     rerun: names.filter((n) => runRerun(cfg.run[n]!)),
+    still,
   };
 }
 

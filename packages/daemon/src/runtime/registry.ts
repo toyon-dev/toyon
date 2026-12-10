@@ -46,6 +46,7 @@ import { fireAndForget, log } from "../core/log.ts";
 import type { Paths } from "../core/paths.ts";
 import type { PreviewGate } from "../core/remote.ts";
 import type { GroupEntry, StateStore } from "../core/state.ts";
+import type { StillSource } from "../preview/still.ts";
 import { configFor, settingsLines, type WorktreeConfig } from "../repos/config.ts";
 import { watchConfigFile } from "../repos/watcher.ts";
 import { type ForwardOpts, type ForwardTarget, type ProcForwarder, startForward } from "./forward.ts";
@@ -1588,6 +1589,20 @@ export class RuntimeRegistry {
     const rt = this.runtimes.get(id);
     if (!rt?.run || rt.previewName === undefined) return undefined;
     return { proc: rt.previewName, view: rt.run.terminal.includes(rt.previewName) ? "terminal" : "page" };
+  }
+
+  /** Where the preview command's own still is, for a picture no tab can draw: null when the
+   * command names none, `down` when it names one and is not answering on its port (asleep,
+   * starting, crashed). Only the preview's: it is the command whose page the picture stands for. */
+  stillOf(id: string): StillSource | "down" | null {
+    const rt = this.runtimes.get(id);
+    const name = rt?.previewName;
+    const path = name === undefined ? undefined : rt?.run?.still[name];
+    if (!rt || name === undefined || path === undefined) return null;
+    const target = targetOf(rt.procs?.states().find((p) => p.name === name));
+    if (!target) return "down";
+    const host = target.host.includes(":") ? `[${target.host}]` : target.host;
+    return { name, path, url: `http://${host}:${target.port}${path}`, port: target.port };
   }
 
   /** the terminal commands the worktree runs that Toyon runs again when the files change, as

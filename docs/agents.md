@@ -127,6 +127,7 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 - The agent can name a page to open first. Your preview goes to that page.
 - The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. Your preview is that wide for the moment of the picture, then as it was.
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
+- If no tab has the preview on screen and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page.
 - The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.
 
 ## Claude Code

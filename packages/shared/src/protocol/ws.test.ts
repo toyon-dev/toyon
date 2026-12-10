@@ -68,6 +68,25 @@ describe("toyonConfigSchema", () => {
     expect(toyonConfigSchema.safeParse({ run: { web: { cmd: "vite", view: "window" } } }).success).toBe(false);
   });
 
+  test("a still is a path on the command's own port", () => {
+    const ok = (still: unknown) => toyonConfigSchema.safeParse({ run: { web: { cmd: "bun p.ts", still } } }).success;
+    expect(ok("/still.png")).toBe(true);
+    expect(ok("/frames/last.jpg?scale=2")).toBe(true);
+    // another host, however it is spelled, and nothing a browser would read as one
+    expect(ok("//elsewhere.example/still.png")).toBe(false);
+    expect(ok("/\\elsewhere.example/still.png")).toBe(false);
+    expect(ok("http://elsewhere.example/still.png")).toBe(false);
+    expect(ok("still.png")).toBe(false);
+    expect(ok("/a still.png")).toBe(false);
+    expect(ok(`/${"x".repeat(2000)}`)).toBe(false);
+    const r = toyonConfigSchema.safeParse({
+      run: { web: "vite", cli: { cmd: "cargo run", view: "terminal", still: "/still.png" } },
+    });
+    expect(r.success ? null : issueReason(r.error, "invalid")).toBe(
+      'run.cli: "cli" is a terminal command and has a still; it serves nothing',
+    );
+  });
+
   test("a terminal command is refused what only a server has", () => {
     const why = (run: unknown) => {
       const r = toyonConfigSchema.safeParse({ run });

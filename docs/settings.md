@@ -55,6 +55,7 @@ A value is a command, or an object with these fields:
 | `remotes` | Named addresses a copy can use instead of running the command. |
 | `view` | `"terminal"` for a command-line program. See [Terminal commands](#terminal-commands). Default: `"page"`. |
 | `rerun` | `false` for a terminal command that watches files itself. Default: Toyon runs it again when files change. |
+| `still` | A path on the command's port that returns a PNG or JPEG of the program's screen. See [A still for the agent](adapters.md#a-still-for-the-agent). |
 
 How commands are shared is in [backends.md](backends.md).
 

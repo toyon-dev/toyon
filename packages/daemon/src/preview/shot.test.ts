@@ -6,6 +6,7 @@ import { SHOT_TOOL, type ShotAsk } from "@toyon/shared";
 import { UploadStore } from "../agent/uploads.ts";
 import { Hub } from "../core/hub.ts";
 import { ShotTool } from "./shot.ts";
+import type { Still, StillSource } from "./still.ts";
 
 // The `screenshot` tool: the daemon draws nothing itself, so the whole of it is who gets asked,
 // whose answer counts, and what the agent is told when no picture comes.
@@ -17,7 +18,18 @@ afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
 });
 
-function setup(o: { viewers?: number; waitMs?: number } = {}) {
+const SOURCE: StillSource = { name: "web", path: "/still.png", url: "http://127.0.0.1:4100/still.png", port: 4100 };
+const STILL: Still = { bytes: PNG, mimeType: "image/png", width: 160, height: 144 };
+
+function setup(
+  o: {
+    viewers?: number;
+    waitMs?: number;
+    /** what the preview command says of a still of its own, and what reading it gives */
+    still?: StillSource | "down" | null;
+    read?: Still | { failed: string };
+  } = {},
+) {
   const dir = mkdtempSync(join(tmpdir(), "toyon-shot-"));
   dirs.push(dir);
   const hub = new Hub();
@@ -25,18 +37,24 @@ function setup(o: { viewers?: number; waitMs?: number } = {}) {
   const asks: Array<[string, ShotAsk]> = [];
   hub.on("shotAsk", (worktreeId, ask) => asks.push([worktreeId, ask]));
   const world = { viewers: o.viewers ?? 1 };
+  const reads: StillSource[] = [];
   const tool = new ShotTool({
     hub,
     known: (id) => id === "w1",
     viewers: () => world.viewers,
     uploads,
+    still: () => o.still ?? null,
+    readStill: async (src) => {
+      reads.push(src);
+      return o.read ?? STILL;
+    },
     waitMs: o.waitMs,
   });
   /** a tab's picture, uploaded the way the shell uploads one */
   const drawn = async () => (await uploads.put("image", "image/png", [PNG])).upload;
   const taken = (ask: string, upload: string, leftOut: string[] = []) =>
     tool.taken({ ask, upload, page: "/settings", width: 1400, height: 900, leftOut });
-  return { tool, uploads, asks, world, drawn, taken, dir };
+  return { tool, uploads, asks, world, drawn, taken, dir, reads };
 }
 
 /** the ask a call has sent, once it has */
@@ -185,5 +203,78 @@ describe("ShotTool", () => {
     expect((await tool.call("gone", {})).text).toBe("unknown worktree");
     // none of them got as far as an ask
     expect(asks).toEqual([]);
+  });
+
+  describe("a preview command that gives a still of its own", () => {
+    test("with no tab, its still is the picture, and the answer says what it is", async () => {
+      const { tool, asks, reads } = setup({ viewers: 0, still: SOURCE });
+      expect(tool.tool("w1").description).toContain(
+        "Right now no tab has this worktree on screen; the picture would be `web`'s own still.",
+      );
+      const r = await tool.call("w1", {});
+      expect(r.isError).toBeUndefined();
+      expect(r.text).toBe(
+        "No tab has this preview on screen, so this is `web`'s own still (/still.png), 160 by 144 pixels: the program's screen, without the page around it.",
+      );
+      expect(r.images).toEqual([{ data: PNG.toString("base64"), mimeType: "image/png" }]);
+      expect(asks).toEqual([]);
+      expect(reads).toEqual([SOURCE]);
+    });
+
+    test("with every tab drawing nothing, its still is the picture", async () => {
+      const { tool, asks, reads } = setup({ still: SOURCE });
+      const call = tool.call("w1", {});
+      tool.failed((await sent(asks)).ask, "The tab does not have its preview on screen.");
+      const r = await call;
+      expect(r.isError).toBeUndefined();
+      expect(r.text).toStartWith("No tab could draw this preview, so this is `web`'s own still");
+      expect(r.images).toHaveLength(1);
+      expect(reads).toHaveLength(1);
+    });
+
+    test("a tab that draws is the answer, and the command is never asked", async () => {
+      const { tool, asks, drawn, taken, reads } = setup({ still: SOURCE });
+      const call = tool.call("w1", {});
+      await taken((await sent(asks)).ask, await drawn());
+      const r = await call;
+      expect(r.text).toStartWith("The part on screen of the preview at /settings");
+      expect(reads).toEqual([]);
+    });
+
+    test("what was asked of a page does not apply to a still, and the answer says so", async () => {
+      const { tool } = setup({ viewers: 0, still: SOURCE });
+      expect((await tool.call("w1", { width: 390 })).text).toEndWith("`width` does not apply to a still.");
+      expect((await tool.call("w1", { path: "/settings", full: true })).text).toEndWith(
+        "`path` and `full` do not apply to a still.",
+      );
+    });
+
+    test("a still that does not come leaves both reasons", async () => {
+      const failed = "/still.png on `web` answered 404.";
+      const none = setup({ viewers: 0, still: SOURCE, read: { failed } });
+      const r = await none.tool.call("w1", {});
+      expect(r.isError).toBe(true);
+      expect(r.images).toBeUndefined();
+      expect(r.text).toBe(
+        `No Toyon tab has this worktree on screen. The command's own still did not come either: ${failed}`,
+      );
+      const covered = setup({ still: SOURCE, read: { failed } });
+      const call = covered.tool.call("w1", {});
+      covered.tool.failed((await sent(covered.asks)).ask, "The tab does not have its preview on screen.");
+      expect((await call).text).toBe(
+        `The tab does not have its preview on screen. The command's own still did not come either: ${failed}`,
+      );
+    });
+
+    test("a command that is not running has no still to give, and is not asked", async () => {
+      const { tool, reads } = setup({ viewers: 0, still: "down" });
+      expect(tool.tool("w1").description).toContain("so there is no picture to take.");
+      const r = await tool.call("w1", {});
+      expect(r.isError).toBe(true);
+      expect(r.text).toBe(
+        "No Toyon tab has this worktree on screen. Its preview command gives a still of its own screen, and is not running to give one.",
+      );
+      expect(reads).toEqual([]);
+    });
   });
 });

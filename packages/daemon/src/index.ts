@@ -456,6 +456,7 @@ const shots = new ShotTool({
   known: (id) => state.worktree(id) !== undefined,
   viewers: (id) => idle.shownBy(id),
   uploads,
+  still: (id) => runtime.stillOf(id),
 });
 tools.add(shots);
 // worktrees that finished with nothing to keep go into the archive on their own, after a while

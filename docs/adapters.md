@@ -36,6 +36,7 @@ These were tried in the preview, on a Mac with Apple silicon:
 
 ## What an adapter should do
 
+- [Give a still](#a-still-for-the-agent) if the program can draw its screen with no browser.
 - Draw on a 2D canvas, or redraw a WebGL canvas at least ten times a second. A [picture of the page](preview.md#what-the-picture-leaves-out) leaves out a WebGL canvas that redraws less often.
 - Send a frame only after the page has drawn the ones before it. A slow page then gets fewer frames and no backlog.
 - [Ask whether the preview is hidden](preview.md#when-the-preview-is-hidden), and stop sending frames while it is.
@@ -59,6 +60,26 @@ In the page:
 - Sound plays after a click in the preview.
 - Toyon keeps its own shortcuts. Every other key reaches the page after a click in it.
 - A touch on a phone arrives as a pointer event.
+
+## A still for the agent
+
+The agent's [`screenshot`](agents.md#screenshot) tool is drawn by a Toyon tab that has the preview on screen. With no such tab there is no picture.
+
+An adapter can give one itself. Name a path in the settings file:
+
+```json
+{
+  "run": {
+    "web": { "cmd": "bun preview/server.ts", "still": "/still.png" }
+  }
+}
+```
+
+- The path must return a PNG or a JPEG of the program's screen as it is now.
+- At most 5 MB, and 2576 pixels on a side.
+- Toyon asks the command directly, with a `GET`. It waits 5 seconds. A redirect is refused.
+- Toyon asks only when no tab can draw the preview. The agent is told the picture is the program's screen and has no page around it.
+- Only the [`preview`](settings.md#keys) command's still is used, and only while that command is running.
 
 ## Reloading
 

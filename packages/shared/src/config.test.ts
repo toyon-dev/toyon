@@ -6,6 +6,7 @@ import {
   runRemotes,
   runRerun,
   runSetup,
+  runStill,
   runTeardown,
   runView,
 } from "./config.ts";
@@ -44,6 +45,12 @@ describe("run entries", () => {
     expect(runRerun({ cmd: "vite" })).toBe(false);
     expect(runRerun({ cmd: "cargo run", view: "terminal" })).toBe(true);
     expect(runRerun({ cmd: "cargo watch -x run", view: "terminal", rerun: false })).toBe(false);
+  });
+
+  test("a still is the path the long form names", () => {
+    expect(runStill("vite")).toBeUndefined();
+    expect(runStill({ cmd: "bun preview.ts" })).toBeUndefined();
+    expect(runStill({ cmd: "bun preview.ts", still: "/still.png" })).toBe("/still.png");
   });
 
   test("the preview is the one named, else web, else the first", () => {

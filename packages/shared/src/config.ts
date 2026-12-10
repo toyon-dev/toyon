@@ -74,6 +74,11 @@ export function runRerun(entry: RunEntry): boolean {
   return typeof entry !== "string" && entry.view === "terminal" && entry.rerun !== false;
 }
 
+/** the path a `run` entry answers at with a picture of its own screen, when it names one */
+export function runStill(entry: RunEntry): string | undefined {
+  return typeof entry === "string" ? undefined : entry.still;
+}
+
 /** the remote a copy's page points a proc at, when it does */
 export function remoteOf(at: ProcSource["at"]): string | undefined {
   return at && "remote" in at ? at.remote : undefined;

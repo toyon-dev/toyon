@@ -234,6 +234,7 @@ function make() {
     known: (id) => state.worktree(id) !== undefined,
     viewers: (id) => idle.shownBy(id),
     uploads,
+    still: () => null,
   });
   const services: Services = {
     state,

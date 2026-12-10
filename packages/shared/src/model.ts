@@ -48,6 +48,10 @@ export interface RunProc {
   /** false for a terminal command that watches the files itself; absent, Toyon runs it again
    * when they change */
   rerun?: boolean;
+  /** a path on the command's own port that answers with a PNG or JPEG of the program's screen:
+   * the picture the agent is given when no tab can draw the preview. For a command whose page
+   * stands in front of a program that can draw itself (a game, an emulator). */
+  still?: string;
 }
 export type RunEntry = string | RunProc;
 

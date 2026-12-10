@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { ATTACHMENT_LIMITS, ATTACHMENTS_PER_MESSAGE, limitMessage, overLimit, SHOT_MARKS } from "../attachment.ts";
 import { cachePathReason } from "../cache.ts";
-import { previewProc, runFrom, runPaths, runRemotes, runView } from "../config.ts";
+import { previewProc, runFrom, runPaths, runRemotes, runStill, runView } from "../config.ts";
 import type { PairedMachine, Remote, TailscaleReadiness } from "../daemon.ts";
 import { MAX_DURATION_MS, MIN_DURATION_MS, parseDuration } from "../duration.ts";
 import type { Knock } from "../knock.ts";
@@ -54,6 +54,8 @@ import {
   PAGE_ERROR_MAX_CHARS,
   PAGE_TITLE_MAX_CHARS,
   PASTE_MAX_CHARS,
+  PREVIEW_PATH,
+  PREVIEW_PATH_MAX,
   UPLOAD_MAX_BYTES,
 } from "./limits.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
@@ -545,6 +547,11 @@ export const runProcSchema = z.object({
     .optional(),
   view: z.enum(PROC_VIEWS).optional(),
   rerun: z.boolean().optional(),
+  still: z
+    .string()
+    .max(PREVIEW_PATH_MAX)
+    .refine((p) => PREVIEW_PATH.test(p), "a still is a path on the command's own port, starting with one slash")
+    .optional(),
 });
 /** a proc: the command alone, or the long form */
 const runEntrySchema = z.union([shellCommand, runProcSchema]);
@@ -655,6 +662,7 @@ export const toyonConfigSchema = z
       if (paths !== undefined) refuse(`"${name}" is a terminal command and has paths; drop them`);
       if (Object.keys(runRemotes(entry)).length > 0)
         refuse(`"${name}" is a terminal command and cannot point at a remote`);
+      if (runStill(entry) !== undefined) refuse(`"${name}" is a terminal command and has a still; it serves nothing`);
     }
   });
 

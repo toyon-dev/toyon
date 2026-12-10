@@ -23,6 +23,10 @@ export interface Assets {
    * a checkout. By layout and never by install method, since a cloud image and a nested daemon
    * report no install while running the packaged layout. */
   changelog: string;
+  /** Toyon's own manual, the pages a person reads on the site: shipped beside the bundles in the
+   * package, the tracked folder at the root of a checkout. An agent is told where it is, so what
+   * it reads matches the Toyon that is running. */
+  docs: string;
 }
 
 /** `here` is the directory of the running entry: packages/daemon/src in the tree, dist/ in the package */
@@ -36,6 +40,7 @@ export function locateAssets(here: string, env: NodeJS.ProcessEnv = process.env)
     sourceRoot: packaged ? null : resolve(here, "../../.."),
     packageJson: packaged ? join(here, "..", "package.json") : null,
     changelog: packaged ? join(here, "CHANGELOG.md") : resolve(here, "../../../CHANGELOG.md"),
+    docs: packaged ? join(here, "docs") : resolve(here, "../../../docs"),
   };
 }
 

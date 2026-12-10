@@ -36,6 +36,7 @@ import {
   previewContext,
   selfContext,
   standingContext,
+  systemAppend,
   TERMINAL_TAIL,
   type TierStanding,
   tierContext,
@@ -112,6 +113,8 @@ export interface RuntimeDeps {
   state: StateStore;
   paths: Paths;
   agents: AgentRegistry;
+  /** where Toyon's manual is on this machine, for the agents to be told; absent when it is not there */
+  docsDir?: string;
   /** a worktree's agent is about to be sent a turn; awaited before the prompt goes. Absent in tests */
   turnStarting?: (worktreeId: string) => Promise<void>;
   /** what the managed policy lets an agent session offer; everything when absent (tests) */
@@ -426,6 +429,7 @@ function defaultAgent(
       d.hub.emit("worktreesChanged");
     },
     ...(mcp ? { mcp: { open: () => mcp.open(wt.id), close: () => mcp.close(wt.id) } } : {}),
+    ...(d.docsDir ? { systemAppend: () => systemAppend(d.docsDir) } : {}),
   });
   agent.onQueueChange = () => d.hub.emit("queue", wt.id, agent.queueItems);
   agent.onCommandsChange = (commands) => d.hub.emit("agentCommands", wt.id, commands);

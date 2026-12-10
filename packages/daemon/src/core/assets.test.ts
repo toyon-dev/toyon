@@ -24,6 +24,8 @@ describe("locateAssets", () => {
       expect(a.packageJson).toBe(join(here, "..", "package.json"));
       // the notes the pack copied in beside the bundles
       expect(a.changelog).toBe(join(here, "CHANGELOG.md"));
+      // and the manual, for an agent to read the version that is running
+      expect(a.docs).toBe(join(here, "docs"));
     } finally {
       rmSync(here, { recursive: true, force: true });
     }
@@ -36,6 +38,7 @@ describe("locateAssets", () => {
     expect(a.packageJson).toBeNull();
     // the tracked file at the root of the checkout
     expect(a.changelog).toBe("/src/CHANGELOG.md");
+    expect(a.docs).toBe("/src/docs");
   });
   test("the environment wins over both", () => {
     const a = locateAssets("/x", { TOYON_SHELL_DIST: "/elsewhere/shell", TOYON_BRIDGE_JS: "/elsewhere/b.js" });
@@ -48,6 +51,7 @@ describe("locateAssets", () => {
       sourceRoot: "/",
       packageJson: null,
       changelog: "/CHANGELOG.md",
+      docs: "/docs",
     });
   });
 });

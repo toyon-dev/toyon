@@ -1,7 +1,7 @@
 // Composition root: build every service once, wire them, start the server, handle signals.
 // No logic lives here; if a line here starts making decisions it belongs in a service.
 
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -117,6 +117,7 @@ const {
   sourceRoot: SOURCE_ROOT,
   packageJson: PACKAGE_JSON,
   changelog: CHANGELOG,
+  docs: DOCS,
 } = locateAssets(here);
 // the shell keeps every build's chunks so a tab open across a rebuild can still load its own; the
 // ones no tab can still be holding go here, once, where no build is part-way through writing
@@ -240,6 +241,8 @@ const runtime: RuntimeRegistry = new RuntimeRegistry({
   hub,
   state,
   paths,
+  // a package built before the manual shipped with it has none to point at
+  ...(existsSync(join(DOCS, "adapters.md")) ? { docsDir: DOCS } : {}),
   agents,
   managed: managed.policy,
   readiness,

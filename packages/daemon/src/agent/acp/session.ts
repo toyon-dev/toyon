@@ -246,8 +246,9 @@ export interface AcpSessionDeps {
    * the bearer in it) for a process that takes HTTP servers, `close` retires it with the process.
    * Absent where there is nothing to hand them to (tests, a probe). */
   mcp?: { open: () => acp.McpServer; close: () => void };
-  /** what every agent is told about working in a Toyon worktree, in place of SYSTEM_APPEND: a
-   * candidate wording under the handoff eval (acp/handoff.eval.test.ts). The daemon leaves it unset. */
+  /** what every agent is told about working in a Toyon worktree, in place of SYSTEM_APPEND: the
+   * daemon's own, which adds where the manual is on this machine (prompt.ts, `systemAppend`), or a
+   * candidate wording under the handoff eval (acp/handoff.eval.test.ts) */
   systemAppend?: () => string;
 }
 

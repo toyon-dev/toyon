@@ -50,6 +50,15 @@ export const SYSTEM_APPEND = [
   'Toyon never guesses a terminal command. When the project is a CLI or a TUI and its settings run nothing, write its run command with "view": "terminal" when you scaffold it or when the user asks to see it run.',
 ].join(" ");
 
+/** What every agent is told, with where Toyon's manual is on this machine when it is there. The
+ * manual is named and not quoted, in as few words as say it: most projects are web apps that
+ * need none of it, and every chat pays for these. What an agent cannot guess is that the pages
+ * exist and which one answers a project with no page to serve. */
+export function systemAppend(docsDir?: string): string {
+  if (!docsDir) return SYSTEM_APPEND;
+  return `${SYSTEM_APPEND} Toyon's manual for the version that is running is in ${docsDir}. Read adapters.md there before you write settings for a project that is not a web app (a game, a phone app, an emulator), and settings.md for a settings key you were not told about here.`;
+}
+
 /** a failed command as its row on the transcript holds it: the row, the command it names, and
  * what it printed */
 export interface FailedRun {

@@ -56,6 +56,9 @@ for (const f of ["README.md", "LICENSE"]) cpSync(join(root, f), join(pkgs, "cli"
 // the release notes the daemon serves to the shell (core/assets.ts finds them beside the bundles);
 // under dist/ rather than beside package.json, since dist/ alone is what reaches the machine image
 cpSync(join(root, "CHANGELOG.md"), join(out, "CHANGELOG.md"));
+// the manual, for an agent to read (core/assets.ts): its pages and not its pictures, which are
+// megabytes no agent opens
+cpSync(join(root, "docs"), join(out, "docs"), { recursive: true, filter: (src) => !src.includes("/docs/images") });
 
 for (const f of [
   "daemon.js",
@@ -64,6 +67,8 @@ for (const f of [
   "shot.js",
   "shell/index.html",
   "CHANGELOG.md",
+  "docs/adapters.md",
+  "docs/settings.md",
   ...(hasStub ? ["helper-stub"] : []),
 ]) {
   const p = join(out, f);

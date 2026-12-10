@@ -26,6 +26,7 @@ import {
   selfContext,
   sentFromLine,
   standingContext,
+  systemAppend,
   tierContext,
   worktreeContext,
 } from "./prompt.ts";
@@ -1209,5 +1210,23 @@ describe("procFixPrompt", () => {
     const text = procFixPrompt([{ name: "web", command: "x", port: 1, status: "crashed", exitCode: 2 }], []);
     expect(text).toContain("exited with code 2");
     expect(text).toContain("It produced no output.");
+  });
+});
+
+describe("where the manual is", () => {
+  test("an agent is told the folder and the two pages that matter, after everything else", () => {
+    const text = systemAppend("/opt/toyon/dist/docs");
+    expect(text.startsWith(`${SYSTEM_APPEND} `)).toBe(true);
+    expect(text).toContain("is in /opt/toyon/dist/docs.");
+    expect(text).toContain("Read adapters.md there before you write settings for a project that is not a web app");
+    expect(text).toContain("settings.md for a settings key you were not told about here");
+    // a pointer and no more: every chat pays for these words
+    expect(text.length - SYSTEM_APPEND.length).toBeLessThan(300);
+    expect(text).not.toMatch(/[\u2013\u2014\u2192]/);
+  });
+
+  test("with no manual on the machine nothing is said of one", () => {
+    expect(systemAppend()).toBe(SYSTEM_APPEND);
+    expect(systemAppend(undefined)).toBe(SYSTEM_APPEND);
   });
 });

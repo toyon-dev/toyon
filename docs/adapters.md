@@ -2,7 +2,7 @@
 
 The preview shows a web page. An adapter is a program that serves a page for something that is not a web app: a native game, a phone emulator, a console emulator.
 
-An adapter is a `run` command, like a dev server. Toyon starts it and shows its page. Toyon does not install it or load its code.
+An adapter is a `run` command, like a dev server. Its [`view`](settings.md#run) is `"page"`, the default, as a dev server's is. Toyon starts it and shows its page. Toyon does not install it or load its code.
 
 ```json
 {
@@ -12,7 +12,7 @@ An adapter is a `run` command, like a dev server. Toyon starts it and shows its 
 }
 ```
 
-A program with no screen to show is a [terminal command](settings.md#terminal-commands).
+Run a command-line program as a [terminal command](settings.md#terminal-commands). The terminal also draws pictures the command prints. Use it for a program that prints its screens after each run, such as snapshot tests of a phone app.
 
 ## Naming and running one
 
@@ -35,8 +35,10 @@ A published adapter is run with `bunx`, with its version:
 
 ## Two kinds
 
-- **The program runs in the page.** A game built to WebAssembly, or an emulator written for the browser. The adapter serves the files.
+- **The program runs in the page.** An emulator written for the browser, or a game you already build for the web. The adapter serves the files.
 - **The program runs on your machine.** The adapter starts it with no window, sends its picture to a canvas in the page, and sends keys and the pointer back.
+
+If the program has a native build, run that on your machine. The Bevy game below started in 7 seconds as a Mac build and in about a minute as a WebAssembly build. Its assets reloaded only in the Mac build.
 
 These were tried in the preview, on a Mac with Apple silicon:
 

@@ -935,6 +935,9 @@ export interface State {
   openUrl: string | null;
   /** bumped to request a preview reload for a worktree (the edit/HMR decision lives in this reducer) */
   reloadReq: { id: string; n: number } | null;
+  /** bumped when a turn ends on a worktree this tab is following: its page is what gets opened
+   * next, so the centre puts its frame up ahead of the press when it is down */
+  warmReq: { id: string; n: number } | null;
   /** a file is being dragged over a place that takes a drop, and which; null over anywhere else */
   dragFiles: DropZone | null;
   /** files shared into the installed app wait for a chat to be picked from the phone's list: the
@@ -1221,6 +1224,7 @@ export function initialState(opts: InitialOpts): State {
     editor: null,
     openUrl: null,
     reloadReq: null,
+    warmReq: null,
     dragFiles: null,
     sharing: null,
     picking: false,
@@ -3752,6 +3756,7 @@ function onServer(s: State, msg: StoreServerMsg): State {
         // (backend/data) — ask the preview to reload itself
         const turn = next.local[id]!.turn;
         if (turn.edits && !turn.hmr) next = { ...next, reloadReq: { id, n: (next.reloadReq?.n ?? 0) + 1 } };
+        next = { ...next, warmReq: { id, n: (next.warmReq?.n ?? 0) + 1 } };
       }
       // the question goes in the box, so the box has to be on screen, the way a notice's does; so
       // does a handoff card, which is the same box

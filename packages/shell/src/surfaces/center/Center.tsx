@@ -46,6 +46,14 @@ import { terminalUp } from "./terminalView.ts";
 /** how long a preview sent to a path has to say it got there: a cold route compiles first */
 const ARRIVE_WAIT_MS = 8000;
 
+/** How long after a turn ends its preview is reloaded, or its frame put up: long enough for a
+ * backend's --watch restart to settle first. */
+const AFTER_TURN_MS = 1200;
+/** How long a frame put up ahead of a press stays laid out once its page has loaded: time for
+ * the app to render and fetch at the size it will be seen at. After that it is not displayed,
+ * which is the state a browser stops drawing a frame in, and showing it is a frame's work. */
+const WARM_SETTLE_MS = 1500;
+
 /** read once at load (the token arrives in the URL fragment); calling it during render would write storage */
 const HAS_TOKEN = hasToken();
 /** How long a preview frame stays mounted after its worktree stops being the one shown. Kept a
@@ -479,7 +487,31 @@ export function Center({
       setTimeout(() => {
         reloadTimers.current.delete(id);
         previewBus.post(id, { type: "reload" });
-      }, 1200),
+      }, AFTER_TURN_MS),
+    );
+  });
+  // A turn ended on a row this tab follows: that row is what gets pressed next, and a frame that
+  // has come down costs the press a page load. So the frame goes up now, held the way a picture
+  // holds one (hold.ts), so the page loads at the size it will be seen at and not in a frame with
+  // none; then it waits not displayed, like any row left a moment ago, and comes down on the same
+  // clock if nobody comes. A frame already up needs nothing.
+  const warmReq = useStore((s) => s.warmReq);
+  const warmTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  useOnChange([warmReq?.id, warmReq?.n], () => {
+    if (!warmReq) return;
+    const { id } = warmReq;
+    clearTimeout(warmTimers.current.get(id));
+    warmTimers.current.set(
+      id,
+      setTimeout(() => {
+        warmTimers.current.delete(id);
+        if (frameRefs.current.has(id)) return;
+        holds.current
+          .hold(id, () => new Promise<void>((resolve) => setTimeout(resolve, WARM_SETTLE_MS)))
+          // no page to put up (asleep, a terminal, a pane over the centre): the press loads it,
+          // as it would have
+          .catch(() => {});
+      }, AFTER_TURN_MS),
     );
   });
 

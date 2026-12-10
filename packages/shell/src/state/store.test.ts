@@ -1552,6 +1552,21 @@ describe("preview reload after a turn", () => {
   });
 });
 
+describe("warming a preview after a turn", () => {
+  const turn = (id: string): Action[] => [
+    agent(id, { type: "turn-start", ts: 0 }),
+    agent(id, { type: "turn-end", stopReason: "done", ts: 0 }),
+  ];
+  test("every turn that ends asks for its worktree's frame, whatever the turn did", () => {
+    expect(run([hello(wt("a"))]).warmReq).toBeNull();
+    expect(run([hello(wt("a")), ...turn("a")]).warmReq).toEqual({ id: "a", n: 1 });
+  });
+  test("a second turn is a new ask, on the same worktree or another", () => {
+    expect(run([hello(wt("a"), wt("b")), ...turn("a"), ...turn("a")]).warmReq).toEqual({ id: "a", n: 2 });
+    expect(run([hello(wt("a"), wt("b")), ...turn("a"), ...turn("b")]).warmReq).toEqual({ id: "b", n: 2 });
+  });
+});
+
 // A worktree that does not exist yet. The lead row (the repo's spare, or main while it has none)
 // has no task, so while it is on screen its box always drafts one, and nothing else does.
 describe("drafting a worktree", () => {

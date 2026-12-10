@@ -64,6 +64,13 @@ describe("resolveRun and terminal commands", () => {
     const r = resolveRun(base, { id: "w", kind: "worktree" }, NONE);
     expect(r.terminal).toEqual([]);
     expect(r.rerun).toEqual([]);
+    expect(r.stopMs).toEqual({});
+  });
+
+  test("the commands that asked for longer to stop carry how long, and the rest carry nothing", () => {
+    const config = { run: { web: "w", emulator: { cmd: "./emulator.sh", stopTimeout: "15s" }, api: { cmd: "a" } } };
+    const r = resolveRun({ ...base, config }, { id: "w", kind: "worktree" }, NONE);
+    expect(r.stopMs).toEqual({ emulator: 15_000 });
   });
 });
 

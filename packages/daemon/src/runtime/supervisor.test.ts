@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ProcState } from "@toyon/shared";
@@ -33,7 +33,8 @@ describe("WorktreeProcs.stopAll", () => {
   });
 
   test("SIGKILLs a child that ignores SIGTERM and still resolves within the grace", async () => {
-    const procs = new WorktreeProcs(process.cwd(), noop, noop);
+    const lines: string[] = [];
+    const procs = new WorktreeProcs(process.cwd(), noop, (_p, l) => lines.push(l));
     // SIG_IGN survives exec, so the whole group shrugs off the SIGTERM. The shell needs a moment
     // to arm the trap before we signal it (a real dev server has long since installed its handlers).
     const ready = join(tmpdir(), `toyon-sup-${process.pid}-${Date.now()}`);
@@ -49,6 +50,10 @@ describe("WorktreeProcs.stopAll", () => {
     expect(elapsed).toBeGreaterThanOrEqual(2900);
     expect(elapsed).toBeLessThan(4500);
     expect(alive(pid)).toBe(false);
+    // the kill is said, with the key that would have given the command longer
+    expect(lines).toEqual([
+      'still running 3 seconds after SIGTERM: killed. A command that needs longer to stop sets "stopTimeout" in the settings file.',
+    ]);
   }, 10_000);
 
   test("is a no-op for procs that already exited", async () => {
@@ -66,6 +71,177 @@ async function until(f: () => boolean, ms = 4000): Promise<boolean> {
   for (let i = 0; i < ms / 20 && !f(); i++) await Bun.sleep(20);
   return f();
 }
+
+/** A command that saves on its way out, the way an emulator writes its snapshot: `ms` after a
+ * SIGTERM it writes `saved` and exits. It counts every SIGTERM it is sent, and says when its trap
+ * is armed, since a signal before that would end the shell outright. */
+function saver(ms: number) {
+  const dir = mkdtempSync(join(tmpdir(), "toyon-stop-"));
+  const f = (name: string) => join(dir, name);
+  return {
+    command: `trap 'echo T >> "${f("terms")}"; sleep ${ms / 1000}; touch "${f("saved")}"; exit 0' TERM; touch "${f("ready")}"; while :; do sleep 0.05; done`,
+    ready: () => until(() => existsSync(f("ready")), 3000),
+    /** the next run has to arm its own trap */
+    rearm: () => rmSync(f("ready"), { force: true }),
+    saved: () => existsSync(f("saved")),
+    terms: () => (existsSync(f("terms")) ? readFileSync(f("terms"), "utf8").trim().split("\n").length : 0),
+    clean: () => rmSync(dir, { recursive: true, force: true }),
+  };
+}
+
+describe("WorktreeProcs stopTimeout", () => {
+  test("a command that exits inside its grace finishes its save and is never killed", async () => {
+    const lines: string[] = [];
+    const procs = new WorktreeProcs(process.cwd(), noop, (_p, l) => lines.push(l));
+    const s = saver(600);
+    try {
+      const st = await procs.start("emu", s.command, {}, { stopMs: 5000 });
+      expect(await s.ready()).toBe(true);
+      const t0 = Date.now();
+      await procs.stopAll();
+      const elapsed = Date.now() - t0;
+      // as long as the save took, and nowhere near the grace: the key is a ceiling, not a wait
+      expect(elapsed).toBeGreaterThanOrEqual(550);
+      expect(elapsed).toBeLessThan(3000);
+      expect(s.saved()).toBe(true);
+      expect(alive(st.pid!)).toBe(false);
+      expect(lines.filter((l) => l.includes("killed"))).toEqual([]);
+    } finally {
+      s.clean();
+    }
+  }, 10_000);
+
+  test("a command still going when its grace runs out is killed mid-save, and the log says so", async () => {
+    const lines: string[] = [];
+    const procs = new WorktreeProcs(process.cwd(), noop, (_p, l) => lines.push(l));
+    const s = saver(3000);
+    try {
+      const st = await procs.start("emu", s.command, {}, { stopMs: 1000 });
+      expect(await s.ready()).toBe(true);
+      const t0 = Date.now();
+      await procs.stopAll();
+      const elapsed = Date.now() - t0;
+      expect(elapsed).toBeGreaterThanOrEqual(950);
+      expect(elapsed).toBeLessThan(2500);
+      expect(alive(st.pid!)).toBe(false);
+      // it asked for its own time and that ran out: no pointer at a key it already set
+      expect(lines.filter((l) => l.includes("killed"))).toEqual(["still running 1 second after SIGTERM: killed."]);
+      // nothing in the group lived on to finish the save
+      await Bun.sleep(2500);
+      expect(s.saved()).toBe(false);
+    } finally {
+      s.clean();
+    }
+  }, 10_000);
+
+  test("a restart reads stopping until the last run is gone, and only then spawns the next", async () => {
+    const states: ProcState[] = [];
+    let oldPid = 0;
+    let oldAliveAtSpawn: boolean | undefined;
+    const procs = new WorktreeProcs(
+      process.cwd(),
+      (p) => {
+        // the spawn's own state: whether the run it replaces was still there when it went out
+        if (oldPid && p.status === "starting" && oldAliveAtSpawn === undefined) oldAliveAtSpawn = alive(oldPid);
+        states.push({ ...p });
+      },
+      noop,
+    );
+    const s = saver(600);
+    try {
+      const st = await procs.start("emu", s.command, {}, { stopMs: 5000 });
+      expect(await s.ready()).toBe(true);
+      s.rearm();
+      oldPid = st.pid!;
+      states.length = 0;
+      const restarted = procs.restart("emu");
+      expect(states.at(-1)).toMatchObject({ status: "stopping", detail: "Toyon kills it after 5 seconds." });
+      // a second press while the first one's stop is out is the same restart
+      expect(procs.restart("emu")).toBe(restarted);
+      await restarted;
+      expect(states.map((p) => p.status)).toEqual(["stopping", "starting"]);
+      expect(oldAliveAtSpawn).toBe(false);
+      expect(s.saved()).toBe(true);
+      expect(s.terms()).toBe(1);
+      const next = procs.states()[0]!;
+      expect(next.pid).not.toBe(oldPid);
+      expect(next.detail).toBeUndefined();
+      expect(await s.ready()).toBe(true);
+    } finally {
+      await procs.stopAll();
+      s.clean();
+    }
+  }, 15_000);
+
+  test("a wake inside a sleep's stop waits for the last run to go: one process at a time", async () => {
+    const states: ProcState[] = [];
+    let oldPid = 0;
+    let oldAliveAtSpawn: boolean | undefined;
+    const procs = new WorktreeProcs(
+      process.cwd(),
+      (p) => {
+        if (oldPid && p.status === "starting" && oldAliveAtSpawn === undefined) oldAliveAtSpawn = alive(oldPid);
+        states.push({ ...p });
+      },
+      noop,
+    );
+    const s = saver(600);
+    try {
+      const st = await procs.start("emu", s.command, {}, { stopMs: 5000 });
+      expect(await s.ready()).toBe(true);
+      s.rearm();
+      oldPid = st.pid!;
+      states.length = 0;
+      const asleep = procs.sleep("nobody looked");
+      expect(procs.dying()).toBe(true);
+      procs.wake();
+      // nothing spawned beside the run that is still saving
+      expect(procs.states()[0]?.status).toBe("stopping");
+      expect(alive(oldPid)).toBe(true);
+      expect(await until(() => procs.states()[0]?.status === "starting", 4000)).toBe(true);
+      await asleep;
+      expect(states.map((p) => p.status)).toEqual(["asleep", "stopping", "starting"]);
+      expect(oldAliveAtSpawn).toBe(false);
+      expect(s.saved()).toBe(true);
+      expect(s.terms()).toBe(1);
+      expect(procs.dying()).toBe(false);
+      expect(await s.ready()).toBe(true);
+    } finally {
+      await procs.stopAll();
+      s.clean();
+    }
+  }, 15_000);
+
+  test("a second stop over one still out sends no second SIGTERM into the save", async () => {
+    const procs = new WorktreeProcs(process.cwd(), noop, noop);
+    const s = saver(600);
+    try {
+      await procs.start("emu", s.command, {}, { stopMs: 5000 });
+      expect(await s.ready()).toBe(true);
+      const asleep = procs.sleep("nobody looked");
+      await Bun.sleep(150);
+      await procs.stopAll();
+      await asleep;
+      expect(s.terms()).toBe(1);
+      expect(s.saved()).toBe(true);
+    } finally {
+      s.clean();
+    }
+  }, 10_000);
+
+  test("the slowest stop is the longest grace among the runs still alive", async () => {
+    const procs = new WorktreeProcs(process.cwd(), noop, noop);
+    expect(procs.slowestStop()).toBeUndefined();
+    await procs.start("web", "sleep 30");
+    expect(procs.slowestStop()).toEqual({ name: "web", ms: 3000 });
+    await procs.start("emu", "sleep 30", {}, { stopMs: 15_000 });
+    expect(procs.slowestStop()).toEqual({ name: "emu", ms: 15_000 });
+    await procs.stop("emu");
+    expect(procs.slowestStop()).toEqual({ name: "web", ms: 3000 });
+    await procs.stopAll();
+    expect(procs.slowestStop()).toBeUndefined();
+  });
+});
 
 describe("WorktreeProcs output", () => {
   test("derives lines from the pty and keeps them in the worktree's ring", async () => {

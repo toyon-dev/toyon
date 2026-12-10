@@ -91,8 +91,9 @@ export type DotState =
   | "asleep"
   | "idle";
 
-/** proc states with a process behind them: up, coming up (its own setup counts), or up and broken */
-const UP: ReadonlySet<ProcStatus> = new Set(["running", "starting", "preparing", "crashed", "unreachable"]);
+/** proc states with a process behind them: up, coming up (its own setup counts, and so does a
+ * last run still stopping ahead of the next), or up and broken */
+const UP: ReadonlySet<ProcStatus> = new Set(["running", "starting", "stopping", "preparing", "crashed", "unreachable"]);
 
 /** a terminal command's run that has ended: nothing runs, and the worktree is as awake as it gets */
 const ended = (p: ProcState) => p.view === "terminal" && p.status === "stopped";
@@ -123,7 +124,8 @@ export function dotClass(w: WorktreeStatus): DotState {
   // unreachable wears the crashed colour: alive, but nothing to show, and it needs a person
   if (w.procs.some((p) => p.status === "crashed" || p.status === "unreachable")) return "crashed";
   if (w.procs.some((p) => p.status === "running")) return "running";
-  if (w.procs.some((p) => p.status === "starting")) return "starting";
+  // a restart whose last run has not gone yet is on its way like one that has spawned
+  if (w.procs.some((p) => p.status === "starting" || p.status === "stopping")) return "starting";
   // its own setup is running ahead of the spawn: on its way, a step further back than starting
   if (w.procs.some((p) => p.status === "preparing")) return "preparing";
   // stopped by toyon because nobody was looking; it comes back when someone does
@@ -160,6 +162,7 @@ export function stateLabel(w: WorktreeStatus, needsSetup = false): string {
 const PROC_LABEL: Record<ProcStatus, string> = {
   preparing: "Setting up",
   starting: "Starting",
+  stopping: "Stopping",
   running: "Running",
   unreachable: "Not answering",
   crashed: "Crashed",
@@ -182,6 +185,8 @@ export function runWord(p: ProcState): string {
       return "could not start";
     case "asleep":
       return "asleep";
+    case "stopping":
+      return "stopping";
     case "stopped":
       return p.exitCode == null ? "stopped" : `exited ${p.exitCode}`;
     default:

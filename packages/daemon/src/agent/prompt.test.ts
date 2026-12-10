@@ -742,6 +742,9 @@ describe("previewContext", () => {
   });
   test("starting and asleep name the address it will answer at", () => {
     expect(previewContext({ status: "starting", url })).toContain(`it answers at ${url} once it is up`);
+    expect(previewContext({ status: "stopping", url, detail: "Toyon kills it after 15 seconds." })).toBe(
+      `Toyon is restarting the preview and the old run is still stopping; it answers at ${url} once it is back.`,
+    );
     expect(previewContext({ status: "asleep", url })).toContain(`it answers at ${url} once the user opens`);
   });
   test("a proc that is down says so, with the diagnosis when there is one", () => {
@@ -1160,6 +1163,9 @@ describe("the system prompt on terminal commands", () => {
     expect(SYSTEM_APPEND).toContain('takes "view": "terminal"');
     expect(SYSTEM_APPEND).toContain("unless it is a terminal command (below)");
     expect(SYSTEM_APPEND).toContain('"rerun": false is for a command that watches the files itself');
+    expect(SYSTEM_APPEND).toContain(
+      '"stopTimeout": "15s" gives a command that saves state when it stops more than the 3 seconds Toyon waits between SIGTERM and SIGKILL, 30s at most.',
+    );
     expect(SYSTEM_APPEND).toContain("Toyon never guesses a terminal command.");
   });
 });

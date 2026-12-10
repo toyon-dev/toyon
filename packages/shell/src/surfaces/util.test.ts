@@ -151,6 +151,15 @@ describe("stateLabel", () => {
     expect(procLabel("starting")).toBe("Starting");
   });
 
+  test("a restart whose last run has not gone yet is on its way: the starting dot, and its own word on the tab", () => {
+    expect(shownDot(status("idle", proc("emulator", "stopping")), undefined)).toBe("starting");
+    expect(stateLabel(status("idle", proc("emulator", "stopping")))).toBe("Starting");
+    expect(stateLabel(status("idle", proc("web", "running"), proc("emulator", "stopping")))).toBe("Running");
+    // something runs under the row, so a landed or failed row keeps its colour over it
+    expect(stateLabel({ ...status("error", proc("emulator", "stopping")) })).toBe("Agent failed");
+    expect(procLabel("stopping")).toBe("Stopping");
+  });
+
   test("asleep sits below starting and above idle, and a repo not set up still says so", () => {
     expect(stateLabel(status("idle", proc("web", "asleep")))).toBe("Asleep");
     expect(stateLabel(status("idle", proc("web", "asleep"), proc("api", "starting")))).toBe("Starting");
@@ -211,6 +220,7 @@ describe("a terminal command", () => {
   test("its state is a word or two with no port, and an exit says its code plainly", () => {
     expect(runWord(cli("preparing"))).toBe("setting up");
     expect(runWord(cli("running"))).toBe("running");
+    expect(runWord(cli("stopping"))).toBe("stopping");
     expect(runWord(cli("stopped", { exitCode: 0 }))).toBe("exited 0");
     expect(runWord(cli("stopped", { exitCode: 1 }))).toBe("exited 1");
     expect(runWord(cli("stopped"))).toBe("stopped");

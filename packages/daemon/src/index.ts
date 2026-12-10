@@ -10,6 +10,7 @@ import {
   CHECK_TOOL,
   DAEMON_DEFAULT_PORT,
   DAEMON_FILES,
+  describeDuration,
   describeManaged,
   FD_LIMIT_LOW,
   fdLimitLine,
@@ -729,9 +730,12 @@ for (const src of managed.sources) {
   console.log(`         policy: ${src.path}: ${what}`);
 }
 
-// Wait for the dev servers to exit (SIGTERM, then SIGKILL after 3s) before leaving, so the
-// detached process groups don't outlive the daemon and squat their ports. Bounded: a stuck exit
-// can't hold the terminal hostage.
+// Wait for the dev servers to exit (SIGTERM, then SIGKILL after each one's grace) before leaving,
+// so the detached process groups don't outlive the daemon and squat their ports. Bounded: a stuck
+// exit can't hold the terminal hostage. The bound follows the slowest command still running: one
+// that set a `stopTimeout` is saving state on its way out, and leaving before it has finished
+// costs exactly what the key was set to protect.
+const SHUTDOWN_MS = 5000;
 let shuttingDown = false;
 async function shutdown(signal: string, opts: { respawn?: boolean } = {}) {
   if (shuttingDown) return;
@@ -756,7 +760,13 @@ async function shutdown(signal: string, opts: { respawn?: boolean } = {}) {
   // the visits still waiting on their coalesced write; a clean stop should not lose them
   routes.flush();
   drafts.flush();
-  const deadline = new Promise<void>((resolve) => setTimeout(resolve, 5000));
+  // read before the stop, which takes every runtime off the books at once
+  const slowest = runtime.slowestStop();
+  const waitMs = Math.max(SHUTDOWN_MS, (slowest?.ms ?? 0) + 1000);
+  if (slowest && waitMs > SHUTDOWN_MS) {
+    log.info("daemon", `${slowest.name} in ${slowest.id} has ${describeDuration(slowest.ms)} to stop; waiting for it`);
+  }
+  const deadline = new Promise<void>((resolve) => setTimeout(resolve, waitMs));
   // the `!` commands too: each runs in a group of its own, which the daemon's exit would not reach
   await Promise.race([Promise.all([runtime.shutdown(), exec.stopAll()]), deadline]);
   // whatever is still alive at the deadline is what the next daemon has to reclaim

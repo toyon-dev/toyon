@@ -79,6 +79,13 @@ export function runStill(entry: RunEntry): string | undefined {
   return typeof entry === "string" ? undefined : entry.still;
 }
 
+/** how long a `run` entry has asked for between the two signals of a stop, in milliseconds;
+ * undefined for one that takes the default */
+export function runStopMs(entry: RunEntry): number | undefined {
+  if (typeof entry === "string" || entry.stopTimeout === undefined) return undefined;
+  return parseDuration(entry.stopTimeout) ?? undefined;
+}
+
 /** the remote a copy's page points a proc at, when it does */
 export function remoteOf(at: ProcSource["at"]): string | undefined {
   return at && "remote" in at ? at.remote : undefined;

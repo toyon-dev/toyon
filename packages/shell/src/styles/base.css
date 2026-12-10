@@ -404,9 +404,11 @@
     &.running {
       background: var(--green);
     }
-    /* preparing is starting one step earlier (the proc's own setup, before its spawn): the same
-   gray, since both say "on its way" and the tip tells the two apart */
+    /* preparing is starting one step earlier (the proc's own setup, before its spawn), and
+   stopping one earlier still on a restart (the last run has not gone yet): the same gray, since
+   all three say "on its way" and the tip tells them apart */
     &.starting,
+    &.stopping,
     &.preparing {
       background: var(--ink2);
     }

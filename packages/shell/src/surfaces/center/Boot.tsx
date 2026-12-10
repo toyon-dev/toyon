@@ -145,6 +145,9 @@ function statusText(p: ProcState): string {
       return `setting up for :${p.port}`;
     case "starting":
       return `starting on :${p.port}`;
+    // how long it has is the detail line under this
+    case "stopping":
+      return "stopping";
     case "running":
       return `running on :${p.boundPort ?? p.port}`;
     case "unreachable":

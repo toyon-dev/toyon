@@ -196,6 +196,7 @@ export class FakeProcs {
     env: Record<string, string>;
     view?: "terminal";
     size?: { cols: number; rows: number };
+    stopMs?: number;
   }> = [];
   stopped = false;
   private states_: ProcState[] = [];
@@ -203,9 +204,16 @@ export class FakeProcs {
     name: string,
     command: string,
     env: Record<string, string> = {},
-    { view, size }: { view?: "terminal"; size?: { cols: number; rows: number } } = {},
+    { view, size, stopMs }: { view?: "terminal"; size?: { cols: number; rows: number }; stopMs?: number } = {},
   ): Promise<ProcState> {
-    this.started.push({ name, command, env, ...(view ? { view } : {}), ...(size ? { size } : {}) });
+    this.started.push({
+      name,
+      command,
+      env,
+      ...(view ? { view } : {}),
+      ...(size ? { size } : {}),
+      ...(stopMs !== undefined ? { stopMs } : {}),
+    });
     // a preparing place of that name is spawned into, the way the supervisor keeps its port and tab
     const held = this.states_.find((s) => s.name === name && s.status === "preparing");
     if (held) {
@@ -268,12 +276,20 @@ export class FakeProcs {
       s.detail = why;
     }
   }
+  /** how long the last runs take to go when a wake lands on the heels of a sleep; no time when a
+   * test says nothing. They read `stopping` for that long, the way the supervisor's do. */
+  wakeTakes = 0;
   wake() {
     this.asleep = false;
-    for (const s of this.states_) {
-      s.status = "running";
-      s.detail = undefined;
-    }
+    const up = () => {
+      for (const s of this.states_) {
+        s.status = "running";
+        s.detail = undefined;
+      }
+    };
+    if (!this.wakeTakes) return up();
+    for (const s of this.states_) s.status = "stopping";
+    setTimeout(up, this.wakeTakes);
   }
   /** the live fakes by name, the way the supervisor reports its ptys */
   groups(): Array<{ name: string; pgid: number }> {
@@ -285,12 +301,35 @@ export class FakeProcs {
   restarts: string[] = [];
   /** what a restart leaves a proc as, by name; up again when a test says nothing */
   fate = new Map<string, Partial<ProcState>>();
+  /** how long a proc's last run takes to go when it is restarted, by name; no time when a test
+   * says nothing. It reads `stopping` for that long, the way the supervisor's does. */
+  stopTakes = new Map<string, number>();
   async restart(name: string): Promise<void> {
     this.restarts.push(name);
     const s = this.states_.find((p) => p.name === name);
     if (!s) return;
+    const takes = this.stopTakes.get(name);
+    if (takes) {
+      s.status = "stopping";
+      await Bun.sleep(takes);
+    }
     Object.assign(s, { status: "running", exitCode: undefined, stale: undefined, detail: undefined });
     Object.assign(s, this.fate.get(name));
+  }
+  /** a run here told to stop that has not gone yet, when a test says so */
+  going = false;
+  dying(): boolean {
+    return this.going;
+  }
+  /** the longest stop among what was started and has not been dropped, three seconds for one that asked for none */
+  slowestStop(): { name: string; ms: number } | undefined {
+    let slowest: { name: string; ms: number } | undefined;
+    for (const s of this.states_) {
+      if (s.status === "stopped" || s.status === "asleep") continue;
+      const ms = this.started.findLast((p) => p.name === s.name)?.stopMs ?? 3000;
+      if (ms > (slowest?.ms ?? 0)) slowest = { name: s.name, ms };
+    }
+    return slowest;
   }
   /** a live terminal run a test said a person typed into */
   inHand(name: string): boolean {
@@ -444,9 +483,10 @@ export class FakeTerminal implements PtyHandle {
     this.cols = cols;
     this.rows = rows;
   }
-  async kill() {
+  async kill(): Promise<NodeJS.Signals | undefined> {
     this.kills++;
     this.exit(0);
+    return "SIGTERM";
   }
   snapshot() {
     return this.ring;

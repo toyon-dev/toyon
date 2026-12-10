@@ -102,7 +102,7 @@ export class IdlePolicy {
       if (this.recentlyViewed(id)) d.wake(id);
     });
     d.hub.on("proc", (id, p) => {
-      if (p.status !== "starting" && p.status !== "preparing") this.reconsider(id);
+      if (p.status !== "starting" && p.status !== "preparing" && p.status !== "stopping") this.reconsider(id);
     });
     d.hub.on("worktreesChanged", () => this.reconsiderAll());
     const every =
@@ -262,18 +262,23 @@ export class IdlePolicy {
     this.checking = true;
     try {
       const signal = await (this.d.memory ?? memoryTight)();
-      const picks = signal?.tight
-        ? this.d.state.worktrees
-            .filter((w) => this.candidate(w.id) && this.awakeProcs(w.id))
-            .sort((a, b) => this.entry(a.id).activeAt - this.entry(b.id).activeAt)
-            .slice(0, signal.hard || this.eases.length > 0 ? HARD_PICKS : 1)
-        : [];
+      // A copy put down at the last check whose commands have not gone yet (one with a long
+      // `stopTimeout` is still saving its state) has not given its memory back: that memory is
+      // still to come, and picking the next copy now would put two down for the price of one.
+      const going = !!signal?.tight && [...this.putDown].some((id) => this.d.runtime.get(id)?.procs?.dying());
+      const picks =
+        signal?.tight && !going
+          ? this.d.state.worktrees
+              .filter((w) => this.candidate(w.id) && this.awakeProcs(w.id))
+              .sort((a, b) => this.entry(a.id).activeAt - this.entry(b.id).activeAt)
+              .slice(0, signal.hard || this.eases.length > 0 ? HARD_PICKS : 1)
+          : [];
       if (!signal?.tight) this.putDown.clear();
       // A run waits only while a sleep is still to come: once memory has eased, or nothing is
       // left to put down for it, the wait frees nothing. A row that came back up and is picked
       // again is not memory still to come, or a page that polls a sleeping preview would hold a
       // commit for as long as it polled.
-      if (signal && picks.some((p) => !this.putDown.has(p.id))) this.freeing = signal;
+      if (signal && (going || picks.some((p) => !this.putDown.has(p.id)))) this.freeing = signal;
       else {
         this.freeing = null;
         this.letGo();
@@ -367,8 +372,10 @@ export class IdlePolicy {
     if (!procs || procs.asleep) return card;
     const states = procs.states();
     if (states.length === 0 && !card) return false;
-    // on its way up, or its own setup still running ahead of the spawn: not a row to put down
-    if (states.some((s) => s.status === "starting" || s.status === "preparing")) return false;
+    // on its way up (its last run still stopping ahead of the spawn counts), or its own setup
+    // still running ahead of it: not a row to put down
+    if (states.some((s) => s.status === "starting" || s.status === "preparing" || s.status === "stopping"))
+      return false;
     // a spare rests with its repo: a sibling mid-turn may claim it any moment
     if (wt.kind === "spare") {
       return !this.d.state.worktrees.some((w) => w.repoId === wt.repoId && w.id !== id && this.busy(w.id));

@@ -15,7 +15,14 @@ import type {
   WorktreeInfo,
   WorktreeKind,
 } from "@toyon/shared";
-import { addressedByPort, DEFAULT_PERMISSION_MODE, LOGIN_STREAM, PREVIEW_PORTS, SHELL_STREAM } from "@toyon/shared";
+import {
+  addressedByPort,
+  DEFAULT_PERMISSION_MODE,
+  LOGIN_STREAM,
+  PREVIEW_PORTS,
+  runStopMs,
+  SHELL_STREAM,
+} from "@toyon/shared";
 import { OPTION_FIELDS } from "../agent/acp/options.ts";
 import { AcpSession } from "../agent/acp/session.ts";
 import { spawnAcp } from "../agent/acp/transport.ts";
@@ -155,8 +162,9 @@ export interface RuntimeDeps {
   mainLeads?: (repoId: string) => boolean;
   /** the boot id and the process table, for the reclaim at boot; the machine's own when absent */
   machine?: { bootId: () => Promise<string | null>; psGroups: () => Promise<PsRow[]> };
-  /** kills a group another daemon left; the real signal when absent */
-  reclaim?: (pgid: number) => Promise<void>;
+  /** kills a group another daemon left, inside the grace its command asked for when it asked;
+   * the real signal when absent */
+  reclaim?: (pgid: number, graceMs?: number) => Promise<void>;
   /** whether anything in a process group still answers a signal; the real check when absent */
   groupAlive?: (pgid: number) => boolean;
   /** Toyon's own tools for each worktree's agent, over MCP (agent/mcp.ts); absent in tests */
@@ -475,6 +483,10 @@ function previewProcOf(procs: WorktreeProcs, previewName: string | undefined): P
 /** where a proc answers once it does (at the port it actually bound when that differs from the
  * one it was given); null while it is starting or asleep, so a proxy or a forwarder waits for it
  * rather than dialing a port nothing is on yet */
+/** a proc worth waiting for: spawned and not answering yet, its own setup still running, or its
+ * last run still stopping ahead of the next */
+const onItsWay = (s: ProcState["status"]): boolean => s === "starting" || s === "preparing" || s === "stopping";
+
 function targetOf(st: ProcState | undefined): ForwardTarget | null {
   // a terminal command is running with nothing on its port: there is nowhere to dial
   if (st?.status !== "running" || st.view === "terminal") return null;
@@ -768,7 +780,7 @@ export class RuntimeRegistry {
       if (st?.status === "running") return previewTargetOf(rt.procs, rt.previewName);
       // no proc yet while start() is still spawning them counts as starting, and so does a place
       // held while the proc's own setup runs
-      const coming = st ? st.status === "starting" || st.status === "preparing" : this.starting.has(id);
+      const coming = st ? onItsWay(st.status) : this.starting.has(id);
       if (!coming || Date.now() >= deadline) return null;
       await Bun.sleep(PREVIEW_POLL_MS);
     }
@@ -1048,6 +1060,7 @@ export class RuntimeRegistry {
     const how = (name: string) => ({
       ...(run.terminal.includes(name) ? { view: "terminal" as const } : {}),
       size: rt.sizes.get(name),
+      stopMs: run.stopMs[name],
     });
     for (const name of [...spawn, ...rt.borrowed]) {
       // a terminal command answers on no port, so there is nothing for a forwarder to reach
@@ -1186,8 +1199,10 @@ export class RuntimeRegistry {
             .find((p) => p.name === name)
         : undefined;
     };
-    // no preparing here: own() has already turned a held place into main's, and main never holds one
-    const waiting = (st: ProcState | undefined) => st?.status === "starting" || st?.status === "asleep";
+    // no preparing here: own() has already turned a held place into main's, and main never holds one.
+    // A run still stopping ahead of its next start is as much on its way as one that has spawned.
+    const waiting = (st: ProcState | undefined) =>
+      st?.status === "starting" || st?.status === "stopping" || st?.status === "asleep";
     return (this.deps.makeForward ?? startForward)({
       port: 0,
       target: () => {
@@ -1254,8 +1269,7 @@ export class RuntimeRegistry {
         ?.procs?.states()
         .find((p) => p.name === name);
       if (st?.status === "running") return targetOf(st);
-      const coming = st?.status === "starting" || st?.status === "preparing";
-      if (!coming || Date.now() >= deadline) return null;
+      if (!st || !onItsWay(st.status) || Date.now() >= deadline) return null;
       await Bun.sleep(PREVIEW_POLL_MS);
     }
   }
@@ -1274,7 +1288,9 @@ export class RuntimeRegistry {
       if (!rt.borrowed.has(name) || !run.procs[name]) continue;
       rt.borrowed.delete(name);
       rt.remoteBehind.delete(name);
-      await rt.procs.start(name, run.procs[name]!, this.envFor(rt, wt, this.deps.state.requireRepo(wt.repoId), name));
+      await rt.procs.start(name, run.procs[name]!, this.envFor(rt, wt, this.deps.state.requireRepo(wt.repoId), name), {
+        stopMs: run.stopMs[name],
+      });
       started.push(name);
     }
     if (started.length === 0) return;
@@ -1775,12 +1791,35 @@ export class RuntimeRegistry {
     const reclaim = this.deps.reclaim ?? reclaimGroup;
     await Promise.all(
       found.map(async (o) => {
-        await reclaim(o.pgid);
+        await reclaim(o.pgid, this.stopMsOf(o.worktreeId, o.name));
         log.info(o.worktreeId, `reclaimed ${o.name} group ${o.pgid} left by the last daemon`);
       }),
     );
     state.clearGroups();
     state.setBootAt(boot);
+  }
+
+  /** How long the named command of a worktree has asked for to stop, as its settings stand now;
+   * undefined for the default, and for anything that is not a run command (a shell, an agent). A
+   * group the last daemon left is a run nobody told to stop: it gets the time a stop would have
+   * given it, or reclaiming it would cut off the save the key was set for. */
+  private stopMsOf(worktreeId: string, name: string): number | undefined {
+    const wt = this.deps.state.worktree(worktreeId);
+    const repo = wt && this.deps.state.repos.find((r) => r.id === wt.repoId);
+    if (!wt || !repo || repo.needsSetup) return undefined;
+    const entry = configFor(wt, repo).config.run[name];
+    return entry === undefined ? undefined : runStopMs(entry);
+  }
+
+  /** the running command a stop of everything would wait longest for, and how long that is: what
+   * a shutdown has to allow before it gives up on its children */
+  slowestStop(): { id: string; name: string; ms: number } | undefined {
+    let slowest: { id: string; name: string; ms: number } | undefined;
+    for (const [id, rt] of this.runtimes) {
+      const s = rt.procs?.slowestStop();
+      if (s && s.ms > (slowest?.ms ?? 0)) slowest = { id, ...s };
+    }
+    return slowest;
   }
 
   async shutdown(): Promise<void> {

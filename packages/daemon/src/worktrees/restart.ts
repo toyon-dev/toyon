@@ -16,6 +16,7 @@ import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import { fireAndForget, took } from "../core/log.ts";
 import type { StateStore } from "../core/state.ts";
 import { configFor } from "../repos/config.ts";
+import { KILL_GRACE_MS } from "../runtime/kill.ts";
 import type { RestartDid, RuntimeRegistry } from "../runtime/registry.ts";
 import { resolveRun, spawnsOf } from "../runtime/run.ts";
 
@@ -167,7 +168,9 @@ export class RestartTool implements ToolProvider {
           `The user has typed into ${name}, so that run is theirs: Toyon left it running and offered them the rerun. To see your change run now, run the command yourself with your shell tool.`,
         );
       default:
-        return this.settle(wt.id, name, did, began, began + waitMs);
+        // for a restart of the one command, the call came back when its last run was gone and the
+        // next one spawned: the time so far is what the stop took
+        return this.settle(wt.id, name, did, began, began + waitMs, did === "restarted" ? Date.now() - began : 0);
     }
   }
 
@@ -178,6 +181,7 @@ export class RestartTool implements ToolProvider {
     did: Exclude<RestartDid, "setup" | "preparing" | "absent" | "held">,
     began: number,
     deadline: number,
+    stopMs: number,
   ): Promise<McpToolResult> {
     const graceMs = this.d.graceMs ?? TERMINAL_GRACE_MS;
     const pollMs = this.d.pollMs ?? POLL_MS;
@@ -194,8 +198,9 @@ export class RestartTool implements ToolProvider {
         graceEnds ??= now + graceMs;
         if (now >= graceEnds) return { text: `${name} started again in the terminal beside this chat.` };
       } else if (st.status === "running") {
-        return { text: up(st, did, now - began) };
-      } else if (st.status !== "starting" && st.status !== "preparing") {
+        return { text: up(st, did, now - began, stopMs) };
+      } else if (st.status !== "starting" && st.status !== "preparing" && st.status !== "stopping") {
+        // (stopping is on its way too: a wake on the heels of a sleep spawns once the last run has gone)
         return refused(`${down(st)}${this.tail(id, name)}`);
       }
       if (now >= deadline) return { text: this.slow(id, name, verb, deadline - began) };
@@ -214,6 +219,10 @@ export class RestartTool implements ToolProvider {
   }
 
   private slow(id: string, name: string, verb: string, waitedMs: number): string {
+    // out of time with the last run still on its way out: nothing has started that could answer
+    if (this.stateOf(id, name)?.status === "stopping") {
+      return `${name} is still stopping after ${Math.round(waitedMs / 1000)}s. Toyon starts it again once it has exited; the paragraph behind your next message says where it stands.`;
+    }
     return `${name} ${verb} and has not answered on its port after ${Math.round(waitedMs / 1000)}s. It is still starting; the paragraph behind your next message says where it stands.${this.tail(id, name)}`;
   }
 
@@ -241,12 +250,17 @@ const preparing = (name: string) =>
 
 const absent = (name: string) => `${name} is not running in this worktree, so there is nothing to restart.`;
 
-/** a page command that answers on its port: how it got there, and how long that took */
-function up(st: ProcState, did: RestartDid, ms: number): string {
+/** a page command that answers on its port: how it got there, and how long that took. A stop that
+ * ran past the usual grace is said apart: it is most of the wait for a command that saves its
+ * state on the way out, and the agent would otherwise read a slow start into it. */
+function up(st: ProcState, did: RestartDid, ms: number, stopMs = 0): string {
   const after = took(ms);
   // a proc that ignored $PORT carries the note on where it is listening instead
   const note = st.detail ? ` ${st.detail}` : "";
-  if (did === "restarted") return `${st.name} restarted and answers on its port again, after ${after}.${note}`;
+  if (did === "restarted") {
+    const stop = stopMs > KILL_GRACE_MS ? ` (${took(stopMs)} of that was the old run stopping)` : "";
+    return `${st.name} restarted and answers on its port again, after ${after}${stop}.${note}`;
+  }
   const how =
     did === "woke" ? "woke" : did === "resettled" ? "started again under the settings file as it is now" : "started";
   return `${st.name} is up: this worktree's commands ${how}, and it answers on its port after ${after}.${note}`;

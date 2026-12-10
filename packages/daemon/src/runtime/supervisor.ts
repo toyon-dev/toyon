@@ -1,5 +1,6 @@
-import { applyLog, type LogLine, type ProcState } from "@toyon/shared";
+import { applyLog, describeDuration, type LogLine, type ProcState } from "@toyon/shared";
 import { fireAndForget, log, took } from "../core/log.ts";
+import { KILL_GRACE_MS } from "./kill.ts";
 import { LineSplitter, type LogEvent } from "./lines.ts";
 import { listeningPorts, portFromLogs, reachableHost } from "./listeners.ts";
 import { allocatePort, releasePort } from "./ports.ts";
@@ -51,10 +52,13 @@ export interface ManagedProc {
   /** what the setup printed while the proc was `preparing`, for a tab that opens mid-way; capped
    * like the ring */
   prelude: string;
-  /** a restart's kill is in flight and its spawn follows; a second restart would spawn a second
-   * process beside it, so it is handed this one instead. Settles once the new run is spawned or
-   * the restart was called off. */
+  /** the last run's kill is in flight and a spawn follows it (a restart, or a wake on the heels
+   * of a sleep); a second one would spawn a second process beside it, so it is handed this one
+   * instead. Settles once the new run is spawned or the spawn was called off. */
   respawn?: Promise<void>;
+  /** how long a run of this proc has to exit between the two signals of a stop, when its
+   * settings say; absent, the default */
+  stopMs?: number;
   /** the size a tab last asked for. A dead pty takes no resize, and a proc not yet spawned has
    * none, so the next spawn reads it here. */
   cols?: number;
@@ -82,6 +86,9 @@ function place(state: ProcState, env: Record<string, string>): ManagedProc {
     ran: [],
   };
 }
+
+/** how long a stop gives this proc before the SIGKILL */
+const graceOf = (mp: ManagedProc): number => mp.stopMs ?? KILL_GRACE_MS;
 
 /** a place held before the spawn, while the proc's own setup runs: no pty, no process yet */
 const preparing = (mp: ManagedProc): boolean => mp.state.status === "preparing";
@@ -149,12 +156,13 @@ export class WorktreeProcs {
   /** `view` is "terminal" for a command with no page to serve: it is `running` from its spawn,
    * nothing waits on its port, and its exit is a result whatever the code. `size` is what a tab
    * open on this stream last asked for, when the procs before these ran under one: the stream
-   * outlives a restart of the whole set, and the tab on it does not ask again. */
+   * outlives a restart of the whole set, and the tab on it does not ask again. `stopMs` is the
+   * proc's `stopTimeout`, for one that set it. */
   async start(
     name: string,
     command: string,
     extraEnv: Record<string, string> = {},
-    { view, size }: { view?: "terminal"; size?: { cols: number; rows: number } } = {},
+    { view, size, stopMs }: { view?: "terminal"; size?: { cols: number; rows: number }; stopMs?: number } = {},
   ) {
     const held = this.procs.get(name);
     if (held && preparing(held)) {
@@ -162,11 +170,13 @@ export class WorktreeProcs {
       // spawn moves it to `starting`
       held.state.command = command;
       held.env = extraEnv;
+      held.stopMs = stopMs;
       this.spawnProc(held);
       return held.state;
     }
     const port = await allocatePort();
     const mp = place({ name, command, port, status: "starting", ...(view ? { view } : {}) }, extraEnv);
+    mp.stopMs = stopMs;
     if (size) {
       mp.cols = size.cols;
       mp.rows = size.rows;
@@ -285,7 +295,9 @@ export class WorktreeProcs {
     if (terminal) this.take(mp, mp.lines.end());
     // a tab watching this proc gets the exit even when the supervisor is about to restart it
     this.onStreamExit(name, code);
-    if (this.stopped || mp.state.status === "stopped" || mp.state.status === "asleep") return;
+    // told to go, by a stop, a sleep or a restart: whoever told it decides what runs next
+    const { status } = mp.state;
+    if (this.stopped || status === "stopped" || status === "asleep" || status === "stopping") return;
     if (mp.handInput || terminal) {
       // you typed in its tab, so this exit is yours: no crash, no backoff, no auto-restart. A
       // terminal command's exit is its result whatever the code, and it waits for the next rerun.
@@ -511,17 +523,32 @@ export class WorktreeProcs {
       this.spawnProc(mp);
       return Promise.resolve();
     }
-    // an unreachable proc is still alive: it goes through the kill like a running one below
-    // mark stopped first so the exit handler doesn't schedule a crash-restart
-    mp.state.status = "stopped";
+    // an unreachable proc is still alive: it goes through the kill like a running one
+    return this.respawnAfterStop(mp);
+  }
+
+  /** The proc's next run, spawned once its last one is gone. `stopping` from here to the spawn:
+   * the exit handler reads it and schedules no crash-restart, and a person reads why nothing has
+   * started yet, which for a proc that saves its state on the way out is most of its
+   * `stopTimeout`. One at a time: a proc with a spawn already owed is handed that one. Never
+   * rejects. */
+  private respawnAfterStop(mp: ManagedProc): Promise<void> {
+    const { name } = mp.state;
+    mp.state.status = "stopping";
+    // a run that has already ended has nothing to wait for, and goes straight to its spawn
+    if (mp.pty?.alive) {
+      mp.state.detail = `Toyon kills it after ${describeDuration(graceOf(mp))}.`;
+      this.onProc({ ...mp.state });
+    }
+    if (mp.respawn) return mp.respawn;
     const respawn = async () => {
       try {
         await this.killProc(mp);
       } finally {
         mp.respawn = undefined;
       }
-      // put to sleep or dropped while the kill ran: whoever did that decides what runs next
-      if (this.stopped || this.asleep || this.procs.get(name) !== mp || mp.state.status !== "stopped") return;
+      // put to sleep, dropped or stopped while the kill ran: whoever did that decides what runs next
+      if (this.stopped || this.asleep || this.procs.get(name) !== mp || mp.state.status !== "stopping") return;
       this.spawnProc(mp);
     };
     // said here, so the promise handed out never rejects and a caller that does not wait owes it nothing
@@ -529,8 +556,19 @@ export class WorktreeProcs {
     return mp.respawn;
   }
 
+  /** Stop the proc's run and wait for it to be gone, inside the grace its settings give it. A
+   * run that had to be killed says so in the proc's log: a program cut off while it was saving
+   * leaves state that will not load, and nothing else records that Toyon was what cut it off. */
   private async killProc(mp: ManagedProc): Promise<void> {
-    await mp.pty?.kill();
+    const pty = mp.pty;
+    if (!pty) return;
+    // a kill already out is someone else's to report
+    const joined = pty.dying;
+    const signal = await pty.kill(mp.stopMs);
+    if (signal !== "SIGKILL" || joined) return;
+    const hint =
+      mp.stopMs === undefined ? ' A command that needs longer to stop sets "stopTimeout" in the settings file.' : "";
+    this.pushLine(mp.state.name, `still running ${describeDuration(graceOf(mp))} after SIGTERM: killed.${hint}`);
   }
 
   /** Stop every proc but keep its port and its place: the worktree is not being looked at. The
@@ -556,15 +594,35 @@ export class WorktreeProcs {
   }
 
   /** Respawn every proc on the port it had, in the order they were started (non-preview first,
-   * as `start()` inserted them), so the sibling URLs baked into each proc's env still hold. */
+   * as `start()` inserted them), so the sibling URLs baked into each proc's env still hold. A
+   * proc whose last run is still on its way out (the sleep's kill has not finished, which for one
+   * with a long `stopTimeout` is a window of many seconds) is spawned when it has gone: two runs
+   * at once would fight over the port, and over whatever the old one is still writing. */
   wake(): void {
     if (!this.asleep || this.stopped) return;
     this.asleep = false;
     for (const mp of this.procs.values()) {
       if (preparing(mp)) continue;
       mp.restarts = 0;
-      this.spawnProc(mp);
+      if (mp.respawn || mp.pty?.dying) {
+        fireAndForget(mp.state.name, this.respawnAfterStop(mp), "wake after its stop");
+      } else this.spawnProc(mp);
     }
+  }
+
+  /** whether a run here has been told to stop and has not gone yet */
+  dying(): boolean {
+    for (const mp of this.procs.values()) if (mp.pty?.dying) return true;
+    return false;
+  }
+
+  /** the live proc a stop of everything here would wait longest for, with how long that is */
+  slowestStop(): { name: string; ms: number } | undefined {
+    let slowest: { name: string; ms: number } | undefined;
+    for (const [name, mp] of this.procs) {
+      if (mp.pty?.alive && graceOf(mp) > (slowest?.ms ?? 0)) slowest = { name, ms: graceOf(mp) };
+    }
+    return slowest;
   }
 
   /** the process group of each live proc (its pid: a pty child leads its own group), by name */
@@ -579,7 +637,7 @@ export class WorktreeProcs {
     return this.groups().map((g) => g.pgid);
   }
 
-  /** Stop every proc; resolves when they have all exited (bounded by the SIGKILL grace). */
+  /** Stop every proc; resolves when they have all exited (bounded by the longest grace among them). */
   async stopAll(): Promise<void> {
     this.stopped = true;
     const exits: Promise<void>[] = [];

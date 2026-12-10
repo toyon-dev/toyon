@@ -1555,9 +1555,12 @@ export function previewIdOf(s: PreviewPick): string | null {
   return s.activeId;
 }
 
-/** the worktree's app is running or on its way up, so its preview can be told where to go */
+/** the worktree's app is running or on its way up (a restart whose last run is still stopping
+ * counts), so its preview can be told where to go */
 export function previewUp(wt: OwnedWorktree): boolean {
-  return wt.procs.some((p) => p.status === "running" || p.status === "starting" || p.status === "preparing");
+  return wt.procs.some(
+    (p) => p.status === "running" || p.status === "starting" || p.status === "stopping" || p.status === "preparing",
+  );
 }
 
 /** where the address bar, ⌘U and ⌘P's `/` send a path: the active worktree's preview, while it is up.

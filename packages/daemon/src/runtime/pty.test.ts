@@ -115,6 +115,30 @@ describe("PtyStream", () => {
     expect(await t.exited).toBe(42);
   });
 
+  test("kill() says which signal ended it, and a second call joins the first instead of signalling again", async () => {
+    // counts its SIGTERMs on the way out: a second one would print a second line
+    const t = run(`trap 'echo term; sleep 0.4; exit 0' TERM; echo armed; while :; do sleep 0.05; done`);
+    for (let i = 0; i < 100 && !t.out().includes("armed"); i++) await Bun.sleep(20);
+    const first = t.term.kill(3000);
+    expect(t.term.dying).toBe(true);
+    const second = t.term.kill(3000);
+    expect(second).toBe(first);
+    expect(await first).toBe("SIGTERM");
+    expect(t.term.dying).toBe(false);
+    expect(t.out().match(/term/g)?.length).toBe(1);
+    // gone: nothing to signal, nothing to report
+    expect(await t.term.kill()).toBeUndefined();
+  });
+
+  test("kill() gives up at its grace and reports the SIGKILL", async () => {
+    const t = run(`trap '' TERM; echo armed; sleep 30`);
+    for (let i = 0; i < 100 && !t.out().includes("armed"); i++) await Bun.sleep(20);
+    const t0 = Date.now();
+    expect(await t.term.kill(400)).toBe("SIGKILL");
+    expect(Date.now() - t0).toBeLessThan(2000);
+    expect(alive(t.term.pid)).toBe(false);
+  });
+
   test("the ring keeps the tail and a replay starts on a line boundary", () => {
     const f = fakePty();
     const term = new PtyStream(

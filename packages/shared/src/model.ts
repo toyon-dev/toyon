@@ -52,6 +52,9 @@ export interface RunProc {
    * the picture the agent is given when no tab can draw the preview. For a command whose page
    * stands in front of a program that can draw itself (a game, an emulator). */
   still?: string;
+  /** how long the command has to exit after SIGTERM before it is killed, as a duration ("15s"),
+   * for one that saves state on its way out; absent, three seconds */
+  stopTimeout?: string;
 }
 export type RunEntry = string | RunProc;
 
@@ -778,15 +781,25 @@ export function isUnseen(wt: WorktreeInfo): boolean {
  * the deadline and it bound no other port either (a server that never listens, or listens
  * somewhere toyon cannot see). `asleep`: stopped by toyon because nobody had looked at the
  * worktree for a while; it keeps its port and comes back on the same one the next time something
- * needs it. */
-export type ProcStatus = "preparing" | "starting" | "running" | "unreachable" | "crashed" | "stopped" | "asleep";
+ * needs it. `stopping`: toyon has told it to stop ahead of a start (a restart, or a wake on the
+ * heels of a sleep) and it has not exited yet; it has its `stopTimeout` to go, and the start
+ * follows. */
+export type ProcStatus =
+  | "preparing"
+  | "starting"
+  | "stopping"
+  | "running"
+  | "unreachable"
+  | "crashed"
+  | "stopped"
+  | "asleep";
 
-/** a proc's state that nobody has to be told about: up, on its way (spawned, or its own setup
- * still running), or main's not started yet ("cold", which the first request wakes). Everything
+/** a proc's state that nobody has to be told about: up, on its way (spawned, its own setup still
+ * running, or its last run still stopping ahead of the next), or main's not started yet ("cold", which the first request wakes). Everything
  * else is down with a reason worth a sentence. No return annotation: the inferred predicate is
  * what lets a caller's else branch drop "cold". */
 export const upOrComing = (s: ProcStatus | "cold") =>
-  s === "running" || s === "starting" || s === "preparing" || s === "cold";
+  s === "running" || s === "starting" || s === "stopping" || s === "preparing" || s === "cold";
 
 export interface ProcState {
   name: string;

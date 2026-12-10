@@ -592,6 +592,93 @@ describe("RuntimeRegistry", () => {
   });
 });
 
+describe("a command's stopTimeout", () => {
+  const slow: RepoInfo = {
+    ...repo,
+    config: {
+      run: {
+        web: "true",
+        emulator: { cmd: "true", stopTimeout: "15s" },
+        api: { cmd: "true", from: "trunk", stopTimeout: "20s" },
+      },
+    },
+    tier: { api: { paths: [] } },
+  };
+  const main: WorktreeInfo = { ...wt, id: "m", kind: "main", branch: "main", path: "/nowhere/m", title: "m" };
+  const stops = (p: { started: Array<{ name: string; stopMs?: number }> } | undefined) =>
+    p?.started.map((s) => [s.name, s.stopMs]);
+
+  test("reaches every start of the command, a take-over's included, and the rest start without one", async () => {
+    const { registry, procs, state } = make({ worktrees: [main, wt], mainLeads: () => false, repo: slow });
+    await registry.start(main, slow);
+    await registry.start(wt, slow);
+    expect(stops(procs.get(main.id))).toEqual([["api", 20_000]]);
+    expect(stops(procs.get(wt.id))).toEqual([
+      ["emulator", 15_000],
+      ["web", undefined],
+    ]);
+    state.requireWorktree(wt.id).sources = { api: { at: { by: "hand" } } };
+    await registry.own(wt.id, ["api"]);
+    expect(stops(procs.get(wt.id))?.at(-1)).toEqual(["api", 20_000]);
+  });
+
+  test("the slowest stop is the longest among everything running, which a shutdown waits for", async () => {
+    const { registry } = make({ worktrees: [main, wt], mainLeads: () => false, repo: slow });
+    expect(registry.slowestStop()).toBeUndefined();
+    await registry.start(wt, slow);
+    expect(registry.slowestStop()).toEqual({ id: wt.id, name: "emulator", ms: 15_000 });
+    await registry.start(main, slow);
+    expect(registry.slowestStop()).toEqual({ id: main.id, name: "api", ms: 20_000 });
+    await registry.sleep(main.id, "test");
+    expect(registry.slowestStop()).toEqual({ id: wt.id, name: "emulator", ms: 15_000 });
+  });
+
+  test("a group the last daemon left is reclaimed inside the time its command asked for", async () => {
+    const t = tmpRepo();
+    cleanup = t.cleanup;
+    const now = Date.now();
+    const state = new StateStore(t.paths, {
+      repos: [slow],
+      worktrees: [{ ...wt }],
+      sessions: {},
+      groups: {
+        w1: [
+          { pgid: 500, name: "emulator", startedAt: now - 60_000 },
+          { pgid: 600, name: "web", startedAt: now - 60_000 },
+          { pgid: 700, name: "shell", startedAt: now - 60_000 },
+        ],
+      },
+      bootAt: "b1",
+    });
+    const rows = [500, 600, 700].map((pgid) => ({
+      pid: pgid,
+      pgid,
+      ppid: 1,
+      startedAt: now - 60_000,
+      command: "sh",
+    }));
+    const reclaimed: Array<[number, number | undefined]> = [];
+    const registry = new RuntimeRegistry({
+      hub: new Hub(),
+      state,
+      paths: t.paths,
+      agents: fakeAgents(t.paths.agentsDir),
+      bridgeScript: () => "",
+      machine: { bootId: async () => "b1", psGroups: async () => rows },
+      reclaim: async (pgid, graceMs) => {
+        reclaimed.push([pgid, graceMs]);
+      },
+      ...fakeFactories().factories,
+    });
+    await registry.reclaimOrphans();
+    expect(reclaimed.sort((a, b) => a[0] - b[0])).toEqual([
+      [500, 15_000],
+      [600, undefined],
+      [700, undefined],
+    ]);
+  });
+});
+
 describe("a terminal command", () => {
   const cliRepo: RepoInfo = {
     ...repo,

@@ -32,7 +32,7 @@ These were tried in the preview, on a Mac with Apple silicon:
 
 - Stay in the foreground and listen on `$PORT`. See [command requirements](settings.md#command-requirements).
 - Serve an HTML page at `/`. Toyon adds one script to each HTML page it passes on. The picker, the mark and the pictures work through it.
-- Stop when it gets SIGTERM. Toyon sends SIGKILL 3 seconds later.
+- Stop when it gets SIGTERM. Toyon sends SIGKILL 3 seconds later. A program that saves state when it stops can ask for up to 30 seconds with [`stopTimeout`](settings.md#run).
 
 ## What an adapter should do
 

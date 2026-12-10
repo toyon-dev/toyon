@@ -56,6 +56,7 @@ A value is a command, or an object with these fields:
 | `view` | `"terminal"` for a command-line program. See [Terminal commands](#terminal-commands). Default: `"page"`. |
 | `rerun` | `false` for a terminal command that watches files itself. Default: Toyon runs it again when files change. |
 | `still` | A path on the command's port that returns a PNG or JPEG of the program's screen. See [A still for the agent](adapters.md#a-still-for-the-agent). |
+| `stopTimeout` | How long the command has to exit after SIGTERM before Toyon kills it, from `"1s"` to `"30s"`. Default: `"3s"`. Set it for a command that saves state when it stops, such as an emulator. |
 
 How commands are shared is in [backends.md](backends.md).
 

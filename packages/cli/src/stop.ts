@@ -2,10 +2,13 @@
 // for it to be gone, so the person's ports are free by the time the prompt returns.
 
 import { rmSync } from "node:fs";
+import { MAX_STOP_MS } from "@toyon/shared";
 import { alive, health, pidFile, readPid } from "./daemon.ts";
 
-/** the daemon's own shutdown is bounded at 5s; give it that and some */
-const WAIT_MS = 10_000;
+/** The daemon's own shutdown is bounded at 5s, or at the longest `stopTimeout` among the commands
+ * it runs; give it the most that can be and some. A daemon killed while it waits on a command
+ * that is saving its state takes the save down with it. */
+const WAIT_MS = MAX_STOP_MS + 10_000;
 
 export async function stop(): Promise<number> {
   const h = await health();

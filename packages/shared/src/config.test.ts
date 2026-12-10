@@ -7,6 +7,7 @@ import {
   runRerun,
   runSetup,
   runStill,
+  runStopMs,
   runTeardown,
   runView,
 } from "./config.ts";
@@ -51,6 +52,13 @@ describe("run entries", () => {
     expect(runStill("vite")).toBeUndefined();
     expect(runStill({ cmd: "bun preview.ts" })).toBeUndefined();
     expect(runStill({ cmd: "bun preview.ts", still: "/still.png" })).toBe("/still.png");
+  });
+
+  test("a command's stop time is the one its long form wrote, in milliseconds", () => {
+    expect(runStopMs("vite")).toBeUndefined();
+    expect(runStopMs({ cmd: "vite" })).toBeUndefined();
+    expect(runStopMs({ cmd: "./emulator.sh", stopTimeout: "15s" })).toBe(15_000);
+    expect(runStopMs({ cmd: "./emulator.sh", stopTimeout: "0.5m" })).toBe(30_000);
   });
 
   test("the preview is the one named, else web, else the first", () => {

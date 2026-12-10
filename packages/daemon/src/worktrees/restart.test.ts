@@ -209,6 +209,34 @@ describe("the restart tool", () => {
     expect(Date.now() - began).toBeLessThan(1500);
   });
 
+  test("a stop that ran past the usual three seconds is said apart from the start", async () => {
+    const { start, call } = make([row("a")], { waitMs: 8000 });
+    const procs = await start("a");
+    // a command with a stopTimeout, saving its state on the way out
+    procs.stopTakes.set("web", 3200);
+    expect((await call("a", "web")).text).toMatch(
+      /^web restarted and answers on its port again, after 3\.\ds \(3\.\ds of that was the old run stopping\)\.$/,
+    );
+  }, 10_000);
+
+  test("out of time with the last run still going, the answer says stopping, not starting", async () => {
+    const { start, call } = make([row("a")], { waitMs: 1000 });
+    const procs = await start("a");
+    procs.stopTakes.set("web", 1400);
+    expect(await call("a", "web")).toEqual({
+      text: "web is still stopping after 1s. Toyon starts it again once it has exited; the paragraph behind your next message says where it stands.",
+    });
+    await Bun.sleep(500);
+  });
+
+  test("a wake that waits for the last run to go is on its way, not down", async () => {
+    const { start, call, registry } = make();
+    const procs = await start("a");
+    await registry.sleep("a", "nobody looked");
+    procs.wakeTakes = 200;
+    expect((await call("a", "web")).text).toStartWith("web is up: this worktree's commands woke, and it answers");
+  });
+
   test("a restart that never lets go is answered at the bound all the same", async () => {
     const stuck: RestartDeps["runtime"] = {
       get: () => undefined,

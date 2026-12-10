@@ -11,6 +11,13 @@ export const MIN_DURATION_MS = 10_000;
 /** a ceiling is a guard against something stuck, and a day is past the point of guarding */
 export const MAX_DURATION_MS = 24 * 60 * 60_000;
 
+/** The bounds of a run command's `stopTimeout`, the time between the two signals of a stop. Under
+ * a second no handler has run; over half a minute a restart, an archive and a daemon shutdown all
+ * wait longer than anyone reads as working, and the `restart` tool has too little of its own wait
+ * left to see the command come back. */
+export const MIN_STOP_MS = 1_000;
+export const MAX_STOP_MS = 30_000;
+
 /** "30m", "90s", "1.5h" in milliseconds, or null for anything else */
 export function parseDuration(text: string): number | null {
   const m = /^\s*(\d+(?:\.\d+)?)\s*([smh])\s*$/.exec(text);

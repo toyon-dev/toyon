@@ -32,7 +32,7 @@ const row = (id: string, extra: Partial<WorktreeInfo> = {}): WorktreeInfo => ({
 /** a runtime as the policy sees it: procs with states, an agent with a status, holds, and what
  * it was told to sleep */
 class FakeRuntime {
-  procs = new Map<string, { asleep: boolean; states: ProcState[] }>();
+  procs = new Map<string, { asleep: boolean; states: ProcState[]; dying?: boolean }>();
   agents = new Map<string, { status: AgentStatus; queueItems: string[]; holding?: number }>();
   holds = new Map<string, number>();
   slept: string[] = [];
@@ -45,7 +45,9 @@ class FakeRuntime {
   get(id: string) {
     const p = this.procs.get(id);
     if (!p) return undefined;
-    return { procs: { asleep: p.asleep, states: () => p.states.map((s) => ({ ...s })) } } as never;
+    return {
+      procs: { asleep: p.asleep, states: () => p.states.map((s) => ({ ...s })), dying: () => p.dying === true },
+    } as never;
   }
   agentFor(id: string) {
     return this.agents.get(id) as never;
@@ -425,6 +427,22 @@ describe("IdlePolicy under memory pressure", () => {
     // nothing left that may sleep: a is shown and d is held
     await policy.checkPressure();
     expect(runtime.slept).toEqual(["b", "c"]);
+  });
+
+  test("while a copy put down for memory is still stopping, no other is picked and a run keeps waiting", async () => {
+    const { policy, runtime } = make({ worktrees: [row("a"), row("b")], memory: async () => tight });
+    await policy.checkPressure();
+    expect(runtime.slept).toEqual(["a"]);
+    // its command has a long stopTimeout and is still saving: the memory it frees is still to come
+    runtime.procs.get("a")!.dying = true;
+    await policy.checkPressure();
+    await policy.checkPressure();
+    expect(runtime.slept).toEqual(["a"]);
+    expect(policy.short()).toBe(tight.why);
+    // gone, and memory still short: the next one follows as it always did
+    runtime.procs.get("a")!.dying = false;
+    await policy.checkPressure();
+    expect(runtime.slept).toEqual(["a", "b"]);
   });
 
   test("a hard signal sleeps three per check, least recently used first", async () => {

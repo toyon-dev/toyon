@@ -1,7 +1,7 @@
 import type { ChildProcess } from "node:child_process";
 
-/** grace between SIGTERM and SIGKILL */
-const KILL_GRACE_MS = 3000;
+/** grace between SIGTERM and SIGKILL, for everything that has not asked for its own */
+export const KILL_GRACE_MS = 3000;
 /** a SIGKILLed process exits almost immediately; don't hang on a stuck one */
 const EXIT_GRACE_MS = 200;
 
@@ -74,8 +74,8 @@ export function groupAlive(pgid: number): boolean {
 /** Resolves once nothing in the group answers a signal, or at `deadline`, so a group that will
  * not die never keeps a timer alive. For a group this process did not spawn, which gives no exit
  * event, or one whose leader has exited while its children hold on. The default deadline is as
- * long as killGroup can be waiting on it. */
-export function groupGone(pgid: number, deadline = Date.now() + KILL_GRACE_MS + EXIT_GRACE_MS + 500): Promise<void> {
+ * long as killGroup can be waiting on it under the default grace. */
+export function groupGone(pgid: number, deadline = Date.now() + killWait(KILL_GRACE_MS)): Promise<void> {
   return new Promise<void>((resolve) => {
     const poll = () => {
       if (!groupAlive(pgid) || Date.now() >= deadline) return resolve();
@@ -85,7 +85,11 @@ export function groupGone(pgid: number, deadline = Date.now() + KILL_GRACE_MS + 
   });
 }
 
-/** the group policy for a group left by another daemon: no child, no exit event */
-export async function reclaimGroup(pgid: number): Promise<void> {
-  await killGroup(pgid, groupGone(pgid));
+/** as long as killGroup can be waiting on a group under `graceMs`, and a little over */
+const killWait = (graceMs: number) => graceMs + EXIT_GRACE_MS + 500;
+
+/** the group policy for a group left by another daemon: no child, no exit event. `graceMs` is the
+ * grace its command asked for, when it asked. */
+export async function reclaimGroup(pgid: number, graceMs = KILL_GRACE_MS): Promise<void> {
+  await killGroup(pgid, groupGone(pgid, Date.now() + killWait(graceMs)), graceMs);
 }

@@ -9,7 +9,7 @@ import { ATTACHMENT_LIMITS, ATTACHMENTS_PER_MESSAGE, limitMessage, overLimit, SH
 import { cachePathReason } from "../cache.ts";
 import { previewProc, runFrom, runPaths, runRemotes, runStill, runView } from "../config.ts";
 import type { PairedMachine, Remote, TailscaleReadiness } from "../daemon.ts";
-import { MAX_DURATION_MS, MIN_DURATION_MS, parseDuration } from "../duration.ts";
+import { MAX_DURATION_MS, MAX_STOP_MS, MIN_DURATION_MS, MIN_STOP_MS, parseDuration } from "../duration.ts";
 import type { Knock } from "../knock.ts";
 import type { ManagedView } from "../managed.ts";
 import type {
@@ -527,6 +527,17 @@ const procName = z.string().max(100);
 const declaredProcName = procName
   .refine((n) => n !== SHELL_STREAM, `"${SHELL_STREAM}" is reserved for the shell tab`)
   .refine((n) => n !== LOGIN_STREAM, `"${LOGIN_STREAM}" is reserved for the login tab`);
+/** how long a proc has to exit once it is told to, as the file writes it: one number and one unit */
+const stopTimeout = z
+  .string()
+  .max(20)
+  .superRefine((text, ctx) => {
+    const ms = parseDuration(text);
+    if (ms === null) return ctx.addIssue({ code: "custom", message: `"${text}" is not a duration like 15s` });
+    if (ms < MIN_STOP_MS) ctx.addIssue({ code: "custom", message: `"${text}" is under 1s` });
+    else if (ms > MAX_STOP_MS) ctx.addIssue({ code: "custom", message: `"${text}" is over 30s` });
+  });
+
 /** a proc in the long form: who runs it, what flips a copy to its own, its own setup and
  * teardown, the addresses a copy's page may point it at, and whether it is a terminal command.
  * Its keys are the ones a settings file may write inside a `run` entry. */
@@ -552,6 +563,7 @@ export const runProcSchema = z.object({
     .max(PREVIEW_PATH_MAX)
     .refine((p) => PREVIEW_PATH.test(p), "a still is a path on the command's own port, starting with one slash")
     .optional(),
+  stopTimeout: stopTimeout.optional(),
 });
 /** a proc: the command alone, or the long form */
 const runEntrySchema = z.union([shellCommand, runProcSchema]);

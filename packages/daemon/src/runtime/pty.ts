@@ -27,8 +27,10 @@ export interface PtyHandle {
   readonly rows: number;
   write(data: string): void;
   resize(cols: number, rows: number): void;
-  /** SIGTERMs the group, SIGKILLs after a grace, releases the pty; onExit fires exactly once */
-  kill(): Promise<void>;
+  /** SIGTERMs the group, SIGKILLs after the grace (`graceMs`, else the default), releases the
+   * pty; onExit fires exactly once. Says which signal ended it, or nothing when it was already
+   * gone. One kill at a time: a call while one is out gets that one's answer and sends nothing. */
+  kill(graceMs?: number): Promise<NodeJS.Signals | undefined>;
   /** the recent output, starting at a line boundary once anything was evicted so a replay never
    * opens inside a torn escape sequence */
   snapshot(): string;
@@ -48,6 +50,7 @@ export class PtyStream implements PtyHandle {
   private exited = false;
   private readonly ring: number;
   private waiters: Array<() => void> = [];
+  private killing?: Promise<NodeJS.Signals | undefined>;
 
   constructor(
     opts: PtyOpts,
@@ -94,13 +97,24 @@ export class PtyStream implements PtyHandle {
 
   /** We signal the group ourselves rather than calling bun-pty's kill(): it takes a signal and
    * discards it, and always reports exit code 0, so a proc killed that way could never say why it
-   * died. Letting it die of the signal lets bun-pty's read loop report the real code. */
-  async kill(): Promise<void> {
-    if (this.exited) return;
-    // portable-pty setsid()s the child, so pid is also the group and script children go with it
-    await killGroup(this.pid, new Promise<void>((r) => this.waiters.push(r)));
-    // a process that outlived both signals still holds a pty; finish() is what releases it
-    this.finish(0);
+   * died. Letting it die of the signal lets bun-pty's read loop report the real code. A second
+   * call joins the first: another SIGTERM into a program that is saving its state on the way out
+   * can end the save, and the grace it was promised started at the first one. */
+  kill(graceMs?: number): Promise<NodeJS.Signals | undefined> {
+    if (this.exited) return Promise.resolve(undefined);
+    this.killing ??= (async () => {
+      // portable-pty setsid()s the child, so pid is also the group and script children go with it
+      const signal = await killGroup(this.pid, new Promise<void>((r) => this.waiters.push(r)), graceMs);
+      // a process that outlived both signals still holds a pty; finish() is what releases it
+      this.finish(0);
+      return signal;
+    })();
+    return this.killing;
+  }
+
+  /** a kill is out and the process has not gone yet */
+  get dying(): boolean {
+    return this.killing !== undefined && !this.exited;
   }
 
   snapshot(): string {

@@ -87,6 +87,26 @@ describe("toyonConfigSchema", () => {
     );
   });
 
+  test("a command's stopTimeout is a duration from 1s to 30s", () => {
+    const why = (stopTimeout: unknown) => {
+      const r = toyonConfigSchema.safeParse({ run: { emulator: { cmd: "./emulator.sh", stopTimeout } } });
+      return r.success ? null : issueReason(r.error, "invalid");
+    };
+    expect(why("15s")).toBeNull();
+    expect(why("1s")).toBeNull();
+    expect(why("30s")).toBeNull();
+    expect(why("0.5m")).toBeNull();
+    expect(why("45s")).toBe('run.emulator.stopTimeout: "45s" is over 30s');
+    expect(why("2m")).toBe('run.emulator.stopTimeout: "2m" is over 30s');
+    expect(why("0.5s")).toBe('run.emulator.stopTimeout: "0.5s" is under 1s');
+    expect(why("soon")).toBe('run.emulator.stopTimeout: "soon" is not a duration like 15s');
+    expect(why(15)).not.toBeNull();
+    // a terminal command may save on its way out too
+    expect(
+      toyonConfigSchema.safeParse({ run: { cli: { cmd: "cargo run", view: "terminal", stopTimeout: "10s" } } }).success,
+    ).toBe(true);
+  });
+
   test("a terminal command is refused what only a server has", () => {
     const why = (run: unknown) => {
       const r = toyonConfigSchema.safeParse({ run });

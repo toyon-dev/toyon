@@ -36,6 +36,7 @@ import { forwardTranscripts } from "./agent/transcriptForward.ts";
 import { UploadStore } from "./agent/uploads.ts";
 import { locateAssets, pruneAssets } from "./core/assets.ts";
 import { CARRIED_ENV, carryEnv, idleSleepAssertion, idleSleepBridge, KeepAwake } from "./core/awake.ts";
+import { fallbackPath, writeBin } from "./core/bin.ts";
 import { cloud } from "./core/cloud.ts";
 import { folderDialog } from "./core/dialog.ts";
 import { FrameTickets } from "./core/frames.ts";
@@ -132,6 +133,11 @@ ensureDirs(paths);
 forwardTranscripts([paths.transcriptsDir, paths.archiveDir], join(paths.home, "transcripts-forwarded"));
 const token = loadOrCreateToken(paths);
 const port = Number(process.env.TOYON_PORT ?? DAEMON_DEFAULT_PORT);
+
+// a bun for the commands started from here, on a machine with none of its own (core/bin.ts): set
+// before anything is spawned, since every child takes the PATH as it stands
+const binDir = join(paths.home, "bin");
+if (writeBin({ dir: binDir, bun: process.execPath })) process.env.PATH = fallbackPath(process.env.PATH, binDir);
 
 // the hidden bundle that lets the app in the Dock start a daemon (core/helper.ts)
 const helperApp = join(paths.home, DAEMON_FILES.helper);

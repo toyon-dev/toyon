@@ -170,6 +170,7 @@ A command that serves a page for a game or an emulator is an [adapter](adapters.
 - If a server starts on a different port, Toyon detects the port and the process log shows which flag to add. If it never listens, the preview shows an error.
 - The preview sends each request on with `Host: localhost:<the command's port>`. The address the browser asked is in the `Forwarded` header, for a server that writes its own address into what it serves.
 - A file the server sends compressed reaches the browser compressed, with its length.
+- `bun` and `bunx` work in a command even if bun is not installed. Toyon's own bun is used when the machine has none. A bun you installed is used first.
 
 ## Start time
 

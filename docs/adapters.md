@@ -14,6 +14,25 @@ An adapter is a `run` command, like a dev server. Toyon starts it and shows its 
 
 A program with no screen to show is a [terminal command](settings.md#terminal-commands).
 
+## Naming and running one
+
+An adapter in your project is run from its folder:
+
+```json
+{ "run": { "web": "bun preview/server.ts" } }
+```
+
+A published adapter is run with `bunx`, with its version:
+
+```json
+{ "run": { "web": "bunx @your-scope/your-adapter@1.2.0" } }
+```
+
+- Write the version. Without one, two machines can run different versions of the adapter.
+- `bunx` downloads the package the first time and keeps it.
+- `bun` and `bunx` work in a command even if bun is not installed. See [command requirements](settings.md#command-requirements).
+- Toyon's own adapters are named `@toyon-dev/preview-<name>`. `@toyon-dev/preview-android` is not published yet.
+
 ## Two kinds
 
 - **The program runs in the page.** A game built to WebAssembly, or an emulator written for the browser. The adapter serves the files.

@@ -30,12 +30,13 @@ import {
   useRows,
   useTheme,
 } from "../../state/selectors.ts";
-import { worktreeById, zenShowsFile } from "../../state/store.ts";
+import { rowById, rowHasPage, worktreeById, zenShowsFile } from "../../state/store.ts";
 import { bridgeThemeMsg } from "../../theme.ts";
 import { cx } from "../../ui/cx.ts";
 import { useDragResize, usePersisted } from "../../ui/hooks.ts";
 import { hasToken } from "../../ws.ts";
 import { createAsks } from "./asks.ts";
+import { createHolds, NO_FRAMES, NO_PAGE, NO_ROOM, NOT_RUNNING, OTHER_MACHINE } from "./hold.ts";
 import { Mark } from "./Mark.tsx";
 import { outlined, shootPick } from "./pickShot.ts";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
@@ -249,6 +250,30 @@ export function Center({
   );
   // the previews sent to a path whose page has yet to say it arrived, by worktree
   const arrivals = useRef(new Map<string, () => void>());
+  // The frame held for a picture (hold.ts): kept laid out whether or not it is the one on screen,
+  // and put up when it is down. A fresh object for each hold, so the effect that answers "is it
+  // up" runs for a frame held twice in a row.
+  const [hold, setHold] = useState<{ id: string } | null>(null);
+  const heldId = hold?.id ?? null;
+  const heldRef = useRef<string | null>(null);
+  heldRef.current = heldId;
+  // frames whose time hidden ran out while they were held: they come down when let go
+  const overdue = useRef(new Set<string>());
+  const areaHiddenRef = useRef(false);
+  const storeRef = useRef(store);
+  storeRef.current = store;
+  const holds = useRef(
+    createHolds({
+      refuse: (id) => {
+        const s = storeRef.current.getState();
+        const row = rowById(s, id);
+        if (!row || !isOwned(row) || !rowHasPage(s, id)) return NO_PAGE;
+        if (!row.procs.some((p) => p.status === "running")) return NOT_RUNNING;
+        return areaHiddenRef.current ? NO_ROOM : null;
+      },
+      put: (id) => setHold(id === null ? null : { id }),
+    }),
+  );
 
   const reopen = useRef((id: string) => renavigate(frameRefs.current.get(id)));
   useEffect(() => {
@@ -484,6 +509,19 @@ export function Center({
       setMounted((m) => [...m, { id: previewId, path }]);
     }
   }, [previewId, previewReady, mountedIds, store]);
+  // and a frame held for a picture goes up the same way when it is down: its server was running
+  // when the hold was taken
+  useEffect(() => {
+    if (heldId && !mountedIds.includes(heldId)) {
+      const path = mountPath(store.getState().local[heldId]?.page.url);
+      setMounted((m) => [...m, { id: heldId, path }]);
+    }
+  }, [heldId, mountedIds, store]);
+  // the hold is told once its frame is up with a page on it; the frame is laid out by then, since
+  // this runs after the render that held it
+  useEffect(() => {
+    if (hold && mountedIds.includes(hold.id) && loadedFrames.includes(hold.id)) holds.current.ready(hold.id);
+  }, [hold, mountedIds, loadedFrames]);
   // a sleeping worktree's frame comes down: its page would keep asking the proxy for things, and
   // a request is what wakes a worktree. It mounts again through the ready path when looked at.
   const asleepKey = rows
@@ -502,11 +540,24 @@ export function Center({
     const timers = mountedKey
       .split(" ")
       .filter((id) => id && id !== previewId)
-      .map((id) => setTimeout(() => setMounted((m) => m.filter((f) => f.id !== id)), HIDDEN_FRAME_MS));
+      .map((id) =>
+        setTimeout(() => {
+          // a picture is being drawn in it: it comes down when that is done
+          if (heldRef.current === id) overdue.current.add(id);
+          else setMounted((m) => m.filter((f) => f.id !== id));
+        }, HIDDEN_FRAME_MS),
+      );
     return () => {
       for (const t of timers) clearTimeout(t);
     };
   }, [mountedKey, previewId]);
+  useEffect(() => {
+    const due = [...overdue.current].filter((id) => id !== heldId);
+    if (due.length === 0) return;
+    for (const id of due) overdue.current.delete(id);
+    // one the person has gone back to in the meantime stays
+    setMounted((m) => m.filter((f) => f.id === previewId || !due.includes(f.id)));
+  }, [heldId, previewId]);
   // a frame that came down is blank when it goes back up, so it has to say `loaded` again. Kept
   // here rather than in the iframe's ref callback, which React runs on every render: a write there
   // is a render of its own, and two of them are a loop.
@@ -603,8 +654,11 @@ export function Center({
   const onScreen = useRef<string | null>(null);
   useEffect(() => {
     previewBus.shown = (s) => (s === store ? onScreen.current : null);
+    previewBus.hold = (s, id, run) =>
+      s === store ? holds.current.hold(id, run) : Promise.reject(new Error(OTHER_MACHINE));
     return () => {
       previewBus.shown = () => null;
+      previewBus.hold = () => Promise.reject(new Error(NO_FRAMES));
     };
   }, [store]);
   const sayPreviewSize = useCallback((text: string | null) => dispatch({ a: "preview-size", text }), [dispatch]);
@@ -685,6 +739,7 @@ export function Center({
   // and a frame in it has no size for its page to be drawn at
   const areaHidden = zenFile || (!(zen && hasPage) && ((!!editor && editorFull) || (designShown && designFull)));
   onScreen.current = frameShown && painted && !carried && !areaHidden ? shownId : null;
+  areaHiddenRef.current = areaHidden;
   // A page is told when it leaves the screen and when it comes back. Every frame but the one
   // painted is mounted and not displayed, which the browser still reports to its page as visible,
   // so a page that streams or polls would go on working for nobody.
@@ -710,32 +765,37 @@ export function Center({
           any other and takes the column from that page's chat. */}
       <div className={cx("center-area", dropOver && "drop-over")} style={{ display: areaHidden ? "none" : undefined }}>
         <div className="frames-wrap" ref={setFramesEl}>
-          {frames.map((f) => (
-            <iframe
-              key={f.id}
-              ref={(el) => {
-                if (el) {
-                  frameRefs.current.set(f.id, el);
-                  originRefs.current.set(f.id, new URL(f.url).origin);
-                } else {
-                  frameRefs.current.delete(f.id);
-                  originRefs.current.delete(f.id);
-                  deadFrames.current.delete(f.id);
-                  helloSinceLoad.current.delete(f.id);
-                }
-              }}
-              onLoad={() => {
-                if (helloSinceLoad.current.delete(f.id)) deadFrames.current.delete(f.id);
-                else deadFrames.current.add(f.id);
-              }}
-              // no address yet (the code for another machine still on its way): the frame waits
-              // unmounted rather than opening an address it would be refused at
-              src={granted.urlOf(f.id) ?? undefined}
-              title={f.title}
-              allow={FRAME_ALLOW}
-              style={{ display: frameShown && f.id === shownId ? "block" : "none" }}
-            />
-          ))}
+          {frames.map((f) => {
+            const shown = frameShown && f.id === shownId;
+            return (
+              <iframe
+                key={f.id}
+                ref={(el) => {
+                  if (el) {
+                    frameRefs.current.set(f.id, el);
+                    originRefs.current.set(f.id, new URL(f.url).origin);
+                  } else {
+                    frameRefs.current.delete(f.id);
+                    originRefs.current.delete(f.id);
+                    deadFrames.current.delete(f.id);
+                    helloSinceLoad.current.delete(f.id);
+                  }
+                }}
+                onLoad={() => {
+                  if (helloSinceLoad.current.delete(f.id)) deadFrames.current.delete(f.id);
+                  else deadFrames.current.add(f.id);
+                }}
+                // no address yet (the code for another machine still on its way): the frame waits
+                // unmounted rather than opening an address it would be refused at
+                src={granted.urlOf(f.id) ?? undefined}
+                title={f.title}
+                allow={FRAME_ALLOW}
+                // one held for a picture is laid out too, behind what the centre shows
+                className={!shown && f.id === heldId ? "frame-held" : undefined}
+                style={{ display: shown || f.id === heldId ? "block" : "none" }}
+              />
+            );
+          })}
           {mark && <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />}
           {/* the page stands in for every pane below: it is about a project that is not one of them;
               the release notes stand for everything but it, over whatever row is underneath */}

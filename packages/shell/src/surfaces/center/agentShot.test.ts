@@ -7,18 +7,27 @@ import { answerShot, type ShotAskMsg, type ShotDeps } from "./agentShot.ts";
 
 const png = () => new Blob(["png"], { type: "image/png" });
 
-function tab(o: Partial<ShotDeps> & { on?: string | null; at?: string } = {}) {
+function tab(o: Partial<ShotDeps> & { at?: string } = {}) {
   const sent: ClientMsg[] = [];
   const steps: string[] = [];
-  const world = { on: o.on === undefined ? "w1" : o.on, at: o.at ?? "/" };
+  const world = { at: o.at ?? "/", held: null as string | null };
   const deps: ShotDeps = {
-    shown: () => world.on,
+    hold: async (id, run) => {
+      world.held = id;
+      try {
+        return await run();
+      } finally {
+        world.held = null;
+      }
+    },
     page: () => world.at,
     go: async (_id, path) => {
       steps.push(`go ${path}`);
       world.at = path;
     },
-    shot: async (_id, how) => {
+    shot: async (id, how) => {
+      // drawn while its frame is held, whatever the tab has on screen
+      expect(world.held).toBe(id);
       steps.push(`shot ${JSON.stringify(how)}`);
       return { blob: png(), warnings: ["iframe-cross-origin", "raster-clamp"] };
     },
@@ -72,30 +81,27 @@ describe("a tab's answer to an agent's picture", () => {
     expect(t.steps[0]).toBe('shot {"settle":true}');
   });
 
-  test("a tab without that preview on screen draws nothing and says so", async () => {
-    for (const on of [null, "w2"]) {
-      const t = tab({ on });
-      await answerShot(t.deps, ask());
-      expect(t.steps).toEqual([]);
-      expect(t.sent).toEqual([
-        {
-          t: "shot-failed",
-          ask: "k",
-          reason:
-            "The tab that has this worktree open does not have its preview on screen: something else is over the centre, or its page has not loaded. There is no picture.",
-        },
-      ]);
-    }
-  });
-
-  test("a row chosen while the page was on its way ends the ask", async () => {
-    const t = tab();
-    t.deps.go = async () => {
-      t.world.on = "w2";
-    };
+  test("a tab with no page of that worktree to hold draws nothing and says why", async () => {
+    const t = tab({
+      hold: async () => {
+        throw new Error("this worktree's preview is not running");
+      },
+    });
     await answerShot(t.deps, ask({ path: "/settings" }));
     expect(t.steps).toEqual([]);
-    expect(t.sent[0]?.t).toBe("shot-failed");
+    expect(t.sent).toEqual([
+      { t: "shot-failed", ask: "k", reason: "There is no picture: this worktree's preview is not running." },
+    ]);
+  });
+
+  test("the frame is let go once the page is drawn, before the picture goes up", async () => {
+    const t = tab();
+    t.deps.prepare = async (file) => {
+      expect(t.world.held).toBeNull();
+      return { blob: file, name: file.name, mimeType: "image/png", width: 1400, height: 900 };
+    };
+    await answerShot(t.deps, ask());
+    expect(t.sent[0]?.t).toBe("shot-taken");
   });
 
   test("a page that draws nothing, or will not open, is the reason", async () => {

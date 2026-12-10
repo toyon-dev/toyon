@@ -457,11 +457,10 @@ const idle = new IdlePolicy({
   wake: (id) => repos.touch(id),
   warmSpare: (repoId) => repos.warm(repoId),
 });
-// a picture of a worktree's preview for its agent, drawn by a tab that has the row on screen
+// a picture of a worktree's preview for its agent, drawn by a tab that has Toyon open
 const shots = new ShotTool({
   hub,
   known: (id) => state.worktree(id) !== undefined,
-  viewers: (id) => idle.shownBy(id),
   uploads,
   still: (id) => runtime.stillOf(id),
 });

@@ -20,6 +20,10 @@ import type { OptionCategory } from "../agent/acp/options.ts";
 import type { OpenedOutside } from "../files/open.ts";
 import { log } from "./log.ts";
 
+/** Which tabs an ask for a picture goes to: the ones `showing` the row, whose page is the one
+ * the person has in front of them, or the `others`, which draw it unseen. */
+export type ShotAudience = "showing" | "others";
+
 export interface HubEvents {
   proc: (worktreeId: string, proc: ProcState) => void;
   /** one line of a proc's output; `retract` is how many of its last lines this one redraws over */
@@ -114,8 +118,9 @@ export interface HubEvents {
    * <file>`, `toyon <url>`): a shell should show it */
   opened: (opened: OpenedOutside) => void;
   /** an agent asked for a picture of its worktree's preview: the tabs showing that row are asked
-   * to draw it (preview/shot.ts) */
-  shotAsk: (worktreeId: string, ask: ShotAsk) => void;
+   * to draw it, or the other tabs that are open (preview/shot.ts). Whoever sends the ask says how
+   * many tabs it went to through `sent`, before returning. */
+  shotAsk: (worktreeId: string, ask: ShotAsk, to: ShotAudience, sent: (tabs: number) => void) => void;
   /** a path from outside was refused, in the words the person should read: the Dock icon has no
    * screen of its own, so a shell says it */
   openRefused: (message: string) => void;

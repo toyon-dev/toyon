@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SHOT_TOOL, type ShotAsk } from "@toyon/shared";
 import { UploadStore } from "../agent/uploads.ts";
-import { Hub } from "../core/hub.ts";
+import { Hub, type ShotAudience } from "../core/hub.ts";
 import { ShotTool } from "./shot.ts";
 import type { Still, StillSource } from "./still.ts";
 
 // The `screenshot` tool: the daemon draws nothing itself, so the whole of it is who gets asked,
-// whose answer counts, and what the agent is told when no picture comes.
+// in which order, whose answer counts, and what the agent is told when no picture comes.
 
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n a picture", "latin1");
 
@@ -23,7 +23,9 @@ const STILL: Still = { bytes: PNG, mimeType: "image/png", width: 160, height: 14
 
 function setup(
   o: {
+    /** how many tabs have the row on screen, and how many more are open on something else */
     viewers?: number;
+    others?: number;
     waitMs?: number;
     /** what the preview command says of a still of its own, and what reading it gives */
     still?: StillSource | "down" | null;
@@ -34,14 +36,18 @@ function setup(
   dirs.push(dir);
   const hub = new Hub();
   const uploads = new UploadStore(dir);
-  const asks: Array<[string, ShotAsk]> = [];
-  hub.on("shotAsk", (worktreeId, ask) => asks.push([worktreeId, ask]));
-  const world = { viewers: o.viewers ?? 1 };
+  const asks: Array<[string, ShotAsk, ShotAudience]> = [];
+  const world = { viewers: o.viewers ?? 1, others: o.others ?? 0 };
+  // the tabs, as the socket layer stands for them: an ask goes to one audience and is counted
+  hub.on("shotAsk", (worktreeId, ask, to, sent) => {
+    const tabs = to === "showing" ? world.viewers : world.others;
+    if (tabs > 0) asks.push([worktreeId, ask, to]);
+    sent(tabs);
+  });
   const reads: StillSource[] = [];
   const tool = new ShotTool({
     hub,
     known: (id) => id === "w1",
-    viewers: () => world.viewers,
     uploads,
     still: () => o.still ?? null,
     readStill: async (src) => {
@@ -58,18 +64,19 @@ function setup(
 }
 
 /** the ask a call has sent, once it has */
-async function sent(asks: Array<[string, ShotAsk]>, n = 1): Promise<ShotAsk> {
+async function sent(asks: Array<[string, ShotAsk, ShotAudience]>, n = 1): Promise<ShotAsk> {
   for (let i = 0; i < 50 && asks.length < n; i++) await new Promise((r) => setTimeout(r, 1));
   return asks[n - 1]![1];
 }
 
 describe("ShotTool", () => {
-  test("the description says whether a tab has the worktree on screen right now", () => {
+  test("the description says nothing of what is open right now, since it is read once a session", () => {
     const { tool, world } = setup();
     expect(tool.tool("w1").name).toBe(SHOT_TOOL);
-    expect(tool.tool("w1").description).toContain("Right now a tab has this worktree on screen.");
+    const said = tool.tool("w1").description;
     world.viewers = 0;
-    expect(tool.tool("w1").description).toContain("Right now no tab has this worktree on screen");
+    expect(tool.tool("w1").description).toBe(said);
+    expect(said).not.toContain("Right now");
   });
 
   test("the tabs showing the row are asked, and the first picture is the answer", async () => {
@@ -98,13 +105,49 @@ describe("ShotTool", () => {
     expect((await call).text).toBe("The part on screen of the preview at /settings, 1400 by 900 pixels.");
   });
 
-  test("with no tab showing the row nobody is asked and the answer says why", async () => {
+  test("with no tab open nobody is asked and the answer says why", async () => {
     const { tool, asks } = setup({ viewers: 0 });
     const r = await tool.call("w1", {});
     expect(r.isError).toBe(true);
-    expect(r.text).toContain("No Toyon tab has this worktree on screen");
+    expect(r.text).toBe(
+      "Toyon is not open in any browser tab, so there is no page to draw: the picture is drawn in the person's browser. Go on without it, and say so if the look mattered.",
+    );
     expect(r.images).toBeUndefined();
     expect(asks).toEqual([]);
+  });
+
+  test("with no tab showing the row, the tabs open on something else are asked and one draws it", async () => {
+    const { tool, asks, drawn, taken } = setup({ viewers: 0, others: 2 });
+    const call = tool.call("w1", { path: "/settings" });
+    const ask = await sent(asks);
+    expect(asks).toEqual([["w1", { ask: ask.ask, path: "/settings" }, "others"]]);
+    tool.failed(ask.ask, "There is no picture: this tab cannot draw that preview.");
+    await taken(ask.ask, await drawn());
+    expect((await call).text).toBe("The part on screen of the preview at /settings, 1400 by 900 pixels.");
+  });
+
+  test("a tab showing the row that draws nothing leaves the other tabs to draw it", async () => {
+    const { tool, asks, drawn, taken } = setup({ viewers: 1, others: 1 });
+    const call = tool.call("w1", {});
+    const first = await sent(asks);
+    tool.failed(first.ask, "There is no picture: this tab cannot draw that preview.");
+    const second = await sent(asks, 2);
+    expect(asks.map(([, , to]) => to)).toEqual(["showing", "others"]);
+    // a round of its own: an answer to the first no longer counts for anything
+    expect(second.ask).not.toBe(first.ask);
+    await taken(second.ask, await drawn());
+    expect((await call).images).toHaveLength(1);
+  });
+
+  test("every tab drawing nothing ends on what the last of them said", async () => {
+    const { tool, asks } = setup({ viewers: 1, others: 1 });
+    const call = tool.call("w1", {});
+    tool.failed((await sent(asks)).ask, "first");
+    tool.failed((await sent(asks, 2)).ask, "There is no picture: this worktree's preview is not running.");
+    expect(await call).toEqual({
+      text: "There is no picture: this worktree's preview is not running.",
+      isError: true,
+    });
   });
 
   test("one tab that drew nothing ends the ask with its reason", async () => {
@@ -144,7 +187,7 @@ describe("ShotTool", () => {
     const { tool, asks, drawn, taken, uploads } = setup({ waitMs: 5 });
     const r = await tool.call("w1", {});
     expect(r).toEqual({
-      text: "The tab showing this preview did not answer in time, so there is no picture.",
+      text: "The Toyon tab that was asked did not answer in time, so there is no picture.",
       isError: true,
     });
     // its picture, when it does come, is let go of
@@ -208,13 +251,10 @@ describe("ShotTool", () => {
   describe("a preview command that gives a still of its own", () => {
     test("with no tab, its still is the picture, and the answer says what it is", async () => {
       const { tool, asks, reads } = setup({ viewers: 0, still: SOURCE });
-      expect(tool.tool("w1").description).toContain(
-        "Right now no tab has this worktree on screen; the picture would be `web`'s own still.",
-      );
       const r = await tool.call("w1", {});
       expect(r.isError).toBeUndefined();
       expect(r.text).toBe(
-        "No tab has this preview on screen, so this is `web`'s own still (/still.png), 160 by 144 pixels: the program's screen, without the page around it.",
+        "Toyon is not open in any browser tab, so this is `web`'s own still (/still.png), 160 by 144 pixels: the program's screen, without the page around it.",
       );
       expect(r.images).toEqual([{ data: PNG.toString("base64"), mimeType: "image/png" }]);
       expect(asks).toEqual([]);
@@ -256,7 +296,7 @@ describe("ShotTool", () => {
       expect(r.isError).toBe(true);
       expect(r.images).toBeUndefined();
       expect(r.text).toBe(
-        `No Toyon tab has this worktree on screen. The command's own still did not come either: ${failed}`,
+        `Toyon is not open in any browser tab. The command's own still did not come either: ${failed}`,
       );
       const covered = setup({ still: SOURCE, read: { failed } });
       const call = covered.tool.call("w1", {});
@@ -268,11 +308,10 @@ describe("ShotTool", () => {
 
     test("a command that is not running has no still to give, and is not asked", async () => {
       const { tool, reads } = setup({ viewers: 0, still: "down" });
-      expect(tool.tool("w1").description).toContain("so there is no picture to take.");
       const r = await tool.call("w1", {});
       expect(r.isError).toBe(true);
       expect(r.text).toBe(
-        "No Toyon tab has this worktree on screen. Its preview command gives a still of its own screen, and is not running to give one.",
+        "Toyon is not open in any browser tab. Its preview command gives a still of its own screen, and is not running to give one.",
       );
       expect(reads).toEqual([]);
     });

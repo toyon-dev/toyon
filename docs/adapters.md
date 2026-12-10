@@ -82,7 +82,7 @@ In the page:
 
 ## A still for the agent
 
-The agent's [`screenshot`](agents.md#screenshot) tool is drawn by a Toyon tab that has the preview on screen. With no such tab there is no picture.
+The agent's [`screenshot`](agents.md#screenshot) tool is drawn by a Toyon tab. With no tab open there is no picture.
 
 An adapter can give one itself. Name a path in the settings file:
 

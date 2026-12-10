@@ -1,28 +1,29 @@
 // The `screenshot` tool: the agent asks for a picture of its worktree's preview. The picture is
-// the page's own (bridge/src/shot.ts), drawn in the browser of whoever has the preview on screen,
-// so nothing here renders anything: the ask goes to the tabs showing the row, one of them draws,
-// uploads the picture the way a chip's image is uploaded and names the upload, and the tool's
-// result carries the bytes. With no tab showing the row there is no page to draw, and the tool
-// says so, unless the preview's command gives a still of its own screen (still.ts): then that is
-// the picture, and the answer says which it is. No card: it reads what the person is already
-// looking at. The call's row in the chat is where the person sees that a picture was taken, with
-// the picture under it.
+// the page's own (bridge/src/shot.ts), drawn in a browser that has Toyon open, so nothing here
+// renders anything: the ask goes to the tabs showing the row, one of them draws, uploads the
+// picture the way a chip's image is uploaded and names the upload, and the tool's result carries
+// the bytes. A person who sent a message and went on to another row is the usual case, so with no
+// tab showing the row, or none of those drawing, every other tab is asked: one holds the page
+// unseen behind what it shows and draws it there. With no tab open there is no page to draw, and
+// the tool says so, unless the preview's command gives a still of its own screen (still.ts): then
+// that is the picture, and the answer says which it is. No card: it reads what the person's own
+// browser already holds. The call's row in the chat is where the person sees that a picture was
+// taken, with the picture under it.
 
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { PREVIEW_PATH, PREVIEW_PATH_MAX, SHOT_TOOL, type ShotAsk } from "@toyon/shared";
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { UploadStore } from "../agent/uploads.ts";
-import type { Hub } from "../core/hub.ts";
+import type { Hub, ShotAudience } from "../core/hub.ts";
 import { log } from "../core/log.ts";
 import { readStill, type StillSource } from "./still.ts";
 
 export interface ShotDeps {
+  /** `shotAsk` is heard by whoever holds the tabs, which sends the ask and says how many took it */
   hub: Pick<Hub, "emit">;
   /** whether the worktree is on the record */
   known: (worktreeId: string) => boolean;
-  /** how many tabs show this very row right now: the ones an ask goes to */
-  viewers: (worktreeId: string) => number;
   uploads: Pick<UploadStore, "path" | "imageType" | "hold" | "release">;
   /** where the preview command's own still is: null when it names none, `down` when it names one
    * and is not running */
@@ -43,8 +44,9 @@ export interface ShotTaken {
   leftOut: string[];
 }
 
-/** A tab draws within ten seconds or gives up, after up to eight waiting on a page it was sent
- * to, and the upload follows; past this nobody is going to answer. */
+/** A tab draws within ten seconds or gives up, after up to eight waiting on a frame it had to
+ * put up and eight more on a page it was sent to, and the upload follows; past this nobody is
+ * going to answer. */
 const WAIT_MS = 30_000;
 /** the widths a picture can be asked at, in CSS pixels: a small phone to a wide desk. Twice the
  * top is still within what an image is sent at. */
@@ -52,9 +54,9 @@ const WIDTH_MIN = 320;
 const WIDTH_MAX = 1920;
 
 const SHAPE = "screenshot takes { full?: boolean, path?: string, width?: number }.";
-const NO_TAB = "No Toyon tab has this worktree on screen";
-const NOT_SHOWN = `${NO_TAB}, so there is no page to draw: the picture is drawn in the person's browser, by the preview they have open. Go on without it, and say so if the look mattered.`;
-const NO_ANSWER = "The tab showing this preview did not answer in time, so there is no picture.";
+const NO_TAB = "Toyon is not open in any browser tab";
+const NOT_OPEN = `${NO_TAB}, so there is no page to draw: the picture is drawn in the person's browser. Go on without it, and say so if the look mattered.`;
+const NO_ANSWER = "The Toyon tab that was asked did not answer in time, so there is no picture.";
 
 const refused = (text: string): McpToolResult => ({ text, isError: true });
 
@@ -71,17 +73,13 @@ export class ShotTool implements ToolProvider {
 
   constructor(private d: ShotDeps) {}
 
-  tool(worktreeId: string): McpTool {
-    const still = this.d.still(worktreeId);
-    const now =
-      this.d.viewers(worktreeId) > 0
-        ? "Right now a tab has this worktree on screen."
-        : still && still !== "down"
-          ? `Right now no tab has this worktree on screen; the picture would be \`${still.name}\`'s own still.`
-          : "Right now no tab has this worktree on screen, so there is no picture to take.";
+  /** Nothing here says what is open right now: an agent lists its tools once, when its session
+   * starts, and reads these words for as long as the session lasts. */
+  tool(_worktreeId: string): McpTool {
     return {
       name: SHOT_TOOL,
-      description: `Take a picture of this worktree's preview, for when seeing the page would settle something. The page draws it in the person's browser, so it is the page as they have it: scrolled where they left it, with what they typed and opened. It needs this worktree on screen in a Toyon tab, unless its preview command gives a still of its own screen, which is then the picture; with neither the answer says so, and asking again changes nothing. What a page cannot draw of itself comes out blank (a WebGL canvas, a frame from another site), and the answer names what it knows it left out. ${now}`,
+      description:
+        "Take a picture of this worktree's preview, for when seeing the page would settle something. The page draws it in the person's browser, so it is the page as they have it: scrolled where they left it, with what they typed and opened. It needs Toyon open in a browser tab. That tab can be on another worktree: it then draws this page unseen, at the size of its own preview. With no tab open the picture is the preview command's still of its own screen when it gives one, and with neither the answer says so. What a page cannot draw of itself comes out blank (a WebGL canvas, a frame from another site), and the answer names what it knows it left out.",
       inputSchema: {
         type: "object",
         properties: {
@@ -112,31 +110,56 @@ export class ShotTool implements ToolProvider {
     const asked = parse(args);
     if (typeof asked === "string") return refused(asked);
     if (!this.d.known(worktreeId)) return refused("unknown worktree");
-    const viewers = this.d.viewers(worktreeId);
-    if (viewers === 0) return this.orStill(worktreeId, asked, null);
+    // what the tabs said, once any was asked
+    let said: string | null = null;
+    for (const to of ["showing", "others"] as const) {
+      const drawn = await this.ask(worktreeId, asked, to);
+      if (drawn === null) continue;
+      if ("failed" in drawn) {
+        said = drawn.failed;
+        continue;
+      }
+      const { taken } = drawn;
+      const what = `${asked.full ? "The whole page" : "The part on screen"}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
+      const left = taken.leftOut.length
+        ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
+        : "";
+      return {
+        text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${left}`,
+        images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
+      };
+    }
+    return this.orStill(worktreeId, asked, said);
+  }
+
+  /** One round: the ask to one audience, and the first picture any of it drew, or why the last
+   * of it drew none. Null when that audience is nobody. */
+  private ask(
+    worktreeId: string,
+    asked: { full?: boolean; path?: string; width?: number },
+    to: ShotAudience,
+  ): Promise<Drawn | null> {
     const ask: ShotAsk = { ask: randomBytes(9).toString("base64url"), ...asked };
-    const drawn = await new Promise<Drawn>((resolve) => {
+    return new Promise<Drawn | null>((resolve) => {
       const late = setTimeout(() => this.pending.get(ask.ask)?.settle({ failed: NO_ANSWER }), this.d.waitMs ?? WAIT_MS);
-      this.pending.set(ask.ask, {
-        left: viewers,
+      const waiting: Pending = {
+        // counted below, once the ask is out: no answer can come before the send returns
+        left: 0,
         settle: (d) => {
           clearTimeout(late);
           this.pending.delete(ask.ask);
           resolve(d);
         },
+      };
+      this.pending.set(ask.ask, waiting);
+      this.d.hub.emit("shotAsk", worktreeId, ask, to, (tabs) => {
+        waiting.left += tabs;
       });
-      this.d.hub.emit("shotAsk", worktreeId, ask);
+      if (waiting.left > 0) return;
+      clearTimeout(late);
+      this.pending.delete(ask.ask);
+      resolve(null);
     });
-    if ("failed" in drawn) return this.orStill(worktreeId, asked, drawn.failed);
-    const { taken } = drawn;
-    const what = `${asked.full ? "The whole page" : "The part on screen"}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
-    const left = taken.leftOut.length
-      ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
-      : "";
-    return {
-      text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${left}`,
-      images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
-    };
   }
 
   /** No tab drew the preview: the command's own still when it gives one, else the refusal.
@@ -149,7 +172,7 @@ export class ShotTool implements ToolProvider {
     tabs: string | null,
   ): Promise<McpToolResult> {
     const src = this.d.still(worktreeId);
-    if (src === null) return refused(tabs ?? NOT_SHOWN);
+    if (src === null) return refused(tabs ?? NOT_OPEN);
     const lead = tabs ?? `${NO_TAB}.`;
     if (src === "down") {
       return refused(`${lead} Its preview command gives a still of its own screen, and is not running to give one.`);
@@ -161,7 +184,7 @@ export class ShotTool implements ToolProvider {
       ? ` ${unused.map((k) => `\`${k}\``).join(" and ")} ${unused.length > 1 ? "do" : "does"} not apply to a still.`
       : "";
     return {
-      text: `${tabs === null ? "No tab has this preview on screen" : "No tab could draw this preview"}, so this is \`${src.name}\`'s own still (${src.path}), ${still.width} by ${still.height} pixels: the program's screen, without the page around it.${said}`,
+      text: `${tabs === null ? NO_TAB : "No tab could draw this preview"}, so this is \`${src.name}\`'s own still (${src.path}), ${still.width} by ${still.height} pixels: the program's screen, without the page around it.${said}`,
       images: [{ data: still.bytes.toString("base64"), mimeType: still.mimeType }],
     };
   }

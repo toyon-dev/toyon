@@ -232,7 +232,6 @@ function make() {
   const shots = new ShotTool({
     hub,
     known: (id) => state.worktree(id) !== undefined,
-    viewers: (id) => idle.shownBy(id),
     uploads,
     still: () => null,
   });
@@ -1434,20 +1433,24 @@ describe("handlers", () => {
     expect(agent.sent.filter((m) => m.asked)).toHaveLength(1);
   });
 
-  test("an agent's picture of the preview is asked of the tab viewing the row and answered through its upload", async () => {
+  test("an agent's picture of the preview is asked of a tab and answered through its upload", async () => {
     const { services, ctx, repo } = make();
     const r = await services.repos.register(repo);
     r.needsSetup = false;
     const wt = await services.worktrees.create(r.id, "feature");
     const shots = services.shots as ShotTool;
     const asks: ShotAsk[] = [];
-    services.hub.on("shotAsk", (id, ask) => {
-      if (id === wt.id) asks.push(ask);
+    // the socket layer's part: one tab, which has the row on screen once it is open
+    let open = false;
+    services.hub.on("shotAsk", (id, ask, to, sent) => {
+      const mine = open && id === wt.id && to === "showing";
+      if (mine) asks.push(ask);
+      sent(mine ? 1 : 0);
     });
-    // nobody is looking: nobody is asked
+    // no tab is open: nobody is asked
     expect((await shots.call(wt.id, {})).isError).toBe(true);
     expect(asks).toEqual([]);
-    await dispatch({ t: "view", worktreeId: wt.id }, ctx, services);
+    open = true;
     // the tab draws nothing
     const missed = shots.call(wt.id, {});
     await dispatch({ t: "shot-failed", ask: asks[0]!.ask, reason: "There is no picture." }, ctx, services);
@@ -1467,7 +1470,6 @@ describe("handlers", () => {
       images: [{ data: Buffer.from("png bytes").toString("base64"), mimeType: "image/png" }],
     });
     expect(uploads.path(up.upload)).toBeNull();
-    await dispatch({ t: "view", worktreeId: null }, ctx, services);
   });
 
   test("what the page threw is held by the daemon for the next message, and a page starting over forgets it", async () => {

@@ -96,6 +96,17 @@
         background: var(--page-paper);
       }
     }
+    /* A frame held for a picture while something else has the centre (hold.ts): the centre's own
+       box, so its page is laid out at the size a person would see it at, out of the flow the
+       frame on screen stands in, and painted at nothing. Not `visibility: hidden`, which a
+       browser may take as leave to stop laying a frame from another origin out. It takes no
+       press: what is under it is what the person is using. */
+    & iframe.frame-held {
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      pointer-events: none;
+    }
   }
   /* A command's terminal where the page would be: the frame box at its full size, a column so
      the stream's body takes the height. No ground of its own, since the terminal paints the

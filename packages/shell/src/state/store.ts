@@ -1444,10 +1444,17 @@ export type CentreKind = "page" | "terminal" | "chat";
  * nothing has a centre the repo's settings know nothing of. Until the row's run is resolved (its
  * setup still going, parked, a row Toyon does not run) the repo's settings answer. */
 function centreOf(s: CentrePick): [CentreKind, string | null] {
-  const row = s.archivedPage ? null : rowById(s, s.activeId);
+  return centreOfRow(s, s.archivedPage ? null : rowById(s, s.activeId), activeWorktreeRepoId(s));
+}
+
+function centreOfRow(
+  s: Pick<State, "repos">,
+  row: WorktreeStatus | null,
+  repoId: string | null,
+): [CentreKind, string | null] {
   const own = row && isOwned(row) ? row.preview : undefined;
   if (own) return [own.view, own.view === "terminal" ? own.proc : null];
-  const repo = repoById(s, activeWorktreeRepoId(s));
+  const repo = repoById(s, repoId);
   if (!repo) return ["page", null];
   if (runsNothing(repo)) return ["chat", null];
   const proc = previewProc(Object.keys(repo.config.run), repo.config.preview);
@@ -1455,6 +1462,13 @@ function centreOf(s: CentrePick): [CentreKind, string | null] {
   return proc !== undefined && entry !== undefined && runView(entry) === "terminal"
     ? ["terminal", proc]
     : ["page", null];
+}
+
+/** Whether a row's centre is a page, whichever row is on screen: what a picture of a row nobody
+ * is looking at asks. */
+export function rowHasPage(s: Pick<State, "repos" | "rows">, id: string): boolean {
+  const row = rowById(s, id);
+  return !!row && centreOfRow(s, row, row.repoId)[0] === "page";
 }
 
 export function centreKind(s: CentrePick): CentreKind {

@@ -2,6 +2,7 @@ import type { PickedElement, PickVerb, ShellToBridgeMsg } from "@toyon/shared";
 import type { Store } from "../state/context.tsx";
 import type { Action, MarkMode } from "../state/store.ts";
 import type { Drawn, Shot } from "../surfaces/center/asks.ts";
+import { NO_FRAMES } from "../surfaces/center/hold.ts";
 
 /** Posts typed commands into preview iframes. Center registers the implementations once it owns
  * the frames (each post goes to that frame's known proxy origin); before that, posts are dropped. */
@@ -21,6 +22,10 @@ export const previewBus = {
   /** the worktree whose page is on screen in the centre of the machine holding `store`, or null:
    * nothing of Toyon's own stands over it and its frame has painted */
   shown: (_store: Store): string | null => null,
+  /** Keep a preview's page drawable for as long as `run` takes, on the machine holding `store`:
+   * the frame on screen as it stands, any other put up if it is down and laid out unseen at the
+   * centre's size. Rejects with the reason when this tab has no page of it to hold. */
+  hold: <T>(_store: Store, _id: string, _run: () => Promise<T>): Promise<T> => Promise.reject(new Error(NO_FRAMES)),
   /** send a preview to a path and settle once its page says it arrived; rejects when none does */
   go: (_id: string, _path: string): Promise<void> => Promise.reject(new Error("no preview on screen")),
 };

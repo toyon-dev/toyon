@@ -310,10 +310,16 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     broadcast(openedFrame(o));
     s.opens.delivered();
   });
-  // an agent's ask for a picture of its preview: to the tabs with that row on screen, which are
-  // the ones the tool counted (the idle policy's viewers are these sockets)
-  s.hub.on("shotAsk", (worktreeId, ask) => {
-    for (const ws of sockets) if (ws.data.view === worktreeId) send(ws, { t: "shot-ask", worktreeId, ...ask });
+  // an agent's ask for a picture of its preview: to the tabs with that row on screen, or to every
+  // other tab with its hello, and the tool is told how many that was, since it waits on each
+  s.hub.on("shotAsk", (worktreeId, ask, to, sent) => {
+    let tabs = 0;
+    for (const ws of sockets) {
+      if (!ws.data.helloed || (ws.data.view === worktreeId) !== (to === "showing")) continue;
+      send(ws, { t: "shot-ask", worktreeId, ...ask });
+      tabs++;
+    }
+    sent(tabs);
   });
   // a refused open names no worktree, so the shell says it under the composer on screen
   s.hub.on("openRefused", (message) => broadcast({ t: "error", message }));

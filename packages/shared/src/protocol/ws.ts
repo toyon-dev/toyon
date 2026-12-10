@@ -202,7 +202,8 @@ export type ServerMsg =
    * on subscribe behind git status, and again whenever either moves */
   | ({ t: "routes"; worktreeId: string } & WorktreePages)
   /** the worktree's agent asked for a picture of its preview: sent to each tab that shows the
-   * row, which answers with `shot-taken` or `shot-failed` under the same `ask` */
+   * row, and when none of those draws it to every other tab, which holds the page unseen to draw
+   * it. A tab answers with `shot-taken` or `shot-failed` under the same `ask`. */
   | ({ t: "shot-ask"; worktreeId: string } & ShotAsk)
   /** clones in flight: shown in the switcher and watched in the import pane */
   | { t: "pending-repos"; pending: PendingRepo[] }

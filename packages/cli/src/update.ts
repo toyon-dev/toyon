@@ -21,6 +21,11 @@ export async function update(): Promise<number> {
     console.error("updates are turned off for this machine (TOYON_UPDATES=off)");
     return 1;
   }
+  if (method === "app") {
+    // the app replaces its own bundle, which this command is inside of and cannot do for it
+    console.log("The Mac app updates itself. To check now, choose Check for Updates in the Toyon menu.");
+    return 0;
+  }
   if (method === "none") {
     console.error(
       "toyon update works on a global npm or bun install, and this Toyon is not one; update it the way it was installed",

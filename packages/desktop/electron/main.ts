@@ -3,7 +3,7 @@
 // cannot have, a menu and a place in the Dock.
 
 import { spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { accessSync, constants, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { APP_CHORD_EVENT, type ChordMenuPress, DAEMON_FILES } from "@toyon/shared";
@@ -29,7 +29,7 @@ const DEBUG_SWITCH = /^--(remote-debugging-(port|pipe)|inspect)/;
 if (!build.smoke && process.argv.some((arg) => DEBUG_SWITCH.test(arg))) app.exit(1);
 
 const runtime = locateRuntime(process.resourcesPath, build);
-const place = daemonPlace(build, homedir());
+const place = daemonPlace(build, process.env, homedir());
 
 const infra: DaemonInfra = {
   health: async (base) => {
@@ -80,6 +80,91 @@ const link = new DaemonLink(runtime, place, env, infra);
 const shells = build.dev?.url ? [new URL(build.dev.url).origin] : link.shells;
 
 let win: BrowserWindow | null = null;
+/** the person said yes to a Toyon this app did not start; not asked again while the app is open */
+let otherAccepted = false;
+/** files and folders handed over by Finder or the Dock before there was a Toyon to give them to */
+const handed: string[] = [];
+
+/** Give the daemon a file or a folder to open, as `toyon <path>` does: it decides what a path
+ * is, and the shell that is up shows it. Tried a few times, since the first request an app makes
+ * can be held while macOS asks the person about the local network. */
+async function deliver(path: string): Promise<void> {
+  const token = infra.read(join(place.home, DAEMON_FILES.token))?.trim();
+  if (!token) return;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch(`${link.base}/open`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify({ path }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (r.ok) return;
+    } catch {
+      // held or refused: the next attempt asks again
+    }
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
+
+async function flush(): Promise<void> {
+  for (const path of handed.splice(0)) await deliver(path);
+}
+
+/** a file or folder from Finder's Open With, or dropped on the Dock icon */
+function take(path: string): void {
+  handed.push(path);
+  if (!app.isReady()) return;
+  open();
+  // with Toyon up the path goes now; otherwise the load that is under way hands it over
+  if (!connecting) void flush();
+}
+
+/** Whether this copy of the app may start. A release runs from the Applications folder, on the
+ * chip it was built for: macOS runs an app opened straight from its disk image from a hidden
+ * folder that goes away, where it could neither update itself nor be found again, and an Intel
+ * build on Apple silicon would run every agent and dev server under translation. */
+function placed(): boolean {
+  if (!app.isPackaged || build.dev || build.smoke) return true;
+  if (app.runningUnderARM64Translation) {
+    const choice = dialog.showMessageBoxSync({
+      type: "error",
+      message: "This is Toyon for Intel Macs",
+      detail: "This Mac has Apple silicon. Download Toyon for Apple silicon from toyon.dev.",
+      buttons: ["Open toyon.dev", "Quit"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (choice === 0) void shell.openExternal("https://toyon.dev/#install");
+    return false;
+  }
+  if (app.isInApplicationsFolder()) return true;
+  // where it is now, it cannot stay: a hidden folder macOS made for this launch, or a disk image
+  const bundle = join(process.resourcesPath, "..", "..");
+  let stuck = bundle.includes("/AppTranslocation/");
+  try {
+    accessSync(bundle, constants.W_OK);
+  } catch {
+    stuck = true;
+  }
+  const choice = dialog.showMessageBoxSync({
+    type: "question",
+    message: "Move Toyon to your Applications folder?",
+    detail: "Toyon updates itself from there.",
+    buttons: ["Move to Applications", stuck ? "Quit" : "Not Now"],
+    defaultId: 0,
+    cancelId: 1,
+  });
+  if (choice === 0) {
+    try {
+      // quits this copy and opens the moved one
+      if (app.moveToApplicationsFolder()) return false;
+    } catch (e) {
+      dialog.showErrorBox("Toyon could not be moved", e instanceof Error ? e.message : String(e));
+    }
+  }
+  return !stuck;
+}
 /** one start at a time: a second ask while the CLI is still waiting would start a second CLI */
 let connecting: Promise<void> | null = null;
 
@@ -90,10 +175,30 @@ function connect(): Promise<void> {
         await win?.loadURL(build.dev.url);
         return;
       }
-      const started = await link.ensure();
+      let started = await link.ensure();
       if (!win) return;
+      // A Toyon from somewhere else is already up, on the port and the home this app would use.
+      // It is used only with a yes, and never stopped without one.
+      if (started.ok && started.other !== null && !build.dev && !build.smoke && !otherAccepted) {
+        const { response } = await dialog.showMessageBox(win, {
+          type: "question",
+          message: "Another Toyon is already running",
+          detail: `It is version ${started.other}, started outside this app, with the same projects. This app is version ${app.getVersion()}. Stopping it stops its chats and the apps it is running.`,
+          buttons: ["Use It", "Stop It and Start This One"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (response === 1) {
+          await infra.run(runtime.bun, [runtime.cli, "stop"], env);
+          started = await link.ensure();
+          if (!win) return;
+        } else {
+          otherAccepted = true;
+        }
+      }
       if (started.ok) {
         await win.loadURL(started.url);
+        await flush();
         return;
       }
       // a smoke run has nobody to press a button: it ends, saying why
@@ -237,10 +342,24 @@ if (!app.requestSingleInstanceLock()) {
 } else {
   app.userAgentFallback = appUserAgent(app.userAgentFallback, app.getName(), app.getVersion());
   app.on("second-instance", open);
+  // both can arrive before the app is ready, as the reason it was started
+  app.on("open-file", (event, path) => {
+    event.preventDefault();
+    take(path);
+  });
+  // a toyon: link asks for Toyon and names nothing to open: the window is the answer
+  app.on("open-url", (event) => {
+    event.preventDefault();
+    if (app.isReady()) open();
+  });
   // the app stays in the Dock with its window closed, as a Mac app does
   app.on("window-all-closed", () => {});
   app.on("activate", open);
   void app.whenReady().then(() => {
+    if (!placed()) {
+      app.quit();
+      return;
+    }
     guardSession(session.defaultSession, shells);
     installMenu();
     open();

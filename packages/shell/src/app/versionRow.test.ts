@@ -9,6 +9,7 @@ const update = (over: Partial<UpdateState> = {}): UpdateState => ({
   method: "npm",
   installing: false,
   failed: null,
+  blocked: null,
   restarting: null,
   ...over,
 });
@@ -70,8 +71,36 @@ describe("versionRow", () => {
       act: "update",
       busy: false,
     });
-    const npx = versionRow("0.2.0", "npx", update({ latest: "0.3.0", method: "npx" }), null, repos);
-    expect(npx.text).toContain("npx toyon@0.3.0");
+    const npx = versionRow(
+      "0.2.0",
+      "npx",
+      update({ latest: "0.3.0", method: "npx", blocked: "Run npx toyon@0.3.0 to use it" }),
+      null,
+      repos,
+    );
+    expect(npx.text).toBe("Toyon 0.3.0 is out. Run npx toyon@0.3.0 to use it");
+    // nothing here can install it, so a press asks again
+    expect(npx.act).toBe("check");
+  });
+
+  test("the Mac app names itself and where its updates come from", () => {
+    const row = versionRow("0.2.0", "app", null, null, repos, false, "https://github.com/toyon-dev/toyon/releases");
+    expect(row.text).toBe(
+      "Toyon 0.2.0, the Mac app. A newer version from github.com installs itself when nothing is busy. Press to check now",
+    );
+    expect(row.act).toBe("check");
+  });
+
+  test("the Mac app says what installs a newer version, in the daemon's words", () => {
+    const blocked = "The Mac app installs it when nothing is busy.";
+    const row = versionRow("0.2.0", "app", update({ latest: "0.3.0", method: "app", blocked }), null, repos);
+    expect(row).toMatchObject({ value: "0.3.0 out", text: `Toyon 0.3.0 is out. ${blocked}`, act: "check" });
+  });
+
+  test("an install that failed with no command to type offers only the press", () => {
+    const failed = { version: "0.3.0", line: "the restart was refused.", command: null };
+    const row = versionRow("0.2.0", "app", update({ method: "app", failed }), null, repos);
+    expect(row.text).toBe("Installing Toyon 0.3.0 stopped: the restart was refused. Press to try again");
   });
 
   test("an install waiting on a restart names it ready, and a press restarts", () => {

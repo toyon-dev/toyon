@@ -86,7 +86,7 @@ export function updateNotice(u: UpdateState | null): UpdateNotice | null {
     const why = u.failed.line.replace(/\.$/, "");
     return {
       word: "update failed",
-      text: `Installing Toyon ${u.failed.version} stopped: ${why}. To update by hand, run ${u.failed.command}`,
+      text: `Installing Toyon ${u.failed.version} stopped: ${why}.${u.failed.command ? ` To update by hand, run ${u.failed.command}` : ""}`,
       retry: true,
       busy: false,
     };

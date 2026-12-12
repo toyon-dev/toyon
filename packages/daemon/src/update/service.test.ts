@@ -60,20 +60,32 @@ function make(
     npxRegistry: start.npxRegistry ?? null,
     managedBy: start.managedBy ?? null,
     installed: async () => installed,
-    latest: async () => {
-      registryAsks++;
-      return { version: latest, registry: REGISTRY };
+    // npm's shape: a global install fetches by command, npx is told the command, and the Mac
+    // app is replaced from outside the daemon
+    source: {
+      name: async () => {
+        nameAsks++;
+        if (nameAsks <= (start.nameFails ?? 0)) throw new Error("npm: spawn failed");
+        return REGISTRY;
+      },
+      latest: async () => {
+        registryAsks++;
+        return { version: latest, registry: REGISTRY };
+      },
+      blocked: (v) =>
+        method === "npm" ? null : method === "app" ? "The Mac app installs it" : `Run npx toyon@${v} to use it`,
+      command: (v) => (method === "npm" ? `npm install -g toyon@${v}` : null),
+      install: async (v) => {
+        installs.push(["npm", "install", "-g", `toyon@${v}`]);
+        if (start.installFails) return { ok: false, line: "npm error code EACCES" };
+        installed = v;
+        return { ok: true, line: "added 4 packages" };
+      },
+      restart: method === "app" ? null : "toyon restart",
     },
-    registry: async () => {
-      nameAsks++;
-      if (nameAsks <= (start.nameFails ?? 0)) throw new Error("npm: spawn failed");
-      return REGISTRY;
-    },
-    command: (v) => (method === "npm" ? ["npm", "install", "-g", `toyon@${v}`] : null),
-    install: async (command) => {
+    run: async (command) => {
       installs.push(command);
       if (start.installFails) return { ok: false, line: "npm error code EACCES" };
-      installed = command.at(-1)?.split("@")[1] ?? null;
       return { ok: true, line: "added 4 packages" };
     },
     restarter: {
@@ -515,5 +527,49 @@ describe("readVersion", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("UpdateService: the Mac app, which is replaced from outside the daemon", () => {
+  test("a newer release is said with what installs it, and nothing is installed from here", async () => {
+    const { update, advance, installs, requests } = make({ latest: "0.3.0", method: "app" });
+    await update.check();
+    expect(update.get()).toMatchObject({ latest: "0.3.0", blocked: "The Mac app installs it", installing: false });
+    advance(10 * MIN);
+    await update.tick();
+    expect(installs).toEqual([]);
+    expect(requests()).toBe(0);
+    await expect(update.updateNow()).rejects.toThrow("The Mac app installs it");
+  });
+
+  test("once the app has put a version in place, the daemon restarts onto it when nothing is busy", async () => {
+    const { update, advance, install, installs, requests } = make({ method: "app" });
+    install("0.3.0");
+    await update.tick();
+    advance(2 * MIN);
+    await update.tick();
+    expect(installs).toEqual([]);
+    expect(requests()).toBe(1);
+  });
+
+  test("it restarts onto what is on disk while a later release is already listed", async () => {
+    // the app installed 0.3.0 and 0.4.0 came out since: waiting for 0.4.0 would leave old code
+    // running over new files until the app fetched it
+    const { update, advance, install, requests } = make({ latest: "0.4.0", method: "app" });
+    await update.check();
+    install("0.3.0");
+    await update.tick();
+    advance(2 * MIN);
+    await update.tick();
+    expect(requests()).toBe(1);
+  });
+
+  test("a restart that is refused has no command to offer", async () => {
+    const { update, advance, install } = make({ method: "app", refuse: "the bun Toyon runs on did not start" });
+    install("0.3.0");
+    await update.tick();
+    advance(2 * MIN);
+    await update.tick();
+    expect(update.get()).toMatchObject({ failed: { version: "0.3.0", command: null } });
   });
 });

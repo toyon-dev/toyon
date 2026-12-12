@@ -1,0 +1,11 @@
+#!/bin/sh
+# The git inside the Mac app, for a Mac that has none. This build of git can live anywhere, and
+# is told here where its own parts are: the programs behind its subcommands, the files a new
+# repository starts from, and its system-wide settings.
+here="$(cd "$(dirname "$0")" && pwd -P)"
+git="$here/../git"
+export GIT_EXEC_PATH="$git/libexec/git-core"
+export GIT_TEMPLATE_DIR="$git/share/git-core/templates"
+# a caller that named its own settings file keeps it
+[ -n "${GIT_CONFIG_SYSTEM:-}" ] || export GIT_CONFIG_SYSTEM="$git/etc/gitconfig"
+exec "$git/bin/git" "$@"

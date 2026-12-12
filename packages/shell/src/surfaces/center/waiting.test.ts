@@ -114,3 +114,28 @@ describe("what the centre says while it waits", () => {
     );
   });
 });
+
+describe("the Mac app", () => {
+  const down = { connected: false, heard: false, connectFailure: "down" as const };
+
+  test("its own window names what to press, and no terminal", () => {
+    expect(text({ ...down, macApp: true, appDaemon: true })).toBe(
+      "Toyon is not running.\nchoose Start Toyon in the Toyon menu",
+    );
+    expect(text({ ...down, connectFailure: "unauthorized", macApp: true })).toBe(
+      "this window is not signed in to the Toyon that is running.\nquit Toyon and open it again",
+    );
+    // a window with no token at all is the same trouble, said the same way
+    expect(text({ ...down, connectFailure: null, hasToken: false, macApp: true })).toContain(
+      "quit Toyon and open it again",
+    );
+  });
+
+  test("a browser tab on the app's Toyon is told to open the app", () => {
+    expect(text({ ...down, appDaemon: true })).toBe("Toyon is not running.\nopen Toyon to start it");
+  });
+
+  test("a Toyon from npm keeps the command", () => {
+    expect(text(down)).toContain("run `toyon`");
+  });
+});

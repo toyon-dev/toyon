@@ -80,3 +80,33 @@ jobs:
           npx toyon doctor
           npx toyon stop
           npx toyon logs -n 40
+
+  # The Mac app: the Electron half type-checked, a full bundle packed with the Toyon, bun and git
+  # it carries, and that bundle started from the bare environment a Mac gives an app. Signed ad
+  # hoc, with the hardened runtime on, so it runs under the rules a signed release does.
+  app:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # electron-builder is a Node program
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Electron itself, and what the bundle carries: fetched once per pin, not on every push
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~/.cache/toyon-app
+          key: app-${{ runner.arch }}-${{ hashFiles('bun.lock', 'packages/desktop/electron/bun.lock', 'scripts/desktop-pins.ts') }}
+      - run: bun install --frozen-lockfile
+      # outside the workspace, so the install above never downloads Electron
+      - run: bun install --frozen-lockfile
+        working-directory: packages/desktop/electron
+      - run: bun run typecheck:desktop
+      - run: bun scripts/desktop.ts pack --smoke --dir
+      - run: bun scripts/desktop-smoke.ts dist/desktop/out/mac-arm64/Toyon.app

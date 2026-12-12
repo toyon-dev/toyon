@@ -5,13 +5,40 @@ productName: Toyon
 directories:
   app: ../../../dist/desktop/app
   output: ../../../dist/desktop/out
+# the links a page or another app opens Toyon with
+protocols:
+  - name: Toyon
+    schemes: [toyon]
 asar: true
+afterPack: hooks/after-pack.cjs
 npmRebuild: false
 electronLanguages: [en]
+# What Electron's own binary will and will not do, set once in the binary before it is signed.
+# The app is never a way to run a script as Node, never loads its code from anywhere but its own
+# archive, and checks that archive against the hash in its Info.plist.
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  onlyLoadAppFromAsar: true
+  enableEmbeddedAsarIntegrityValidation: true
+  grantFileProtocolExtraPrivileges: false
 mac:
   category: public.app-category.developer-tools
   minimumSystemVersion: "13.0"
+  hardenedRuntime: true
+  # no assessment by Gatekeeper at build time: an ad hoc build never passes one, and a signed
+  # one is assessed after it is notarised
+  gatekeeperAssess: false
+  # each kind of program inside gets its own entitlements (hooks/sign.cjs)
+  sign: hooks/sign.cjs
   # the icon is drawn from the public mark by scripts/desktop.ts and named on the command line
   extendInfo:
+    # Finder's Open With for any file or folder, without becoming the default opener of anything
+    CFBundleDocumentTypes:
+      - CFBundleTypeName: Anything
+        CFBundleTypeRole: Editor
+        LSHandlerRank: Alternate
+        LSItemContentTypes: [public.item, public.folder]
     # what macOS shows under its own question the first time Toyon touches the local network
     NSLocalNetworkUsageDescription: Toyon uses the local network so your phone can open it, and to reach servers your projects run on other devices.

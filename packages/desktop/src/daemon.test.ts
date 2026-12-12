@@ -4,7 +4,7 @@ import { locateRuntime, readBuild } from "./runtime.ts";
 
 const release = readBuild({});
 const runtime = locateRuntime("/Applications/Toyon.app/Contents/Resources", release);
-const place = daemonPlace(release, "/Users/me");
+const place = daemonPlace(release, {}, "/Users/me");
 
 function world(
   over: Partial<{ up: Health | null; starts: boolean; says: string; files: Record<string, string>; live: number[] }>,
@@ -42,7 +42,15 @@ describe("daemonPlace", () => {
 
   test("a build from a checkout may have a daemon of its own", () => {
     const dev = readBuild({ toyon: { dev: { bun: "/b", cli: "/c", home: "/tmp/h", port: 4190 } } });
-    expect(daemonPlace(dev, "/Users/me")).toEqual({ home: "/tmp/h", port: 4190 });
+    expect(daemonPlace(dev, {}, "/Users/me")).toEqual({ home: "/tmp/h", port: 4190 });
+  });
+
+  test("the environment names another daemon the way it does for the CLI", () => {
+    expect(daemonPlace(release, { TOYON_HOME: "/tmp/h", TOYON_PORT: "7791" }, "/Users/me")).toEqual({
+      home: "/tmp/h",
+      port: 7791,
+    });
+    expect(daemonPlace(release, { TOYON_PORT: "not a port" }, "/Users/me").port).toBe(4141);
   });
 });
 
@@ -58,6 +66,7 @@ describe("cliEnv", () => {
       PATH: "/usr/bin",
       HOME: "/Users/me",
       TOYON_BUNDLE_BIN: "/Applications/Toyon.app/Contents/Resources/bin",
+      TOYON_APP_UNSIGNED: "1",
     });
   });
 
@@ -65,8 +74,18 @@ describe("cliEnv", () => {
     const dev = readBuild({
       toyon: { dev: { bun: "/b", cli: "/c", home: "/tmp/h", port: 4190, agentsFrom: "/Users/me/.toyon/agents" } },
     });
-    const env = cliEnv({}, locateRuntime("/r", dev), daemonPlace(dev, "/Users/me"), dev);
-    expect(env).toEqual({ TOYON_HOME: "/tmp/h", TOYON_PORT: "4190", TOYON_AGENTS_FROM: "/Users/me/.toyon/agents" });
+    const env = cliEnv({}, locateRuntime("/r", dev), daemonPlace(dev, {}, "/Users/me"), dev);
+    expect(env).toEqual({
+      TOYON_HOME: "/tmp/h",
+      TOYON_PORT: "4190",
+      TOYON_AGENTS_FROM: "/Users/me/.toyon/agents",
+      TOYON_APP_UNSIGNED: "1",
+    });
+  });
+
+  test("a build signed with a Developer ID is not marked as one that stays as it is", () => {
+    const signed = readBuild({ toyon: { signed: true } });
+    expect(cliEnv({}, runtime, place, signed).TOYON_APP_UNSIGNED).toBeUndefined();
   });
 });
 
@@ -75,7 +94,13 @@ describe("DaemonLink.ensure", () => {
 
   test("a daemon that answers is used as it is", async () => {
     const w = world({ up: { ok: true, version: "0.30.0", branded: true }, files: token });
-    expect(await w.link.ensure()).toEqual({ ok: true, url: "http://toyon.localhost/#token=abc123", version: "0.30.0" });
+    expect(await w.link.ensure()).toEqual({ ok: true, url: "http://toyon.localhost/#token=abc123", other: "0.30.0" });
+    expect(w.ran).toEqual([]);
+  });
+
+  test("the app's own daemon, found running, is nobody else's", async () => {
+    const w = world({ up: { ok: true, version: "0.31.0", install: "app" }, files: token });
+    expect(await w.link.ensure()).toMatchObject({ ok: true, other: null });
     expect(w.ran).toEqual([]);
   });
 
@@ -84,7 +109,7 @@ describe("DaemonLink.ensure", () => {
     expect(await w.link.ensure()).toEqual({
       ok: true,
       url: "http://toyon.localhost:4141/#token=abc123",
-      version: null,
+      other: null,
     });
     expect(w.ran).toEqual([
       [

@@ -3,12 +3,23 @@
 
 import type { InstallMethod } from "./model.ts";
 
+/** Inside the Mac app's bundle: its packed Toyon, or the `toyon` command beside its tools. Tested
+ * first, since the packed Toyon keeps npm's layout and so has a node_modules of its own. */
+const APP_BUNDLE = /\.app\/Contents\/Resources\/(toyon|bin)\//;
+
+/** the Mac app's bundle a path sits in, or null for a path outside one */
+export function appBundleOf(path: string): string | null {
+  const at = path.replaceAll("\\", "/").search(/\.app\/Contents\/Resources\//);
+  return at === -1 ? null : path.slice(0, at + ".app".length);
+}
+
 /** Read from where the installed package.json sits. npm keeps global packages under a
  * node_modules in its prefix, bun under .bun/install/global, and npx runs a copy out of its own
  * cache, which a newer version never replaces. */
 export function installMethod(packageJson: string | null): InstallMethod {
   if (!packageJson) return "none";
   const p = packageJson.replaceAll("\\", "/");
+  if (APP_BUNDLE.test(p)) return "app";
   if (p.includes("/_npx/")) return "npx";
   if (p.includes("/.bun/install/global/")) return "bun";
   if (p.includes("/node_modules/toyon/")) return "npm";
@@ -41,7 +52,10 @@ export function restartCommand(
   version: string,
   onPath: InstallMethod = "none",
   registry: string | null = null,
+  bundle: string | null = null,
 ): string {
+  // the Mac app puts no `toyon` on PATH: the command is the one inside its bundle
+  if (method === "app") return `${bundle ?? "/Applications/Toyon.app"}/Contents/Resources/bin/toyon restart`;
   if (method !== "npx") return "toyon restart";
   const install = installCommand(onPath, version);
   if (!install) return `npx toyon@${version} restart`;

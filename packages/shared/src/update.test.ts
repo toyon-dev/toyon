@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { globalInstallCommand, installCommand, installMethod, newer, registryHost, restartCommand } from "./update.ts";
+import {
+  appBundleOf,
+  globalInstallCommand,
+  installCommand,
+  installMethod,
+  newer,
+  registryHost,
+  restartCommand,
+} from "./update.ts";
 
 describe("installMethod", () => {
   test("reads the install from where the package sits", () => {
@@ -85,5 +93,32 @@ describe("newer", () => {
   test("anything that is not a version is never newer", () => {
     expect(newer("latest", "0.2.0")).toBe(false);
     expect(newer("0.3.0", "")).toBe(false);
+  });
+});
+
+describe("the Mac app", () => {
+  const app = "/Applications/Toyon.app/Contents/Resources";
+
+  test("is read from the bundle its packed Toyon and its toyon command sit in", () => {
+    expect(installMethod(`${app}/toyon/package.json`)).toBe("app");
+    expect(installMethod(`${app}/bin/toyon`)).toBe("app");
+    // npm's layout inside the bundle is still the app, and a helper bundle elsewhere is not
+    expect(installMethod(`${app}/toyon/node_modules/toyon/package.json`)).toBe("app");
+    expect(installMethod("/Users/a/.toyon/Toyon.app/Contents/Resources/launch.sh")).toBe("none");
+  });
+
+  test("its bundle is found from any path inside it", () => {
+    expect(appBundleOf(`${app}/toyon/package.json`)).toBe("/Applications/Toyon.app");
+    expect(appBundleOf("/Users/a/Applications/Toyon.app/Contents/Resources/bin/toyon")).toBe(
+      "/Users/a/Applications/Toyon.app",
+    );
+    expect(appBundleOf("/usr/local/lib/node_modules/toyon/package.json")).toBeNull();
+  });
+
+  test("installs nothing by command, and restarts through the command inside the bundle", () => {
+    expect(installCommand("app", "0.9.0")).toBeNull();
+    expect(restartCommand("app", "0.9.0", "none", null, "/Users/a/Applications/Toyon.app")).toBe(
+      "/Users/a/Applications/Toyon.app/Contents/Resources/bin/toyon restart",
+    );
   });
 });

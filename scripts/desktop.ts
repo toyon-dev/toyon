@@ -3,7 +3,9 @@
 //
 //   bun scripts/desktop.ts main              the main process, bundled into dist/desktop/app
 //   bun scripts/desktop.ts dev  [dev flags]  that, run under the installed Electron, unpackaged
-//   bun scripts/desktop.ts pack [flags]      that, packed into dist/desktop/out by electron-builder
+//   bun scripts/desktop.ts resources         what a release carries beside Electron: the packed
+//                                            Toyon, bun, git and the rest, in dist/desktop/resources
+//   bun scripts/desktop.ts pack [flags]      all of it, packed into dist/desktop/out by electron-builder
 //
 // --dev      a build that runs this checkout's CLI under this bun, in place of a bundled Toyon,
 //            under a bundle id of its own
@@ -14,6 +16,7 @@
 // --smoke    a build for the smoke test: a debugging port is allowed, and its window stays hidden
 // --dir      pack the .app alone, with no disk image or archive
 // --arch A   arm64 or x64; this machine's when not given
+// --no-pack  (resources, pack) use the Toyon already packed in packages/cli/dist, and build none
 //
 // Electron lives in packages/desktop/electron, a folder outside the workspace with its own
 // lockfile, so an install of the repository never downloads it. Install it there first.
@@ -24,6 +27,8 @@ import { join, resolve } from "node:path";
 import { APP_BUNDLE_ID, APP_DEV_BUNDLE_ID } from "../packages/shared/src/daemon.ts";
 import cli from "../packages/cli/package.json" with { type: "json" };
 import type { Build } from "../packages/desktop/src/runtime.ts";
+import type { Arch } from "./desktop-pins.ts";
+import { assemble } from "./desktop-resources.ts";
 
 const root = resolve(import.meta.dir, "..");
 const electronDir = join(root, "packages", "desktop", "electron");
@@ -148,14 +153,29 @@ async function dev(): Promise<void> {
   process.exitCode = await run(electron, [appDir], root);
 }
 
-async function pack(): Promise<void> {
-  // A release carries its own bun and the packed CLI inside the bundle, and nothing puts them
-  // there yet: the app would open and fail to start Toyon.
-  if (!flag("dev")) fail("only a --dev pack can run so far: a release needs the bundled bun and CLI, which are not built yet");
-  needElectron();
-  await main();
+function archOf(): Arch {
   const arch = value("arch") ?? (process.arch === "arm64" ? "arm64" : "x64");
   if (arch !== "arm64" && arch !== "x64") fail(`--arch is arm64 or x64, not ${arch}`);
+  return arch;
+}
+
+/** the folder electron-builder copies into the bundle's Resources, filled for one chip */
+async function resources(arch: Arch): Promise<string> {
+  if (!flag("no-pack")) {
+    // the packed Toyon is the npm package's own dist, built the way a publish builds it
+    if ((await run(process.execPath, [join(root, "scripts", "pack.ts")], root)) !== 0) fail("the pack did not finish");
+  }
+  const out = join(root, "dist", "desktop", "resources", arch);
+  await assemble({ root, out }, arch);
+  return out;
+}
+
+async function pack(): Promise<void> {
+  needElectron();
+  const arch = archOf();
+  // a build from a checkout runs the checkout, and carries none of what a release does
+  const carried = flag("dev") ? null : await resources(arch);
+  await main();
   const args = [
     "--config",
     "electron-builder.yml",
@@ -166,10 +186,11 @@ async function pack(): Promise<void> {
     "never",
     `-c.appId=${flag("dev") ? APP_DEV_BUNDLE_ID : APP_BUNDLE_ID}`,
     // Signed ad hoc: Apple silicon runs nothing unsigned, and no certificate is needed for it.
+    // The hardened runtime is on all the same, so this build runs under the rules a signed one will.
     "-c.mac.identity=-",
-    "-c.mac.hardenedRuntime=false",
     "-c.mac.notarize=false",
     `-c.mac.icon=${await icon()}`,
+    ...(carried ? [`-c.extraResources.from=${carried}`, "-c.extraResources.to=."] : []),
   ];
   // the Electron already installed here, when it is this machine's kind: nothing more to download
   const dist = join(electronDir, "node_modules", "electron", "dist");
@@ -177,6 +198,8 @@ async function pack(): Promise<void> {
   const code = await run(join(electronDir, "node_modules", ".bin", "electron-builder"), args, electronDir, {
     // no certificate is looked for in the keychain: this build is ad hoc on every machine
     CSC_IDENTITY_AUTO_DISCOVERY: "false",
+    // read by hooks/sign.cjs: with no team to its name, Electron's own programs need one check off
+    TOYON_SIGN_ADHOC: "1",
   });
   if (code !== 0) fail("electron-builder did not finish");
   console.log(`desktop: ${join(outDir, `mac${arch === "arm64" ? "-arm64" : ""}`, "Toyon.app")}`);
@@ -189,9 +212,12 @@ switch (verb) {
   case "dev":
     await dev();
     break;
+  case "resources":
+    await resources(archOf());
+    break;
   case "pack":
     await pack();
     break;
   default:
-    fail("usage: bun scripts/desktop.ts <main|dev|pack> [--dev] [--smoke] [--dir] [--arch arm64|x64]");
+    fail("usage: bun scripts/desktop.ts <main|dev|resources|pack> [--dev] [--smoke] [--dir] [--arch arm64|x64]");
 }

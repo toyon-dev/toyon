@@ -14,7 +14,6 @@ import {
   describeManaged,
   FD_LIMIT_LOW,
   fdLimitLine,
-  installCommand,
   installMethod,
   previewsLine,
 } from "@toyon/shared";
@@ -77,7 +76,8 @@ import { FrameListener, frameHandler, frameOriginFor } from "./server/frames.ts"
 import { Interest } from "./server/interest.ts";
 import { startServer } from "./server/ws.ts";
 import { ThemeStore } from "./themes/store.ts";
-import { latestVersion, npmRegistry, runInstall } from "./update/infra.ts";
+import { appSource } from "./update/app.ts";
+import { npmSource, runInstall } from "./update/infra.ts";
 import { readVersion } from "./update/installed.ts";
 import { UpdateService } from "./update/service.ts";
 import { BackendShare } from "./worktrees/backend.ts";
@@ -509,10 +509,9 @@ const update = new UpdateService({
   npxRegistry: process.env.npm_config_registry ?? null,
   restarter,
   installed: async () => (installedPackage ? readVersion(installedPackage) : null),
-  latest: latestVersion,
-  registry: npmRegistry,
-  command: (version) => installCommand(method, version),
-  install: runInstall,
+  // the Mac app replaces itself; every other install goes through npm
+  source: method === "app" ? appSource(pkg.version, process.env.TOYON_APP_UNSIGNED !== "1") : npmSource(method),
+  run: runInstall,
   busy: () => runtime.anyBusy(),
   // for whoever runs the machine: a company that vets what installs turns this off for everyone,
   // by policy or by the environment variable

@@ -13,6 +13,11 @@
 //
 // A copy started with npx is the one that cannot do any of this: npx runs what it was handed and
 // leaves no `toyon` behind. It is offered the global install instead, through the same install.
+//
+// Where a newer Toyon comes from, and what puts it in place, is the source's (`UpdateSource`): npm
+// for an npm or bun install, GitHub's releases for the Mac app. A source that cannot put a version
+// in place itself says why (`blocked`), and the daemon then only restarts onto what it finds on
+// disk: an npx copy never changes under it, and the Mac app is replaced by the app itself.
 
 import {
   type GlobalInstall,
@@ -42,6 +47,23 @@ const RETRY_AFTER_MS = 24 * 60 * 60_000;
  * the version is readable seconds before the install is whole */
 const INSTALL_SETTLE_MS = 60_000;
 
+/** Where a newer Toyon comes from for one kind of install, and what puts it in place. */
+export interface UpdateSource {
+  /** what updates come from, as npm's config or a URL names it, without asking it for anything */
+  name: () => Promise<string>;
+  /** the newest version it has, null when it has none or does not answer, and which source that was */
+  latest: () => Promise<{ version: string | null; registry: string }>;
+  /** why this install cannot put `version` in place itself, as the sentence a person reads; null
+   * where it can */
+  blocked: (version: string) => string | null;
+  /** what a person types to install `version` by hand; null where there is nothing to type */
+  command: (version: string) => string | null;
+  /** put `version` in place: whether it worked, and the last line worth reading */
+  install: (version: string) => Promise<{ ok: boolean; line: string }>;
+  /** what a person types to restart the daemon by hand; null where there is no command to type */
+  restart: string | null;
+}
+
 export interface UpdateDeps {
   hub: Hub;
   state: Pick<StateStore, "updateFailed" | "setUpdateFailed" | "globalInstallAnswered" | "answerGlobalInstall">;
@@ -58,14 +80,10 @@ export interface UpdateDeps {
   managedBy: "policy" | "env" | null;
   /** the version installed on disk; null when it cannot be read, or there is no install to read */
   installed: () => Promise<string | null>;
-  /** the newest version the machine's registry has, null when it has none or does not answer, and
-   * which registry that was */
-  latest: () => Promise<{ version: string | null; registry: string }>;
-  /** the registry npm is set up for, without asking it anything */
-  registry: () => Promise<string>;
-  /** the command that installs a version, or null where this install cannot update itself */
-  command: (version: string) => string[] | null;
-  install: (command: string[]) => Promise<{ ok: boolean; line: string }>;
+  source: UpdateSource;
+  /** run a command to its end, for the npx start's global install: whether it worked, and the
+   * last line worth reading */
+  run: (command: string[]) => Promise<{ ok: boolean; line: string }>;
   restarter: Pick<Restarter, "request" | "waitingOn" | "working">;
   /** a turn, a queued prompt or a command anywhere */
   busy: () => boolean;
@@ -185,7 +203,7 @@ export class UpdateService {
   async registry(): Promise<string | null> {
     if (this.d.method === "none" || this.d.managedBy) return null;
     if (this.registryName !== null) return this.registryName;
-    this.registryAsk ??= this.d.registry();
+    this.registryAsk ??= this.d.source.name();
     try {
       this.registryName = await this.registryAsk;
     } catch (e) {
@@ -204,7 +222,7 @@ export class UpdateService {
   }
 
   private async ask(): Promise<UpdateCheck> {
-    const answer = await this.d.latest();
+    const answer = await this.d.source.latest();
     this.registryName = answer.registry;
     if (answer.version === null) {
       this.unreachable = answer.registry;
@@ -221,9 +239,10 @@ export class UpdateService {
   async updateNow(): Promise<void> {
     this.refuseManaged();
     const target = this.target();
-    if (target === null) throw new UserError("Toyon is up to date");
-    if (this.needsInstall() && this.d.command(target) === null) {
-      throw new UserError(`Run npx toyon@${target} to use it`);
+    if (target === null) {
+      // a newer one is out and this install cannot fetch it: say what does, not that all is well
+      const blocked = this.latest === null ? null : this.d.source.blocked(this.latest);
+      throw new UserError(blocked ?? "Toyon is up to date");
     }
     this.failed = null;
     this.wanted = true;
@@ -241,12 +260,12 @@ export class UpdateService {
   async checkNow(): Promise<UpdateCheck> {
     this.refuseManaged();
     if (this.d.method === "none") {
-      const answer = await this.d.latest();
+      const answer = await this.d.source.latest();
       return { registry: answer.registry, latest: answer.version };
     }
     const answer = await this.ask();
     const target = this.target();
-    if (target !== null && !this.wanted && !(this.needsInstall() && this.d.command(target) === null)) {
+    if (target !== null && !this.wanted) {
       this.failed = null;
       this.wanted = true;
       // not awaited: the answer leaves before the install, which the chip then follows in `update`
@@ -274,7 +293,7 @@ export class UpdateService {
     const command = globalInstallCommand(this.d.running, this.d.npxRegistry);
     this.setGlobal({ state: "installing" });
     log.info("update", `installing globally: ${command.join(" ")}`);
-    const r = await this.d.install(command);
+    const r = await this.d.run(command);
     if (!r.ok) {
       log.warn("update", `installing globally failed: ${r.line}`);
       this.setGlobal({ state: "failed", line: r.line, command: command.join(" ") });
@@ -316,6 +335,7 @@ export class UpdateService {
       method: this.d.method,
       installing: this.installing,
       failed: this.failed,
+      blocked: this.latest === null ? null : this.d.source.blocked(this.latest),
       restarting,
     };
   }
@@ -339,7 +359,6 @@ export class UpdateService {
     if (this.wanted || this.installing || this.d.managedBy) return;
     const target = this.target();
     if (target === null) return;
-    if (this.needsInstall() && this.d.command(target) === null) return;
     const failed = this.d.state.updateFailed;
     if (failed?.version === target && this.now() - failed.at < RETRY_AFTER_MS) return;
     if (this.d.busy()) {
@@ -352,9 +371,14 @@ export class UpdateService {
     await this.proceed();
   }
 
-  /** what an update goes to: the registry's newest when it is past what is installed, else the install */
+  /** What an update goes to: the source's newest when it is past what is installed and this
+   * install can put it in place, else what is installed. Where the newest cannot be fetched from
+   * here, the version already on disk is still worth restarting onto: the Mac app replaces itself
+   * with one release while a later one is already out, and a daemon that waited for that later
+   * one would run old code over new files until it arrived. */
   private target(): string | null {
-    if (this.latest && (this.installed === null || newer(this.latest, this.installed))) return this.latest;
+    const ahead = this.latest !== null && (this.installed === null || newer(this.latest, this.installed));
+    if (this.latest !== null && ahead && this.d.source.blocked(this.latest) === null) return this.latest;
     return this.installed;
   }
 
@@ -371,16 +395,16 @@ export class UpdateService {
       return;
     }
     const target = this.target();
-    const command = target === null ? null : this.d.command(target);
-    if (target !== null && command !== null && this.needsInstall()) {
+    if (target !== null && this.needsInstall()) {
+      const command = this.d.source.command(target);
       this.installing = true;
       this.announce();
-      log.info("update", `installing ${target}: ${command.join(" ")}`);
-      const r = await this.d.install(command);
+      log.info("update", `installing ${target}${command ? `: ${command}` : ""}`);
+      const r = await this.d.source.install(target);
       this.installing = false;
       if (!r.ok) {
         this.wanted = false;
-        this.failed = { version: target, line: r.line, command: command.join(" ") };
+        this.failed = { version: target, line: r.line, command };
         this.d.state.setUpdateFailed({ version: target, at: this.now() });
         log.warn("update", `installing ${target} failed: ${r.line}`);
         this.announce();
@@ -391,7 +415,7 @@ export class UpdateService {
     this.wanted = false;
     const refused = await this.d.restarter.request();
     if (refused) {
-      this.failed = { version: target ?? this.d.running, line: refused, command: "toyon restart" };
+      this.failed = { version: target ?? this.d.running, line: refused, command: this.d.source.restart };
       log.warn("update", `restart refused: ${refused}`);
     }
     this.announce();

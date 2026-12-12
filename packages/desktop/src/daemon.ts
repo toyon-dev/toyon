@@ -16,6 +16,8 @@ export interface Health {
   pid?: number;
   /** the daemon bound the portless name, so the shell is at it */
   branded?: boolean;
+  /** how that Toyon was installed: "app" for one a Mac app started from its own bundle */
+  install?: string;
 }
 
 export interface DaemonInfra {
@@ -34,12 +36,15 @@ export interface Place {
   port: number;
 }
 
-/** A build from a checkout may name a home and a port of its own; otherwise the daemon is the one
- * every `toyon` on this machine means. */
-export function daemonPlace(build: Build, homedir: string): Place {
+/** A build from a checkout may name a home and a port of its own. Otherwise they are read as the
+ * CLI reads them, from TOYON_HOME and TOYON_PORT, so the app and the command it runs always mean
+ * the same daemon; an app opened from Finder has neither set, and means the one every `toyon` on
+ * the machine means. */
+export function daemonPlace(build: Build, env: Env, homedir: string): Place {
+  const port = Number(env.TOYON_PORT);
   return {
-    home: build.dev?.home ?? join(homedir, ".toyon"),
-    port: build.dev?.port ?? DAEMON_DEFAULT_PORT,
+    home: build.dev?.home ?? env.TOYON_HOME ?? join(homedir, ".toyon"),
+    port: build.dev?.port ?? (Number.isInteger(port) && port > 0 ? port : DAEMON_DEFAULT_PORT),
   };
 }
 
@@ -53,13 +58,18 @@ export function cliEnv(env: Env, runtime: Runtime, place: Place, build: Build): 
     out[k] = v;
   }
   if (runtime.bundleBin) out.TOYON_BUNDLE_BIN = runtime.bundleBin;
+  // read by the daemon, so its version row says this copy stays as it is: the app's updater
+  // takes a newer copy only from the developer who signed the one running
+  if (!build.signed) out.TOYON_APP_UNSIGNED = "1";
   if (build.dev?.home) out.TOYON_HOME = place.home;
   if (build.dev?.port) out.TOYON_PORT = String(place.port);
   if (build.dev?.agentsFrom) out.TOYON_AGENTS_FROM = build.dev.agentsFrom;
   return out;
 }
 
-export type Started = { ok: true; url: string; version: string | null } | { ok: false; why: string };
+/** `other`: a Toyon was already running and it is not the app's own (one from npm, say), named
+ * by its version; null for the app's own, started now or found */
+export type Started = { ok: true; url: string; other: string | null } | { ok: false; why: string };
 
 export class DaemonLink {
   /** where the app itself asks the daemon things: Node does not resolve *.localhost names */
@@ -95,7 +105,7 @@ export class DaemonLink {
       return {
         ok: true,
         url: shellUrl(token, running.branded === true, this.place.port),
-        version: running.version ?? null,
+        other: running.install === "app" ? null : (running.version ?? "unknown"),
       };
     }
     // the CLI owns the log file, the detached spawn and the wait for the first answer
@@ -103,7 +113,7 @@ export class DaemonLink {
     if (!r.ok) return { ok: false, why: lastLine(r.stderr) ?? lastLine(r.stdout) ?? "Toyon did not start" };
     const url = lastLine(r.stdout);
     if (!url || !this.signedIn(url)) return { ok: false, why: "the toyon command did not say where Toyon is" };
-    return { ok: true, url, version: null };
+    return { ok: true, url, other: null };
   }
 
   /** an address the window may load as the shell: one of this daemon's origins, with its token */

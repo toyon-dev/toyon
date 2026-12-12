@@ -2749,6 +2749,7 @@ describe("streams and notices", () => {
       method: "npm",
       installing: false,
       failed: null,
+      blocked: null,
       restarting: null,
     } as const;
     const s = run([hello(), server({ t: "update", update })]);

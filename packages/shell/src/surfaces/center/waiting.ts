@@ -40,6 +40,18 @@ const FOREIGN: Record<ConnectFailure | "probing", (machine: string) => string> =
 
 const NO_TOKEN = "no access token for this address.\nrun `toyon` or `toyon open` in your repo to get a signed-in page";
 
+/** The same, in the Mac app's own window. There is no terminal in this picture: the app started
+ * Toyon and starts it again after a crash, so what is left to say is what the person can press. */
+const IN_APP: Record<ConnectFailure | "probing", string> = {
+  probing: CONNECT.probing,
+  down: "Toyon is not running.\nchoose Start Toyon in the Toyon menu",
+  blocked: "Toyon is running, but this window did not connect to it.\na proxy or VPN is the usual cause",
+  unauthorized: "this window is not signed in to the Toyon that is running.\nquit Toyon and open it again",
+};
+
+/** a browser tab on a Toyon the Mac app installed: the person has the app, and no `toyon` command */
+const APP_DOWN = "Toyon is not running.\nopen Toyon to start it";
+
 export type Waiting = {
   connected: boolean;
   /** the bootstrap fetch answered, so the daemon is up and the socket is a moment away */
@@ -63,13 +75,26 @@ export type Waiting = {
   treeEmpty: boolean;
   /** on an empty main, the worktree the project was started in: main has none of it until it lands */
   landsFrom: string | null;
+  /** this page is the Mac app's own window */
+  macApp?: boolean;
+  /** the Toyon this page was served by is the Mac app's, whatever window the page is in */
+  appDaemon?: boolean;
 };
 
 /** the part of the wait that is about the connection and not the project: what either frame says,
  * since a phone in a pocket loses its socket far more often than a laptop does */
 export type Connection = Pick<
   Waiting,
-  "connected" | "heard" | "standing" | "connectFailure" | "hasToken" | "projectChord" | "title" | "machine"
+  | "connected"
+  | "heard"
+  | "standing"
+  | "connectFailure"
+  | "hasToken"
+  | "projectChord"
+  | "title"
+  | "machine"
+  | "macApp"
+  | "appDaemon"
 >;
 
 /** the sentence while the socket is down or nothing is open, or null once there is a project to
@@ -82,6 +107,8 @@ export function connectionText(w: Connection): Said | null {
     // still trying, with no failure named yet: the one connection line that is a wait
     const probing = w.connectFailure === null;
     if (w.machine) return said(FOREIGN[w.connectFailure ?? "probing"](w.machine), probing);
+    if (w.macApp) return said(w.hasToken ? IN_APP[w.connectFailure ?? "probing"] : IN_APP.unauthorized, probing);
+    if (w.appDaemon && w.hasToken && w.connectFailure === "down") return said(APP_DOWN);
     return w.hasToken ? said(CONNECT[w.connectFailure ?? "probing"], probing) : said(NO_TOKEN);
   }
   // before hello there is nothing to say: the rows are about to arrive and a sentence would flash

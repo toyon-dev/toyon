@@ -273,9 +273,9 @@ export interface SelfState {
 }
 
 /** How this Toyon was installed, which decides whether it can install its own update: a global npm
- * or bun install can, an npx copy can only say how, and a source tree or a deployed image never
- * looks. */
-export type InstallMethod = "npm" | "bun" | "npx" | "none";
+ * or bun install can, an npx copy can only say how, the Mac app is replaced by the app itself
+ * while the daemon restarts onto what it finds, and a source tree or a deployed image never looks. */
+export type InstallMethod = "npm" | "bun" | "npx" | "app" | "none";
 
 /** Toyon's own version against what is installed and what is out, and an update under way. An
  * install replaces the package's files under a daemon that keeps running the code it started with,
@@ -290,8 +290,11 @@ export interface UpdateState {
   method: InstallMethod;
   /** an install is running */
   installing: boolean;
-  /** the last install stopped: the version, the last line it printed, and the command to run by hand */
-  failed: { version: string; line: string; command: string } | null;
+  /** the last install stopped: the version, the last line it printed, and the command to run by
+   * hand, null where there is none to type */
+  failed: { version: string; line: string; command: string | null } | null;
+  /** a newer version is out and this install cannot put it in place itself: why, as a sentence */
+  blocked: string | null;
   /** a restart was asked for and waits on these chats to finish replying; empty once it is under
    * way, null when nobody asked */
   restarting: string[] | null;

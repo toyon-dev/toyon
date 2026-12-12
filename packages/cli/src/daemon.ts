@@ -8,6 +8,7 @@ import { join } from "node:path";
 import {
   DAEMON_DEFAULT_PORT,
   DAEMON_FILES,
+  type InstallMethod,
   newer,
   shellOrigins as originsFor,
   type RemoteView,
@@ -53,6 +54,10 @@ export interface Health {
   agents?: { id: string; installed: string | null; pinned: string; error?: string; held?: true }[];
   /** the managed policy the daemon booted under: where it came from, and a hash of it */
   managed?: { source: string | null; hash: string | null };
+  /** how the running daemon was installed */
+  install?: InstallMethod;
+  /** a chat is replying or an install is under way */
+  busy?: boolean;
 }
 
 /** null when nothing answers on the port within a second */

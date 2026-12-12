@@ -1,0 +1,8 @@
+#!/bin/sh
+# The `toyon` command inside the Mac app: the packed CLI, run under the bundle's own bun. The app
+# puts no command on PATH, so this is what `toyon` means in Toyon's own terminal, where this
+# folder is on PATH, and what a person runs by its full path anywhere else.
+here="$(cd "$(dirname "$0")" && pwd -P)"
+# the bundle's tools (this folder), for the daemon this may start to fall back on
+export TOYON_BUNDLE_BIN="$here"
+exec "$here/bun" "$here/../toyon/dist/cli.js" "$@"

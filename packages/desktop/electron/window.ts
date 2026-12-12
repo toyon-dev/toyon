@@ -1,8 +1,10 @@
 // The Mac app's one window, and what a page in it may do. The window shows the shell at the top
 // and nothing else; the shell frames previews of the person's own apps, which are untrusted.
 
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, Menu, type Session, shell, type WebContents } from "electron";
+import { freeName } from "../src/downloads.ts";
 import { classify } from "../src/origins.ts";
 import { allowsPermission, asker, onNavigate, onOpen } from "../src/policy.ts";
 
@@ -94,4 +96,17 @@ export function guardSession(session: Session, shells: readonly string[]): void 
   session.setPermissionRequestHandler((_contents, permission, done, details) =>
     done(allowsPermission(permission, asker(classify(details.requestingUrl, shells), details.isMainFrame))),
   );
+  // A download goes to the Downloads folder under a name no file there has, as a browser's does,
+  // and the Dock says when it is there. Left alone, Electron would stop and ask where to put it.
+  session.on("will-download", (_event, item) => {
+    const folder = app.getPath("downloads");
+    const file = join(
+      folder,
+      freeName(item.getFilename(), (name) => existsSync(join(folder, name))),
+    );
+    item.setSavePath(file);
+    item.once("done", (_done, state) => {
+      if (state === "completed") app.dock?.downloadFinished(file);
+    });
+  });
 }

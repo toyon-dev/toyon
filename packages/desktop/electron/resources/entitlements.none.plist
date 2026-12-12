@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- For git, ripgrep and the terminal library: plain programs that compile nothing as they run
+     and load nothing of anyone else's, so they ask the hardened runtime for nothing. -->
+<plist version="1.0">
+<dict/>
+</plist>

@@ -223,6 +223,11 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     costs: s.idle.costs(),
     /** whether updates are off for the machine, or the registry has no toyon: doctor says so */
     updates: s.update.status(),
+    /** how this Toyon was installed: a page reads it before it has a token, and the Mac app's
+     * smoke test checks that the daemon it started is the bundle's own */
+    install: s.update.install(),
+    /** a chat is replying or an install is under way: the Mac app replaces itself only when not */
+    busy: s.runtime.anyBusy() || s.update.get()?.installing === true,
     /** the adapter versions on disk beside the pinned ones: doctor names an upgrade that failed */
     agents: s.agents.adapters(),
     sockets: [...sockets].map(

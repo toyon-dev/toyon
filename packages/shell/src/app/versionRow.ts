@@ -38,6 +38,8 @@ const installText = (install: InstallMethod, registry: string | null): string =>
       return `installed with ${install}. A newer version from ${from} installs itself when nothing is busy; press to check now and install one if it is out`;
     case "npx":
       return `run with npx, which fetches the newest version from ${from} itself. Press to check for one now`;
+    case "app":
+      return `the Mac app. A newer version from ${from} installs itself when nothing is busy. Press to check now`;
     case "none":
       return "run from a checkout, which does not update itself. Press to check for a newer release";
   }
@@ -81,7 +83,9 @@ function checkedRow(version: string, install: InstallMethod, registry: string | 
         ? "This copy runs from a checkout, so pull to get it"
         : install === "npx"
           ? `This copy runs with npx, so run npx toyon@${check.latest} to use it`
-          : "It installs once no chat is replying";
+          : install === "app"
+            ? "The Mac app installs it when nothing is busy"
+            : "It installs once no chat is replying";
     return { ...row, value: `${check.latest} out`, text: `Toyon ${check.latest} is out. ${how}` };
   }
   return {
@@ -123,9 +127,11 @@ export function versionRow(
     }
     if (update.failed) {
       const why = update.failed.line.replace(/\.$/, "");
+      // an install with no command of its own (the Mac app) has nothing to type in its place
+      const byHand = update.failed.command ? `, or run ${update.failed.command}` : "";
       return {
         value: `${update.running} update failed`,
-        text: `Installing Toyon ${update.failed.version} stopped: ${why}. Press to try again, or run ${update.failed.command}`,
+        text: `Installing Toyon ${update.failed.version} stopped: ${why}. Press to try again${byHand}`,
         act: "update",
         busy: false,
       };
@@ -139,12 +145,18 @@ export function versionRow(
       };
     }
     if (update.latest) {
+      // a copy that cannot fetch it itself says what does, and a press can only ask again
+      if (update.blocked) {
+        return {
+          value: `${update.latest} out`,
+          text: `Toyon ${update.latest} is out. ${update.blocked}`,
+          act: "check",
+          busy: false,
+        };
+      }
       return {
         value: `${update.latest} out`,
-        text:
-          update.method === "npx"
-            ? `Toyon ${update.latest} is out. This copy runs with npx, so run npx toyon@${update.latest} to use it`
-            : `Toyon ${update.latest} is out and installs when nothing is busy; press to install now`,
+        text: `Toyon ${update.latest} is out and installs when nothing is busy; press to install now`,
         act: "update",
         busy: false,
       };

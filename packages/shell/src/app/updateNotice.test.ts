@@ -9,6 +9,7 @@ const state = (over: Partial<UpdateState> = {}): UpdateState => ({
   method: "npm",
   installing: false,
   failed: null,
+  blocked: null,
   restarting: null,
   ...over,
 });

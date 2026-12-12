@@ -3,10 +3,12 @@
 // toyon made are the person's work and stay, said in so many words. The npm package itself is
 // npm's to remove.
 
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
-import { DAEMON_FILES, LSREGISTER } from "@toyon/shared";
+import { APP_BUNDLE_ID, DAEMON_FILES, LSREGISTER } from "@toyon/shared";
 import { alive, health, home, readPid } from "./daemon.ts";
+import { method } from "./layout.ts";
 import { confirm } from "./prompt.ts";
 import { stop } from "./stop.ts";
 
@@ -86,6 +88,29 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
     }
   }
   rmSync(home, { recursive: true, force: true });
+  if (method === "app") {
+    removeAppData();
+    // the app is the thing this command is running from, and the person's to put in the Trash
+    console.log("removed. To remove the app, move Toyon from Applications to the Trash.");
+    return 0;
+  }
   console.log("removed. `npm uninstall -g toyon` removes the command itself.");
   return 0;
+}
+
+/** What the Mac app keeps outside Toyon's home, in the places macOS gives every app: its window's
+ * state and its pages' storage, and what its updater fetched. */
+function removeAppData(): void {
+  const library = join(homedir(), "Library");
+  rmSync(join(library, "Application Support", "Toyon"), { recursive: true, force: true });
+  const caches = join(library, "Caches");
+  let names: string[] = [];
+  try {
+    names = readdirSync(caches);
+  } catch {
+    // no caches folder to look in
+  }
+  for (const name of names) {
+    if (name.startsWith(APP_BUNDLE_ID)) rmSync(join(caches, name), { recursive: true, force: true });
+  }
 }

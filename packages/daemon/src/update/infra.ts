@@ -2,7 +2,26 @@
 // string says are read in shared, so the CLI's `toyon update` reads them the same way.
 
 import { homedir } from "node:os";
+import { type InstallMethod, installCommand } from "@toyon/shared";
 import { run, runLive } from "../git/exec.ts";
+import type { UpdateSource } from "./service.ts";
+
+/** Updates through npm, for a copy npm, bun or npx put in place. A global install is replaced by
+ * the same command a person would type. npx runs the copy it was handed and never another, and a
+ * checkout has no package to replace: both can only be told what is out. */
+export function npmSource(method: InstallMethod): UpdateSource {
+  return {
+    name: npmRegistry,
+    latest: latestVersion,
+    blocked: (version) => {
+      if (installCommand(method, version) !== null) return null;
+      return method === "npx" ? `Run npx toyon@${version} to use it` : "This copy does not update itself";
+    },
+    command: (version) => installCommand(method, version)?.join(" ") ?? null,
+    install: (version) => runInstall(installCommand(method, version) ?? []),
+    restart: "toyon restart",
+  };
+}
 
 /** The newest version the registry has, asked through npm so the registry this machine is set up
  * for is the one asked, and never another: a company registry without toyon is said, not gone

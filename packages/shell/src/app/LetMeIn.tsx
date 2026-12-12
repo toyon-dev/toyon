@@ -35,6 +35,19 @@ export function LetMeIn({
   // curl is the same peer), but the command there opens the shell with the token in the link.
   // An opaque origin ("null", a saved copy of the page) is not a URL and is not here either.
   const here = URL.canParse(origin) && isLoopbackHost(new URL(origin).hostname);
+  // The hint below names the `toyon` command, which someone whose Toyon is the Mac app does not
+  // have. The daemon says how it was installed without a token, so the page can ask before it
+  // has one; no answer leaves the hint standing.
+  const [fromApp, setFromApp] = useState(false);
+  useOnChange([origin], () => {
+    if (!here) return;
+    const stop = new AbortController();
+    fetch(`${origin}/health`, { signal: stop.signal })
+      .then((r) => (r.ok ? (r.json() as Promise<{ install?: string }>) : null))
+      .then((health) => setFromApp(health?.install === "app"))
+      .catch(() => {});
+    return () => stop.abort();
+  });
   // keyed on the round: "ask again" is the one thing that starts the knock over
   useOnChange([round], () => {
     const stop = new AbortController();
@@ -63,7 +76,7 @@ export function LetMeIn({
               ? "Let in. Opening."
               : knockFailureLine(step.failure, origin, "this device")}
       </p>
-      {here && step.kind !== "in" && (
+      {here && !fromApp && step.kind !== "in" && (
         <p className="status-line">
           This is the machine Toyon runs on, so a terminal here can do it too: <code>toyon</code> opens the shell
           already let in.

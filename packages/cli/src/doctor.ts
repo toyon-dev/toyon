@@ -7,7 +7,7 @@ import { previousLog } from "@toyon/shared/logfile";
 import { loadManaged } from "@toyon/shared/managed-load";
 import pkg from "../package.json" with { type: "json" };
 import { alive, base, type Health, health, home, logFile, port, readPid, readToken, tokenFile } from "./daemon.ts";
-import { restartCmd } from "./layout.ts";
+import { method, restartCmd } from "./layout.ts";
 import {
   bwrapBlockedAdvice,
   bwrapStartError,
@@ -187,7 +187,9 @@ export async function doctor(): Promise<number> {
           ? `not running at ${base}; ${pid} in daemon.pid is dead, so it did not exit cleanly. \`toyon logs\` has its last words`
           : pid !== null
             ? `pid ${pid} is alive but nothing answers at ${base}; it may still be booting, or another program holds the port`
-            : `not running at ${base}; \`toyon\` starts it`,
+            : method === "app"
+              ? `not running at ${base}; open Toyon to start it`
+              : `not running at ${base}; \`toyon\` starts it`,
       ),
     );
   } else {
@@ -232,6 +234,17 @@ export async function doctor(): Promise<number> {
       lines.push(line(true, "updates", "off by your organization's policy"));
     } else if (h.updates?.managedBy === "env") {
       lines.push(line(true, "updates", "off for this machine (TOYON_UPDATES=off)"));
+    } else if (h.install === "app") {
+      // the Mac app replaces itself from GitHub's releases; npm has no part in it
+      lines.push(
+        h.updates?.unreachable
+          ? line(false, "updates", "could not reach GitHub, so the Mac app cannot see whether a newer version is out")
+          : line(
+              true,
+              "updates",
+              `from GitHub releases; ${h.updates?.latest ? `${h.updates.latest} is out` : `${version} is the newest it lists`}`,
+            ),
+      );
     } else if (h.updates?.unreachable) {
       lines.push(
         line(

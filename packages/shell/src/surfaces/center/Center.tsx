@@ -91,6 +91,7 @@ function routeUrl(path: string, base: string): string | null {
   }
 }
 
+import { inMacApp } from "../../app/macApp.ts";
 import { previewsGated, useGrantedUrls } from "../../state/previewGrant.ts";
 import { View } from "../../ui/View.tsx";
 import { ChatPanel } from "../chat/ChatPanel.tsx";
@@ -750,6 +751,8 @@ export function Center({
   );
   // the sentence the centre says when nothing of theirs can be shown and no view stands in; null
   // hands the slot to one that does (see waiting.ts for the order and why it is that order)
+  // how the Toyon behind this page was installed, kept from its last hello while the socket is down
+  const install = useStore((s) => s.install);
   const say = waitingText({
     connected,
     heard,
@@ -763,6 +766,8 @@ export function Center({
     busy,
     treeEmpty,
     landsFrom,
+    macApp: inMacApp(),
+    appDaemon: install === "app",
   });
 
   // the design pane is about the page on screen, so a page of toyon's own over the centre has none

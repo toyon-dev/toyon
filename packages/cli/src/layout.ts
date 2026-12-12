@@ -5,7 +5,7 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type InstallMethod, installMethod, restartCommand } from "@toyon/shared";
+import { appBundleOf, type InstallMethod, installMethod, restartCommand } from "@toyon/shared";
 import { installOnPath } from "@toyon/shared/install-path";
 import pkg from "../package.json" with { type: "json" };
 
@@ -21,6 +21,7 @@ export const restartCmd = restartCommand(
   pkg.version,
   method === "npx" ? installOnPath() : "none",
   process.env.npm_config_registry ?? null,
+  appBundleOf(here),
 );
 
 /** what to hand bun to start the daemon */

@@ -2,6 +2,36 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.31.0 (2026-12-12)
+
+The preview can show a game or an emulator through an adapter, and the agent can restart one of your run commands.
+
+### New
+- An adapter is a run command that serves a page for a program that is not a web app, such as a native game or an emulator. The new adapters page in the docs describes what an adapter must do and which programs were tried.
+- A run command can set `still`, a path that returns a picture of the program's screen. The agent's screenshot uses it when no tab can draw the preview.
+- The agent has a `restart` tool that restarts one run command, for a change the command does not pick up by reloading. The chat shows the command and the agent's reason.
+- A run command can set `stopTimeout`, from `"1s"` to `"30s"`, for a program that saves its state when it stops. The default stays 3 seconds.
+- A page in the preview can ask Toyon whether it is hidden, so a game or a page that polls can pause while another chat is open.
+- `bun` and `bunx` work in a run command on a machine with no bun installed. A bun you installed is used first.
+
+### Changed
+- In a new project the preview starts as soon as the agent writes the settings file, during its first reply.
+- The commit row shows the check result as soon as it arrives. Before, it waited for the commit message too, and land stayed unavailable until then.
+- A background fetch of main that fails is tried once more after 20 seconds before the note reports it. The note reads "origin last answered" with the time of the last fetch that worked.
+- While a plan is read for tasks, the plan card shows a line that says so. Yes still answers at once.
+- When the agent's screenshot cannot be taken, the agent is told why: Toyon is open in no browser tab, the preview is not running, or a full-height pane is in the preview's place.
+- The agent is told where Toyon's manual is on your machine and reads the adapters page when it sets up a project that is not a web app.
+- When a reply ends in a chat this tab follows, its preview is loaded before you open the chat.
+
+### Fixed
+- A plan card left open when Toyon restarted left the chat with no way to continue.
+- A copy made before the project had a settings file never ran `setup`.
+- An SVG file dropped on the composer was refused as "not a readable image". It is attached as a PNG.
+- A path in a tooltip could break in the middle of a file name at a hyphen. It breaks only at a slash.
+
+### Not yet
+- `@toyon-dev/preview-android`, the adapter for the Android emulator, is not published.
+
 ## 0.30.0 (2026-12-09)
 
 Land can run your own merge command, a terminal command's pictures are drawn in the terminal, and the preview allows fullscreen and gamepads.

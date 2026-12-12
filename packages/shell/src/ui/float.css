@@ -45,4 +45,12 @@
       top: env(titlebar-area-height, 0px);
     }
   }
+  /* the Mac app's window has the same title bar, under the mark the page sets for itself */
+  :root[data-mac-app] .float {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  :root[data-mac-app] .scrim {
+    top: env(titlebar-area-height, 38px);
+  }
 }

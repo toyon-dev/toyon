@@ -1,0 +1,17 @@
+# The Mac app. The files it packs are made by scripts/desktop.ts in dist/desktop: the main process
+# bundled to one file with a package.json beside it, so nothing here installs or rebuilds a module.
+appId: dev.toyon.app
+productName: Toyon
+directories:
+  app: ../../../dist/desktop/app
+  output: ../../../dist/desktop/out
+asar: true
+npmRebuild: false
+electronLanguages: [en]
+mac:
+  category: public.app-category.developer-tools
+  minimumSystemVersion: "13.0"
+  # the icon is drawn from the public mark by scripts/desktop.ts and named on the command line
+  extendInfo:
+    # what macOS shows under its own question the first time Toyon touches the local network
+    NSLocalNetworkUsageDescription: Toyon uses the local network so your phone can open it, and to reach servers your projects run on other devices.

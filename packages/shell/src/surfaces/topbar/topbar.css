@@ -203,6 +203,38 @@
       display: none;
     }
   }
+  /* The Mac app's window (packages/desktop) draws the same strip: no title bar of the system's,
+   the traffic lights floating over the page, and the same titlebar-area values. It is keyed on
+   the mark the page sets for itself and not on the display mode, which is a browser's installed
+   app. The fallbacks are for a window that reports no title area: 78px clears the lights. */
+  :root[data-mac-app] .top-bar {
+    -webkit-app-region: drag;
+    app-region: drag;
+    padding-left: calc(env(titlebar-area-x, 78px) + 10px);
+    padding-right: calc(100vw - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100vw - 78px)) + 10px);
+    min-height: calc(max(38px, env(titlebar-area-height, 38px)) + 1px);
+  }
+  :root[data-mac-app] .top-bar button,
+  :root[data-mac-app] .top-bar input,
+  :root[data-mac-app] .top-bar .bar-center {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  :root[data-mac-app] .top-bar[data-float-up] {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
+  :root[data-mac-app] .app.zen {
+    grid-template-rows: auto 1fr;
+  }
+  :root[data-mac-app] .app.zen .top-bar {
+    display: flex;
+  }
+  :root[data-mac-app] .app.zen .bar-lead > *,
+  :root[data-mac-app] .app.zen .bar-center > .bar-inspect,
+  :root[data-mac-app] .app.zen .bar-tools > :not(.bar-zen) {
+    display: none;
+  }
   /* The seat for the open file's head, in the strip of a window zen gave to the file (TopBar.tsx):
    the editor's own head row, drawn here by the pane, so the name stands where a window's title
    does and its switches at the end. It takes the room between the bar's inset and the zen

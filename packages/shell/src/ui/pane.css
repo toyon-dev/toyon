@@ -68,6 +68,11 @@
       app-region: no-drag;
     }
   }
+  /* the Mac app's window has the same title strip, under the mark the page sets for itself */
+  :root[data-mac-app] .pane-title > * {
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
+  }
   .pane-resize {
     position: absolute;
     top: -3px;

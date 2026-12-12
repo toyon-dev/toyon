@@ -1,6 +1,7 @@
 import type { ProcState } from "@toyon/shared";
 import { type ComponentProps, type ReactNode, useRef } from "react";
 import { useInstallPrompt } from "../../app/installOffer.ts";
+import { inMacApp } from "../../app/macApp.ts";
 import { previewBus, togglePick } from "../../app/previewBus.ts";
 import { notesOfferText } from "../../app/releaseNotes.ts";
 import { selfNotice } from "../../app/selfNotice.ts";
@@ -35,8 +36,9 @@ import { navCluster } from "./navCluster.ts";
 import { RoutePicker } from "./RoutePicker.tsx";
 import { ZenToggle } from "./ZenToggle.tsx";
 
-/** the bar is the window's title bar: the installed app with its window controls laid over the
- * page. The query topbar.css keys the same strip on. */
+/** the bar is the window's title bar: a browser's installed app with its window controls laid
+ * over the page (the Mac app's window is the same strip, and says so with `inMacApp`). The query
+ * topbar.css keys the same strip on. */
 const TITLE_STRIP = "(display-mode: window-controls-overlay)";
 
 /** the top bar: dock toggles, the route centered over the preview, tools (proc health badges the
@@ -84,7 +86,8 @@ export function TopBar({
   // was two controls for leaving one thing. In a browser tab zen has no strip, and the head stays
   // the editor's first row, with the toggle at its end.
   const zenFile = useStore(zenShowsFile);
-  const titleStrip = useMedia(TITLE_STRIP);
+  const overlaid = useMedia(TITLE_STRIP);
+  const titleStrip = overlaid || inMacApp();
   const fileHead = zenFile && titleStrip;
   const changesOpen = useStore((s) => s.layout.changes);
   const chatOpen = useStore((s) => s.layout.chat);

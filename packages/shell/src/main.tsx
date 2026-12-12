@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { App } from "./app/App.tsx";
 import { LetMeIn } from "./app/LetMeIn.tsx";
+import { inMacApp } from "./app/macApp.ts";
 import { framedNow, frameNow, installFrame, touchNow } from "./app/phone.ts";
 import { installPhoneHistory } from "./app/phoneHistory.ts";
 import { takeShared } from "./app/share.ts";
@@ -154,6 +155,9 @@ booted.then(() => {
   if (hasToken()) void takeShared(machines.active().store);
 });
 
-if ("serviceWorker" in navigator) {
+// Not in the Mac app's window: on this machine the worker's one job is the not-running page, and
+// there the app itself starts Toyon again. A worker would answer the failed load first, and the
+// app would never hear that there was one.
+if ("serviceWorker" in navigator && !inMacApp()) {
   navigator.serviceWorker.register("/sw.js").catch(() => {});
 }

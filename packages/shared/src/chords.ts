@@ -310,6 +310,31 @@ export function matchChord(
   return null;
 }
 
+/** the event the Mac app's menu sends into the page for a chord: `detail` is a `ChordMenuPress` */
+export const APP_CHORD_EVENT = "toyon:chord";
+
+/** A press on a menu item that names a chord. `byKey`: the menu's own key equivalent fired it and
+ * not a pointer, so the page may have seen the same keydown already. */
+export interface ChordMenuPress {
+  id: ChordId;
+  byKey: boolean;
+}
+
+/** The keydown that means a chord, as `matchChord` reads one: what a menu press is turned back
+ * into, so it meets the same handler and the same gates as the key. Null for the worktree digits,
+ * which are nine keys and no one chord. */
+export function chordKeydown(id: ChordId): {
+  key: string;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  shiftKey: boolean;
+} | null {
+  if (id === "worktree") return null;
+  const c = chordOf(id);
+  return { key: c.key, metaKey: !c.alt && !c.ctrl, ctrlKey: !!c.ctrl, altKey: !!c.alt, shiftKey: !!c.shift };
+}
+
 /** ⌘S, ⌘⇧S, and their ⌃ forms on Linux: the browser's Save Page As, a Finder sheet over the whole
  * app. Not a chord: it has no verb of its own outside the editor, where Monaco binds save-now and
  * stops the key before the window sees it. Elsewhere only the browser's default is cancelled

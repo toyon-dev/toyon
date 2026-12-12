@@ -18,6 +18,15 @@
     <link rel="manifest" href="/manifest.json" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <title>Toyon</title>
+    <script>
+      // The Mac app's window (packages/desktop), known here by the token the app adds to its user
+      // agent: nothing is handed in from outside the page, and this runs before the first paint,
+      // so the bar is drawn as the window's title bar from the first frame. A shell framed inside
+      // a preview carries the same user agent and is not that window.
+      if (/ ToyonApp\//.test(navigator.userAgent) && window.top === window) {
+        document.documentElement.dataset.macApp = "";
+      }
+    </script>
     <!-- The canvas, for a first visit when the script under it cannot paint: the rule names the
          token, so it follows every theme applied later, and the literal is the dark theme's. In the
          base layer, where the bundle's own canvas rule lives (base.css): unlayered it would beat

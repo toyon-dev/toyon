@@ -19,7 +19,8 @@ describe("parseArgs", () => {
     expect(parseArgs([".", "--pwa"])).toMatchObject({ kind: "error" });
   });
   test("start takes nothing; helper takes whatever the system handed it", () => {
-    expect(parseArgs(["start"])).toEqual({ kind: "start" });
+    expect(parseArgs(["start"])).toEqual({ kind: "start", fromApp: false });
+    expect(parseArgs(["start", "--from-app"])).toEqual({ kind: "start", fromApp: true });
     expect(parseArgs(["start", "."]).kind).toBe("error");
     expect(parseArgs(["helper", "toyon://start"])).toEqual({ kind: "helper", args: ["toyon://start"] });
     expect(parseArgs(["helper"])).toEqual({ kind: "helper", args: [] });

@@ -3,16 +3,23 @@
 // none reads what another writes (no test opens the built bridge), so the wait is the slowest
 // step, the tests, and not the sum.
 
-import { resolve } from "node:path";
+import { existsSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { heldEnv, holdMachineSlot } from "./slot.ts";
 
+const root = resolve(import.meta.dir, "..");
 const STEPS: Record<string, string[]> = {
   typecheck: ["run", "typecheck"],
   lint: ["run", "lint"],
   test: ["run", "test"],
   bridge: ["run", "--cwd", "packages/bridge", "build"],
 };
-const root = resolve(import.meta.dir, "..");
+// The Mac app's Electron half sits outside the workspace, so that an install never downloads
+// Electron, and outside the typecheck above, which has no Electron types to read it with. A
+// machine that has installed it there builds the app, and checks that half too.
+if (existsSync(join(root, "packages", "desktop", "electron", "node_modules", "electron"))) {
+  STEPS.desktop = ["run", "typecheck:desktop"];
+}
 
 // queued behind the machine's other runs before any step starts
 await holdMachineSlot("check");

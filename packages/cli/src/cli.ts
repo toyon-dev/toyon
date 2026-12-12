@@ -96,17 +96,20 @@ async function open(cmd: Extract<Command, { kind: "open" }>): Promise<number> {
 }
 
 /** `toyon start`: the daemon up, the link printed, nothing opened */
-async function start(): Promise<number> {
-  const daemon = await ensureDaemon();
+async function start(fromApp: boolean): Promise<number> {
+  const daemon = await ensureDaemon({ launcher: fromApp });
   if (!daemon) return 1;
-  console.log(shellLine(daemon.url));
+  // The Mac app reads this line and loads it: the signed-in address, whole. It asks here rather
+  // than working the address out itself, so that whether Toyon is up is decided once, by the
+  // process that started it. The line goes down a pipe to the app and into no file.
+  console.log(fromApp ? daemon.url : shellLine(daemon.url));
   return 0;
 }
 
 async function run(cmd: Command): Promise<number> {
   switch (cmd.kind) {
     case "start":
-      return start();
+      return start(cmd.fromApp);
     case "helper":
       return helper(cmd.args);
     case "help":

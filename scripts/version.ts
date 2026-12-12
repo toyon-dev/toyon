@@ -28,7 +28,7 @@ const pinsReport = Bun.spawnSync([process.execPath, join(root, "scripts", "adapt
   stderr: "inherit",
 });
 if (pinsReport.exitCode !== 0) console.log("an adapter pin is behind npm: bump it in packages/daemon/src/agent/registry.ts, or release as pinned");
-for (const pkg of ["bridge", "cli", "daemon", "shared", "shell"]) {
+for (const pkg of ["bridge", "cli", "daemon", "desktop", "shared", "shell"]) {
   const file = join(root, "packages", pkg, "package.json");
   const json = JSON.parse(readFileSync(file, "utf8"));
   json.version = version;

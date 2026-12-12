@@ -1,0 +1,56 @@
+import { describe, expect, test } from "bun:test";
+import { CHORDS, chordKeydown, matchChord } from "@toyon/shared";
+import { accelerator, menuLabel, menuTemplate } from "./menu.ts";
+
+const entries = menuTemplate().flatMap((s) => s.items);
+const chords = entries.filter((e) => e.kind === "chord");
+
+/** the keys the system roles in the template take for themselves */
+const ROLE_KEYS = ["Cmd+Z", "Cmd+Shift+Z", "Cmd+X", "Cmd+C", "Cmd+V", "Cmd+A", "Cmd+Q", "Cmd+H", "Cmd+M", "Cmd+0"];
+
+describe("menuTemplate", () => {
+  test("every chord item names a chord the shell has, and a key that reaches it", () => {
+    for (const e of chords) {
+      expect(CHORDS.some((c) => c.id === e.id)).toBe(true);
+      expect(matchChord(chordKeydown(e.id)!)?.id).toBe(e.id);
+    }
+  });
+
+  test("no key is given to two items, or taken from a system role", () => {
+    const keys = entries.flatMap((e) =>
+      (e.kind === "chord" || e.kind === "act") && e.accelerator ? [e.accelerator] : [],
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const k of keys) expect(ROLE_KEYS).not.toContain(k);
+  });
+
+  test("the keys the shell owns are not handed to the system's reload and close", () => {
+    const roles = entries.flatMap((e) => (e.kind === "role" ? [e.role] : []));
+    expect(roles).not.toContain("reload");
+    expect(roles).not.toContain("forceReload");
+    expect(roles).not.toContain("close");
+  });
+});
+
+describe("accelerator", () => {
+  test("spells a chord the way Electron reads one", () => {
+    expect(accelerator("quick-open")).toBe("Cmd+P");
+    expect(accelerator("commands")).toBe("Cmd+Shift+P");
+    expect(accelerator("keys")).toBe("Cmd+,");
+    expect(accelerator("back")).toBe("Cmd+[");
+    expect(accelerator("panel-tab-next")).toBe("Alt+Right");
+  });
+
+  test("a new worktree shows the key only an app window is given", () => {
+    expect(accelerator("new")).toBe("Cmd+N");
+  });
+});
+
+describe("menuLabel", () => {
+  test("the shell's wording in a menu's case", () => {
+    expect(menuLabel("new")).toBe("New Worktree");
+    expect(menuLabel("search")).toBe("Search in Files");
+    expect(menuLabel("reload")).toBe("Reload the Preview");
+    expect(menuLabel("composer")).toBe("Chat Panel");
+  });
+});

@@ -12,6 +12,14 @@ export const START_LINK = `${APP_SCHEME}://start`;
 /** the attributes on the not-running page's html element that the daemon fills on the way out:
  * the start link, when the helper that answers it is on this machine, and the daemon's port */
 export const OFFLINE_SLOTS = { start: "data-start", port: "data-port" } as const;
+/** the Mac app's bundle id (packages/desktop): how the CLI asks Launch Services for it */
+export const APP_BUNDLE_ID = "dev.toyon.app";
+/** a build of the Mac app made from a checkout, under an id of its own so that asking for the
+ * installed app never opens one sitting in a worktree's dist folder */
+export const APP_DEV_BUNDLE_ID = "dev.toyon.app.dev";
+/** the token the Mac app adds to its user agent, as `ToyonApp/<version>`. It is how the shell
+ * knows it is in that window, before first paint and with no script handed in from outside. */
+export const APP_UA_TOKEN = "ToyonApp";
 /** the Launch Services registry tool, which tells macOS a bundle exists or is gone */
 export const LSREGISTER =
   "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
@@ -124,6 +132,19 @@ export function isShellOrigin(origin: string): boolean {
 /** A shell's address with the token that opens it. The page reads the token off the fragment,
  * which no request carries, so the link is a shell on that machine for whoever holds it. */
 export const shellLink = (origin: string, token: string): string => `${origin}/#token=${token}`;
+
+/** the shell's two origins on its own machine: the portless branded host, and the port the daemon
+ * always binds */
+export const shellOrigins = (port: number): readonly [string, string] => [
+  "http://toyon.localhost",
+  `http://toyon.localhost:${port}`,
+];
+
+/** the shell's address: the portless branded host when the daemon bound it, else the port */
+export function shellUrl(token: string, branded: boolean, port: number): string {
+  const [bare, withPort] = shellOrigins(port);
+  return shellLink(branded ? bare : withPort, token);
+}
 
 /** where previews live under a public name, as a phrase for a line someone reads */
 export function previewsLine(r: RemoteView): string {

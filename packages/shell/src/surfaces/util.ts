@@ -13,6 +13,7 @@ import {
   type ShipOp,
   type WorktreeStatus,
 } from "@toyon/shared";
+import { inMacApp } from "../app/macApp.ts";
 import { hhmm } from "./chips/baseNote.ts";
 
 /** Preview iframes hit the worktree's proxy port. Locally that is always loopback (the daemon
@@ -315,9 +316,11 @@ export function xyLetter(xy: string): string {
 // new window), so only there is it advertised over ⌘K.
 const IS_FIREFOX = /Firefox\//.test(navigator.userAgent);
 
-/** running as an installed app. The manifest asks for window-controls-overlay, and when Chrome
- * grants it `display-mode: standalone` is false, so both modes count. */
+/** running in a window of its own: the Mac app, or a browser's installed app. The manifest asks
+ * for window-controls-overlay, and when Chrome grants it `display-mode: standalone` is false, so
+ * both modes count. */
 export function isInstalledApp(): boolean {
+  if (inMacApp()) return true;
   // globalThis, so a menu built under a test with no window reads as a browser tab
   const mq = (q: string) => globalThis.matchMedia?.(`(display-mode: ${q})`).matches ?? false;
   return mq("standalone") || mq("window-controls-overlay");

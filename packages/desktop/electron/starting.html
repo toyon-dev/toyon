@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- What the Mac app's window shows while Toyon starts, before there is a shell to load. A
+         file of the app's own, so it holds no script and may load nothing: the page that replaces
+         it is the daemon's. The colours are the dark theme's ground and quiet ink, the ones the
+         shell's own first paint uses. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+    <title>Toyon</title>
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #32302d;
+        color: #9e927e;
+        font:
+          13px/1.4 -apple-system,
+          "Helvetica Neue",
+          Helvetica,
+          sans-serif;
+        -webkit-app-region: drag;
+        user-select: none;
+      }
+      body {
+        display: grid;
+        place-items: center;
+      }
+    </style>
+  </head>
+  <body>
+    Starting Toyon
+  </body>
+</html>

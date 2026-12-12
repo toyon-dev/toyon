@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { CHORD_LABELS, CHORD_SECTIONS, chordLabel, chordsInSection } from "./chord-labels.ts";
 import {
   CHORDS,
+  chordKeydown,
   chordOf,
   fieldKeeps,
   isBrowserSave,
@@ -330,5 +331,15 @@ describe("labels", () => {
     expect(worktreeIndex(2, 3)).toBe(1);
     expect(worktreeIndex(5, 3)).toBeNull();
     expect(worktreeIndex(1, 0)).toBeNull();
+  });
+});
+
+describe("chordKeydown", () => {
+  test("every chord's keydown is matched back to that chord", () => {
+    for (const c of CHORDS) {
+      const e = chordKeydown(c.id);
+      if (c.id === "worktree") expect(e).toBeNull();
+      else expect(matchChord(e!)?.id).toBe(c.id);
+    }
   });
 });

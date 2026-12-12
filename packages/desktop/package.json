@@ -1,0 +1,9 @@
+{
+  "name": "@toyon/desktop",
+  "version": "0.30.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@toyon/shared": "workspace:*"
+  }
+}

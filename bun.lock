@@ -46,6 +46,13 @@
         "jsonc-parser": "^3.3.1",
       },
     },
+    "packages/desktop": {
+      "name": "@toyon/desktop",
+      "version": "0.30.0",
+      "dependencies": {
+        "@toyon/shared": "workspace:*",
+      },
+    },
     "packages/shared": {
       "name": "@toyon/shared",
       "version": "0.30.0",
@@ -183,6 +190,8 @@
     "@toyon/bridge": ["@toyon/bridge@workspace:packages/bridge"],
 
     "@toyon/daemon": ["@toyon/daemon@workspace:packages/daemon"],
+
+    "@toyon/desktop": ["@toyon/desktop@workspace:packages/desktop"],
 
     "@toyon/shared": ["@toyon/shared@workspace:packages/shared"],
 

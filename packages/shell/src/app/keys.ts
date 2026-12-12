@@ -1,5 +1,8 @@
 import {
+  APP_CHORD_EVENT,
   type ChordId,
+  type ChordMenuPress,
+  chordKeydown,
   fieldKeeps,
   isBrowserSave,
   LOGIN_STREAM,
@@ -33,6 +36,7 @@ import { viewedStep } from "../state/viewed.ts";
 import { paneStreams } from "../surfaces/terminal/termTabs.ts";
 import { isInstalledApp } from "../surfaces/util.ts";
 import { type PaneKind, paneInHand } from "../ui/Pane.tsx";
+import { inMacApp } from "./macApp.ts";
 import { previewBus, togglePick } from "./previewBus.ts";
 import { createHeldRun, createWalkPeek } from "./railPeek.ts";
 import { railWalk } from "./railWalk.ts";
@@ -46,6 +50,11 @@ const PAGE_CHORDS = new Set<ChordId>(["back", "forward"]);
 
 /** the chords that walk the worktrees viewed, whose run a held ⌘ keeps going (railPeek.ts) */
 const VIEWED_CHORDS = new Set<ChordId>(["wt-back", "wt-forward"]);
+
+/** how long after a keydown the Mac app's menu may report the same key. macOS gives a key to the
+ * page and to the menu's key equivalent in an order the app does not choose; when the page heard
+ * it first the menu's report is an echo, and arrives within the same turn of the event loop. */
+const MENU_ECHO_MS = 150;
 
 /** the chords that answer on the new-project view: the rest act on a worktree, and the page is about
  * a project that has none yet, over one that is not on screen */
@@ -105,6 +114,17 @@ export function useChords() {
       sock?.send({ t: "cancel-folder" });
       store.dispatch({ a: "choosing-folder", v: false });
     };
+    // The Mac app's menu (packages/desktop) names chords, and a press on one arrives as an event
+    // on the window. It is turned back into the chord's keydown, so it meets the handler below and
+    // every gate in it: the menu can do nothing a key in the same place could not.
+    let heard: { id: ChordId; at: number } | null = null;
+    const onMenu = (ev: Event) => {
+      const press = (ev as CustomEvent<ChordMenuPress | undefined>).detail;
+      const init = press ? chordKeydown(press.id) : null;
+      if (!press || !init) return;
+      if (press.byKey && heard?.id === press.id && performance.now() - heard.at < MENU_ECHO_MS) return;
+      window.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+    };
     const onKey = (e: KeyboardEvent) => {
       onMods(e);
       // ⌘S from the composer, a list, a palette: the browser's Save Page As, a Finder sheet over the
@@ -126,6 +146,7 @@ export function useChords() {
       // a key xterm let through for the program in it can still bubble here, so a focused terminal
       // is matched as the guest keyboard it is and keeps its ⌃R
       const pressed = matchChord(e, { guest: !!document.activeElement?.closest(".xterm") });
+      if (pressed && e.isTrusted) heard = { id: pressed.id, at: performance.now() };
       // zen mirrors the bridge: the preview owns the keyboard and only the chord that leaves zen
       // (and ⌘W, which keeps the window) is ours, so a flow under test keeps Escape and its own
       // hotkeys. An overlay or the element picker holds shell focus, so those keep the full ladder
@@ -379,6 +400,7 @@ export function useChords() {
     };
     window.addEventListener("keydown", onFolderEscape, true);
     window.addEventListener("keydown", onKey);
+    if (inMacApp()) window.addEventListener(APP_CHORD_EVENT, onMenu);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("pointermove", onMods);
     window.addEventListener("pointerdown", onMods);
@@ -387,6 +409,7 @@ export function useChords() {
     return () => {
       window.removeEventListener("keydown", onFolderEscape, true);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener(APP_CHORD_EVENT, onMenu);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("pointermove", onMods);
       window.removeEventListener("pointerdown", onMods);

@@ -2,20 +2,22 @@
 // answers, what its token is, and how to start one. Read from the environment once, here.
 
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   DAEMON_DEFAULT_PORT,
   DAEMON_FILES,
   newer,
+  shellOrigins as originsFor,
   type RemoteView,
-  shellLink,
   type TailscaleReadiness,
+  shellUrl as urlFor,
 } from "@toyon/shared";
 import { openLog } from "@toyon/shared/logfile";
 import pkg from "../package.json" with { type: "json" };
 import { daemonEntry, restartCmd } from "./layout.ts";
+import { launcherEnv } from "./loginEnv.ts";
 
 export const port = Number(process.env.TOYON_PORT ?? DAEMON_DEFAULT_PORT);
 export const base = `http://127.0.0.1:${port}`;
@@ -108,17 +110,31 @@ export function alive(pid: number): boolean {
   }
 }
 
+/** `launcher`: this start came from the Mac app, which macOS starts with its own bare environment
+ * and not the person's. A terminal start already has theirs. */
+export interface StartOptions {
+  launcher?: boolean;
+}
+
 /** spawns a detached daemon logging to the log file and waits for it to answer; false on timeout */
-export async function startDaemon(): Promise<boolean> {
+export async function startDaemon(opts: StartOptions = {}): Promise<boolean> {
   // the daemon makes its home on boot, but its log is opened here first: on a machine's very
   // first `npx toyon` nothing has made the directory yet
   mkdirSync(home, { recursive: true });
   const logFd = openLog(logFile);
+  // Everything the daemon runs inherits this environment: dev servers, agents, the terminal pane.
+  // Started from the Dock it would be launchd's, with no Homebrew or nvm on PATH, so the person's
+  // login shell is asked for theirs first.
+  // What it could not get goes in the daemon's log: the app that asked reads nothing the CLI
+  // prints unless the start fails, and the log is where a missing tool is looked into later.
+  const env = opts.launcher
+    ? await launcherEnv(process.env, undefined, (line) => writeSync(logFd, `${line}\n`))
+    : { ...process.env };
   // the bun running this CLI, not whatever `bun` is on PATH: under npx that is the bundled one
   const child = spawn(process.execPath, ["run", daemonEntry], {
     detached: true,
     stdio: ["ignore", logFd, logFd],
-    env: { ...process.env },
+    env,
   });
   child.on("error", (e) => console.error(`could not start bun: ${e.message}`));
   child.unref();
@@ -144,11 +160,11 @@ export interface Daemon {
 }
 
 /** a daemon up, with its token and address in hand, or null with the reason already printed */
-export async function ensureDaemon(): Promise<Daemon | null> {
+export async function ensureDaemon(opts: StartOptions = {}): Promise<Daemon | null> {
   let running = await health();
   if (!running) {
     console.log("starting Toyon daemon…");
-    running = (await startDaemon()) ? await health() : null;
+    running = (await startDaemon(opts)) ? await health() : null;
     if (!running) {
       console.error(`daemon failed to start; \`toyon logs\` shows why (${logFile})`);
       return null;
@@ -174,13 +190,13 @@ export function post(route: string, token: string, body: unknown): Promise<Respo
   });
 }
 
-/** the shell's two origins: the portless branded host, and the port the daemon always binds. An
- * installed app carries whichever one it was installed from. */
-export const shellOrigins = ["http://toyon.localhost", `http://toyon.localhost:${port}`] as const;
+/** the shell's two origins on this machine's port. An installed app carries whichever one it was
+ * installed from. */
+export const shellOrigins = originsFor(port);
 
 /** the shell's address: the portless branded host when the daemon bound it, else the port */
 export function shellUrl(token: string, branded: boolean): string {
-  return shellLink(branded ? shellOrigins[0] : shellOrigins[1], token);
+  return urlFor(token, branded, port);
 }
 
 /** The line that says where the shell is. A person at a terminal gets the signed-in link, to paste

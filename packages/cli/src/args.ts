@@ -5,8 +5,9 @@ import { isRemoteHost } from "@toyon/shared";
 
 export type Command =
   | { kind: "open"; path: string | null }
-  /** the daemon up and nothing opened */
-  | { kind: "start" }
+  /** the daemon up and nothing opened. `fromApp`: the Mac app asked, so the daemon is started with
+   * the person's login environment in place of the app's (not for typing, so not in the help) */
+  | { kind: "start"; fromApp: boolean }
   /** what the hidden helper bundle runs with whatever the system handed it: a toyon: link, file
    * URLs or paths (cli/helper.ts). Not for typing, so not in the help. */
   | { kind: "helper"; args: string[] }
@@ -63,7 +64,11 @@ export function parseArgs(argv: string[]): Command {
     switch (first) {
       case "helper":
         return { kind: "helper", args: rest };
-      case "start":
+      case "start": {
+        const extra = rest.filter((a) => a !== "--from-app");
+        if (extra.length > 0) return { kind: "error", message: "toyon start takes no arguments" };
+        return { kind: "start", fromApp: rest.length > 0 };
+      }
       case "stop":
       case "restart":
       case "update":

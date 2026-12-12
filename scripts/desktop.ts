@@ -16,6 +16,9 @@
 // --smoke    a build for the smoke test: a debugging port is allowed, and its window stays hidden
 // --dir      pack the .app alone, with no disk image or archive
 // --arch A   arm64 or x64; this machine's when not given
+// --all      (resources, pack) both chips in one run, as a release is built
+// --signed   sign with the Developer ID in CSC_LINK and CSC_KEY_PASSWORD and have Apple notarise
+//            it (APPLE_API_KEY, APPLE_API_KEY_ID, APPLE_API_ISSUER); every other pack is ad hoc
 // --no-pack  (resources, pack) use the Toyon already packed in packages/cli/dist, and build none
 //
 // Electron lives in packages/desktop/electron, a folder outside the workspace with its own
@@ -59,7 +62,7 @@ function buildBlock(): Build {
   if (port && !value("home")) fail("--port needs --home, so the daemon it starts has a home of its own");
   const agents = join(homedir(), ".toyon", "agents");
   return {
-    signed: false,
+    signed: flag("signed"),
     smoke: flag("smoke"),
     dev:
       flag("dev") || verb === "dev"
@@ -153,56 +156,73 @@ async function dev(): Promise<void> {
   process.exitCode = await run(electron, [appDir], root);
 }
 
-function archOf(): Arch {
-  const arch = value("arch") ?? (process.arch === "arm64" ? "arm64" : "x64");
+const HOST: Arch = process.arch === "arm64" ? "arm64" : "x64";
+
+/** the chips this run builds for: the one named, this machine's, or both for a release */
+function archs(): Arch[] {
+  if (flag("all")) return ["arm64", "x64"];
+  const arch = value("arch") ?? HOST;
   if (arch !== "arm64" && arch !== "x64") fail(`--arch is arm64 or x64, not ${arch}`);
-  return arch;
+  return [arch];
 }
 
-/** the folder electron-builder copies into the bundle's Resources, filled for one chip */
-async function resources(arch: Arch): Promise<string> {
+/** the folder electron-builder copies into each bundle's Resources: one per chip, under its name */
+async function resources(chips: Arch[]): Promise<string> {
   if (!flag("no-pack")) {
     // the packed Toyon is the npm package's own dist, built the way a publish builds it
     if ((await run(process.execPath, [join(root, "scripts", "pack.ts")], root)) !== 0) fail("the pack did not finish");
   }
-  const out = join(root, "dist", "desktop", "resources", arch);
-  await assemble({ root, out }, arch);
-  return out;
+  const all = join(root, "dist", "desktop", "resources");
+  for (const arch of chips) await assemble({ root, out: join(all, arch) }, arch);
+  return all;
 }
 
 async function pack(): Promise<void> {
   needElectron();
-  const arch = archOf();
+  const chips = archs();
+  const signed = flag("signed");
+  if (signed && flag("dev")) fail("a build from a checkout is never signed for release");
+  if (signed && !process.env.CSC_LINK) fail("--signed needs the Developer ID in CSC_LINK and CSC_KEY_PASSWORD");
   // a build from a checkout runs the checkout, and carries none of what a release does
-  const carried = flag("dev") ? null : await resources(arch);
+  const carried = flag("dev") ? null : await resources(chips);
   await main();
   const args = [
     "--config",
     "electron-builder.yml",
     "--mac",
     ...(flag("dir") ? ["dir"] : []),
-    `--${arch}`,
+    ...chips.map((arch) => `--${arch}`),
+    // the release job uploads the files itself, in the order installed copies rely on
     "--publish",
     "never",
     `-c.appId=${flag("dev") ? APP_DEV_BUNDLE_ID : APP_BUNDLE_ID}`,
-    // Signed ad hoc: Apple silicon runs nothing unsigned, and no certificate is needed for it.
-    // The hardened runtime is on all the same, so this build runs under the rules a signed one will.
-    "-c.mac.identity=-",
-    "-c.mac.notarize=false",
     `-c.mac.icon=${await icon()}`,
-    ...(carried ? [`-c.extraResources.from=${carried}`, "-c.extraResources.to=."] : []),
+    // the ${arch} is electron-builder's own placeholder: it fills in each chip's name, which is
+    // the name of that chip's folder
+    ...(carried ? [`-c.extraResources.from=${join(carried, "${arch}")}`, "-c.extraResources.to=."] : []),
+    // Without a certificate the build is signed ad hoc: Apple silicon runs nothing unsigned, and
+    // the hardened runtime is on all the same, so it runs under the rules a signed one will.
+    ...(signed ? ["-c.mac.notarize=true"] : ["-c.mac.identity=-", "-c.mac.notarize=false"]),
   ];
-  // the Electron already installed here, when it is this machine's kind: nothing more to download
+  // the Electron already installed here, when this machine's kind is all that is asked for:
+  // nothing more to download
   const dist = join(electronDir, "node_modules", "electron", "dist");
-  if (arch === (process.arch === "arm64" ? "arm64" : "x64") && existsSync(dist)) args.push(`-c.electronDist=${dist}`);
-  const code = await run(join(electronDir, "node_modules", ".bin", "electron-builder"), args, electronDir, {
-    // no certificate is looked for in the keychain: this build is ad hoc on every machine
-    CSC_IDENTITY_AUTO_DISCOVERY: "false",
-    // read by hooks/sign.cjs: with no team to its name, Electron's own programs need one check off
-    TOYON_SIGN_ADHOC: "1",
-  });
+  if (chips.length === 1 && chips[0] === HOST && existsSync(dist)) args.push(`-c.electronDist=${dist}`);
+  const code = await run(
+    join(electronDir, "node_modules", ".bin", "electron-builder"),
+    args,
+    electronDir,
+    signed
+      ? {}
+      : {
+          // no certificate is looked for in the keychain: this build is ad hoc on every machine
+          CSC_IDENTITY_AUTO_DISCOVERY: "false",
+          // read by hooks/sign.cjs: with no team to its name, Electron's own programs need one check off
+          TOYON_SIGN_ADHOC: "1",
+        },
+  );
   if (code !== 0) fail("electron-builder did not finish");
-  console.log(`desktop: ${join(outDir, `mac${arch === "arm64" ? "-arm64" : ""}`, "Toyon.app")}`);
+  for (const arch of chips) console.log(`desktop: ${join(outDir, `mac${arch === "arm64" ? "-arm64" : ""}`, "Toyon.app")}`);
 }
 
 switch (verb) {
@@ -213,11 +233,11 @@ switch (verb) {
     await dev();
     break;
   case "resources":
-    await resources(archOf());
+    await resources(archs());
     break;
   case "pack":
     await pack();
     break;
   default:
-    fail("usage: bun scripts/desktop.ts <main|dev|resources|pack> [--dev] [--smoke] [--dir] [--arch arm64|x64]");
+    fail("usage: bun scripts/desktop.ts <main|dev|resources|pack> [--dev] [--smoke] [--dir] [--arch arm64|x64] [--all] [--signed]");
 }

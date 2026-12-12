@@ -79,6 +79,7 @@ export function snapshotOf(s: MachineFacts, at: number): HelloSnapshot | null {
     version: s.version,
     machine: s.machine ?? "",
     install: s.install,
+    macApp: s.macApp,
     registry: s.registry,
     repos: s.repos,
     rows: s.rows,

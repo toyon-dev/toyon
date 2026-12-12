@@ -4,6 +4,7 @@
   "description": "The Electron half of the Mac app, in a folder of its own outside the workspace so that an install of the repository never downloads Electron.",
   "devDependencies": {
     "electron": "45.7.0",
-    "electron-builder": "26.18.0"
+    "electron-builder": "26.18.0",
+    "electron-updater": "6.8.11"
   }
 }

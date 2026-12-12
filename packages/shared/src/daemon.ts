@@ -20,6 +20,10 @@ export const APP_DEV_BUNDLE_ID = "dev.toyon.app.dev";
 /** the token the Mac app adds to its user agent, as `ToyonApp/<version>`. It is how the shell
  * knows it is in that window, before first paint and with no script handed in from outside. */
 export const APP_UA_TOKEN = "ToyonApp";
+/** Whether there is a signed Mac app to download yet. A browser tab offers the app only once
+ * this is true: until the first signed release is out, the offer would lead to a page with
+ * nothing to download. Set to true in the commit that cuts that release. */
+export const MAC_APP_RELEASED = false;
 /** the Launch Services registry tool, which tells macOS a bundle exists or is gone */
 export const LSREGISTER =
   "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";

@@ -5,12 +5,22 @@
 import { CHORD_LABELS, type ChordId, chordOf } from "@toyon/shared";
 
 /** what an item that is not a chord and not a system role does; the app's main process acts on it */
-export type MenuAct = "start" | "stop-quit" | "reload-shell" | "devtools" | "help" | "notes" | "logs";
+export type MenuAct =
+  | "start"
+  | "stop-quit"
+  | "check-updates"
+  | "restart-update"
+  | "reload-shell"
+  | "devtools"
+  | "help"
+  | "notes"
+  | "logs";
 
 export type MenuEntry =
   | { kind: "chord"; id: ChordId; label: string; accelerator: string }
   | { kind: "role"; role: string }
-  | { kind: "act"; act: MenuAct; label: string; accelerator?: string }
+  /** `hidden`: not shown until the app has reason to (a restart that would install something) */
+  | { kind: "act"; act: MenuAct; label: string; accelerator?: string; hidden?: true }
   | { kind: "separator" };
 
 export interface MenuSection {
@@ -71,6 +81,8 @@ export function menuTemplate(): MenuSection[] {
       role: "appMenu",
       items: [
         role("about"),
+        { kind: "act", act: "check-updates", label: "Check for Updates" },
+        { kind: "act", act: "restart-update", label: "Restart to Update", hidden: true },
         sep,
         chord("keys", "Settings"),
         sep,

@@ -23,6 +23,7 @@ const hello = (rows: WorktreeStatus[], themes: Theme[] = [theme]): HelloFull => 
     version: "0",
     machine: "box",
     install: "npm",
+    macApp: null,
     registry: null,
     protocol: PROTOCOL_VERSION,
     ...parts,

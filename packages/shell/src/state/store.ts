@@ -1093,6 +1093,8 @@ export interface State {
    * hello, which is before the page shows. */
   version: string;
   install: InstallMethod;
+  /** whether the Mac app is installed on the machine that served the page; null where it is not a Mac */
+  macApp: boolean | null;
   /** hello's `registry`: where updates come from, named on the version row; null where nothing updates */
   registry: string | null;
   /** the version this browser last ran on this machine, read once at page load (machine.ts) and
@@ -1289,6 +1291,7 @@ export function initialState(opts: InitialOpts): State {
     updateCheck: null,
     version: "",
     install: "none",
+    macApp: null,
     registry: null,
     ranBefore: opts.storedVersion ?? null,
     notesPage: false,
@@ -3395,6 +3398,7 @@ function onHello(s: State, msg: Extract<StoreServerMsg, { t: "hello" }>, recall:
     updateCheck: !recall && s.updateCheck === "asking" ? null : s.updateCheck,
     version: recall ? s.version : msg.version,
     install: recall ? s.install : msg.install,
+    macApp: recall ? s.macApp : msg.macApp,
     registry: recall ? s.registry : msg.registry,
     // an import this tab was watching may have finished while it was away
     activeImportId: msg.pending.some((x) => x.id === s.activeImportId) ? s.activeImportId : null,

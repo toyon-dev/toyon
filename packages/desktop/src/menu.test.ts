@@ -32,6 +32,15 @@ describe("menuTemplate", () => {
   });
 });
 
+describe("updates in the menu", () => {
+  const acts = entries.flatMap((e) => (e.kind === "act" ? [e] : []));
+
+  test("a check is always offered, and the restart only once the app has something to install", () => {
+    expect(acts.find((e) => e.act === "check-updates")?.hidden).toBeUndefined();
+    expect(acts.find((e) => e.act === "restart-update")?.hidden).toBe(true);
+  });
+});
+
 describe("accelerator", () => {
   test("spells a chord the way Electron reads one", () => {
     expect(accelerator("quick-open")).toBe("Cmd+P");

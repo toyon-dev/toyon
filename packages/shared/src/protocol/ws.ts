@@ -75,6 +75,9 @@ export interface HelloBase {
   /** how this Toyon was installed: what the settings card says under the version, and whether
    * a press there can ask for a newer one */
   install: InstallMethod;
+  /** whether the Mac app is installed on the daemon's machine, so a browser tab there can offer
+   * it when it is not. Null where there is none to offer: the machine is not a Mac. */
+  macApp: boolean | null;
   /** the registry updates come from, as npm's config names it: what the settings card says
    * updates come from, so a company mirror that lags the public registry is visible. Null
    * where nothing updates: a checkout, or a machine with updates off. */

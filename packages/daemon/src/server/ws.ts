@@ -5,6 +5,7 @@ import { homedir, hostname } from "node:os";
 import {
   type HelloFull,
   type HelloMsg,
+  MAC_APP_RELEASED,
   type ManagedResolved,
   machineLabel,
   managedView,
@@ -24,6 +25,7 @@ import { UserError } from "../core/errors.ts";
 import type { GrantCodes } from "../core/grants.ts";
 import type { Knocks } from "../core/knocks.ts";
 import { fireAndForget, log } from "../core/log.ts";
+import { macAppInstalled } from "../core/macApp.ts";
 import { gitSpawns, lag, lagHist, limits, type SocketStats, syncHot, treeReads } from "../core/metrics.ts";
 import type { Origins } from "../core/origins.ts";
 import { grantCookie, previewGrant, sameSecret } from "../core/remote.ts";
@@ -407,6 +409,8 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       t: "hello",
       version,
       install: s.update.install(),
+      // null where there is no app to offer: not a Mac, or no release of the app yet
+      macApp: MAC_APP_RELEASED && process.platform === "darwin" && !cloud.enabled ? macAppInstalled() : null,
       registry: read.registry,
       protocol: PROTOCOL_VERSION,
       ...parts,

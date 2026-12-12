@@ -37,6 +37,7 @@ const hello = (...rows: WorktreeStatus[]): HelloFull => ({
   version: "0",
   machine: "home",
   install: "npm",
+  macApp: null,
   registry: null,
   protocol: PROTOCOL_VERSION,
   repos: [],

@@ -3,19 +3,34 @@
 // cannot have, a menu and a place in the Dock.
 
 import { spawn } from "node:child_process";
-import { accessSync, constants, readFileSync } from "node:fs";
+import { accessSync, appendFileSync, constants, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { APP_CHORD_EVENT, type ChordMenuPress, DAEMON_FILES } from "@toyon/shared";
-import { app, type BrowserWindow, dialog, Menu, type MenuItemConstructorOptions, session, shell } from "electron";
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  Menu,
+  type MenuItemConstructorOptions,
+  powerMonitor,
+  session,
+  shell,
+} from "electron";
 import { cliEnv, type DaemonInfra, DaemonLink, daemonPlace } from "../src/daemon.ts";
 import { type MenuAct, type MenuEntry, menuTemplate } from "../src/menu.ts";
 import { locateRuntime, readBuild } from "../src/runtime.ts";
+import { AppUpdates, type Pending } from "../src/updates.ts";
 import { appUserAgent } from "../src/userAgent.ts";
+import { updaterPort } from "./updater.ts";
 import { createWindow, guardSession, startingPage } from "./window.ts";
 
 /** how often a window that is open asks whether the daemon is still there */
 const WATCH_MS = 5000;
+/** how often the app looks at whether there is an update to fetch or put in place */
+const UPDATE_TICK_MS = 10_000;
+/** how long the machine has to have gone untouched before the app may quit itself to update */
+const UNATTENDED_S = 120;
 
 const DOCS = "https://toyon.dev/docs/";
 const NOTES = "https://github.com/toyon-dev/toyon/blob/main/CHANGELOG.md";
@@ -79,7 +94,70 @@ const link = new DaemonLink(runtime, place, env, infra);
 /** a build pointed at a dev server shows that server and starts nothing */
 const shells = build.dev?.url ? [new URL(build.dev.url).origin] : link.shells;
 
+/** what the app did about updates, beside the daemon's own log */
+function appLog(line: string): void {
+  try {
+    appendFileSync(join(place.home, "app.log"), `${new Date().toISOString()} ${line}\n`);
+  } catch {
+    // no home folder yet, or a full disk: an update still goes ahead unlogged
+  }
+}
+
+const pendingFile = (): string => join(app.getPath("userData"), "pending-update.json");
+
+const updates = new AppUpdates({
+  version: app.getVersion(),
+  // A build with no Developer ID stays as it is, and so does one run from a checkout or made for
+  // the smoke test: the tooling takes a newer copy only from the developer who signed this one.
+  updater: build.signed && app.isPackaged && !build.dev && !build.smoke ? updaterPort(appLog) : null,
+  daemon: async () => {
+    const h = await link.health();
+    if (!h) return null;
+    return {
+      busy: h.busy === true,
+      version: h.version ?? null,
+      own: h.install === "app",
+      managed: (h.updates?.managedBy ?? null) !== null,
+      latest: h.updates?.latest ?? null,
+    };
+  },
+  // Somebody at the window, or at the machine a moment ago: quitting now would take the window
+  // from under them.
+  attended: () => BrowserWindow.getFocusedWindow() !== null || powerMonitor.getSystemIdleTime() < UNATTENDED_S,
+  restartDaemon: async () => {
+    const token = infra.read(join(place.home, DAEMON_FILES.token))?.trim();
+    if (!token) return;
+    await fetch(`${link.base}/restart?token=${token}`, { method: "POST", signal: AbortSignal.timeout(5000) }).catch(
+      () => {
+        // the daemon notices the new files by itself within a few minutes
+      },
+    );
+  },
+  pending: {
+    read: () => {
+      try {
+        return JSON.parse(readFileSync(pendingFile(), "utf8")) as Pending;
+      } catch {
+        return null; // no install was started, which is nearly always
+      }
+    },
+    write: (p) => {
+      if (p === null) rmSync(pendingFile(), { force: true });
+      else writeFileSync(pendingFile(), JSON.stringify(p));
+    },
+  },
+  now: Date.now,
+  log: appLog,
+  // the menu offers the restart only while there is something it would install
+  changed: () => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById("restart-update");
+    if (item) item.visible = updates.ready() !== null;
+  },
+});
+
 let win: BrowserWindow | null = null;
+/** once per launch: the first load of the shell is when the daemon is known to be up */
+let settled = false;
 /** the person said yes to a Toyon this app did not start; not asked again while the app is open */
 let otherAccepted = false;
 /** files and folders handed over by Finder or the Dock before there was a Toyon to give them to */
@@ -199,6 +277,10 @@ function connect(): Promise<void> {
       if (started.ok) {
         await win.loadURL(started.url);
         await flush();
+        if (!settled) {
+          settled = true;
+          await updates.started();
+        }
         return;
       }
       // a smoke run has nobody to press a button: it ends, saying why
@@ -281,6 +363,14 @@ async function act(what: MenuAct): Promise<void> {
       app.quit();
       break;
     }
+    case "check-updates":
+      await dialog.showMessageBox({ type: "info", message: await updates.checkNow() });
+      break;
+    case "restart-update": {
+      const waits = await updates.installNow();
+      if (waits !== null) await dialog.showMessageBox({ type: "info", message: waits });
+      break;
+    }
     case "reload-shell":
       win?.webContents.reloadIgnoringCache();
       break;
@@ -313,7 +403,9 @@ function menuItem(entry: MenuEntry): MenuItemConstructorOptions {
       };
     case "act":
       return {
+        id: entry.act,
         label: entry.label,
+        ...(entry.hidden ? { visible: false } : {}),
         ...(entry.accelerator ? { accelerator: entry.accelerator } : {}),
         click: () => void act(entry.act).catch(() => {}),
       };
@@ -365,6 +457,7 @@ if (!app.requestSingleInstanceLock()) {
     open();
     // A daemon that crashed is started again; one that was stopped, or is restarting itself, is
     // left alone, and the shell says it is not running.
+    setInterval(() => void updates.tick().catch(() => {}), UPDATE_TICK_MS);
     setInterval(() => {
       if (!win || connecting || build.dev?.url) return;
       void link.health().then((up) => {

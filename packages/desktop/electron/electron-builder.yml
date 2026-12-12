@@ -9,6 +9,12 @@ directories:
 protocols:
   - name: Toyon
     schemes: [toyon]
+# Where a release is published and where the app looks for a newer one. The release job uploads
+# the files itself; this is what puts the address in the bundle for the app's updater to read.
+publish:
+  provider: github
+  owner: toyon-dev
+  repo: toyon
 asar: true
 afterPack: hooks/after-pack.cjs
 npmRebuild: false
@@ -24,6 +30,10 @@ electronFuses:
   enableEmbeddedAsarIntegrityValidation: true
   grantFileProtocolExtraPrivileges: false
 mac:
+  # a disk image for a person and an archive for the app's own updater, each named for its chip
+  # and carrying no version, so the newest release's files keep one address
+  target: [dmg, zip]
+  artifactName: "Toyon-${arch}.${ext}"
   category: public.app-category.developer-tools
   minimumSystemVersion: "13.0"
   hardenedRuntime: true

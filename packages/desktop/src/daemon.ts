@@ -18,6 +18,10 @@ export interface Health {
   branded?: boolean;
   /** how that Toyon was installed: "app" for one a Mac app started from its own bundle */
   install?: string;
+  /** a chat is replying, or an install is under way */
+  busy?: boolean;
+  /** updates: who turned them off for the machine, and a newer version the daemon found */
+  updates?: { managedBy?: string | null; latest?: string | null };
 }
 
 export interface DaemonInfra {

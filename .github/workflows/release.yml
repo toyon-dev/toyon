@@ -1,0 +1,148 @@
+name: release
+
+# The Mac app for a release tag: built for both chips, signed with the Developer ID, notarised by
+# Apple, and attached to the tag's GitHub release, where toyon.dev's download link and every
+# installed copy's updater find it. Without the signing secrets (a fork, or before they are set)
+# it builds and tests an unsigned app and publishes nothing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release tag to build, such as v0.31.0
+        required: true
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  app:
+    runs-on: macos-latest
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.signing.outputs.signed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      # electron-builder is a Node program
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+            ~/.cache/toyon-app
+          key: app-${{ runner.arch }}-${{ hashFiles('bun.lock', 'packages/desktop/electron/bun.lock', 'scripts/desktop-pins.ts') }}
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: packages/desktop/electron
+      # the app says its version to the updater, and the updater compares it with the release's:
+      # a tag that names another version would publish an app that never sees itself as current
+      - name: the tag is the version being built
+        run: test "v$(bun -e 'console.log(require("./packages/cli/package.json").version)')" = "$TAG"
+      # the same commit as an unsigned build that keeps its window hidden and allows a debugging
+      # port, which the release build refuses: this is the one that can be started and asked
+      - run: bun scripts/desktop.ts pack --smoke --dir
+      - run: bun scripts/desktop-smoke.ts dist/desktop/out/mac-arm64/Toyon.app
+      - name: whether this run can sign
+        id: signing
+        env:
+          P12: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+        run: |
+          if [ "$GITHUB_REPOSITORY" = "toyon-dev/toyon" ] && [ -n "$P12" ]; then
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: build both chips, signed and notarised
+        if: steps.signing.outputs.signed == 'true'
+        env:
+          # the Developer ID certificate, as a base64 .p12, and its password
+          CSC_LINK: ${{ secrets.APPLE_DEVELOPER_ID_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          # the App Store Connect key Apple's notary service takes
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
+        run: |
+          set -eu
+          export APPLE_API_KEY="$RUNNER_TEMP/notary.p8"
+          printf %s "$APPLE_API_KEY_P8" | base64 --decode > "$APPLE_API_KEY"
+          bun scripts/desktop.ts pack --all --signed --no-pack
+          rm -f "$APPLE_API_KEY"
+          # what a person's Mac will ask of it: the signature whole, and Apple's own assessment
+          for app in dist/desktop/out/mac-arm64/Toyon.app dist/desktop/out/mac/Toyon.app; do
+            codesign --verify --deep --strict "$app"
+            spctl --assess --type execute --verbose=2 "$app"
+          done
+      - name: build both chips, unsigned
+        if: steps.signing.outputs.signed != 'true'
+        run: bun scripts/desktop.ts pack --all --no-pack
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          if-no-files-found: error
+          path: |
+            dist/desktop/out/Toyon-*.dmg
+            dist/desktop/out/Toyon-*.zip
+            dist/desktop/out/Toyon-*.zip.blockmap
+            dist/desktop/out/latest-mac.yml
+
+  # Attach the signed files to the tag's release. An unsigned build is never published: a person
+  # could not open it, and an installed copy's updater would refuse it.
+  publish:
+    needs: app
+    if: needs.app.outputs.signed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - uses: actions/download-artifact@v4
+        with:
+          name: app
+          path: app
+      # The release may already exist, made by hand with its notes: it is left as it is and the
+      # files are added. Otherwise one is drafted here from the changelog, and published once the
+      # files are on it, so nothing ever points at a release that is still empty.
+      - name: the release for the tag
+        id: release
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "drafted=false" >> "$GITHUB_OUTPUT"
+          else
+            bun scripts/release-notes.ts "${TAG#v}" > "$RUNNER_TEMP/notes.md"
+            gh release create "$TAG" --draft --verify-tag --title "${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md"
+            echo "drafted=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: upload the disk images and archives
+        run: gh release upload "$TAG" app/Toyon-*.dmg app/Toyon-*.zip app/Toyon-*.zip.blockmap --clobber
+      # last: this file is what an installed copy reads, and its being there says the rest is
+      - name: upload the manifest
+        run: gh release upload "$TAG" app/latest-mac.yml --clobber
+      - name: publish the release drafted here
+        if: steps.release.outputs.drafted == 'true'
+        run: |
+          case "$TAG" in
+            *-*) gh release edit "$TAG" --draft=false --prerelease ;;
+            *) gh release edit "$TAG" --draft=false --latest ;;
+          esac

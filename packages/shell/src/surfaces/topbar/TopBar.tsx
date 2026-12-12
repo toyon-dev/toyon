@@ -1,11 +1,13 @@
 import type { ProcState } from "@toyon/shared";
 import { type ComponentProps, type ReactNode, useRef } from "react";
+import { GET_APP_URL, getAppDue } from "../../app/getApp.ts";
 import { useInstallPrompt } from "../../app/installOffer.ts";
 import { inMacApp } from "../../app/macApp.ts";
 import { previewBus, togglePick } from "../../app/previewBus.ts";
 import { notesOfferText } from "../../app/releaseNotes.ts";
 import { selfNotice } from "../../app/selfNotice.ts";
 import { updateNotice } from "../../app/updateNotice.ts";
+import { daemonHost, openedOnDaemonMachine } from "../../state/actions/editor.ts";
 import { previewItems } from "../../state/actions/preview.ts";
 import { projectItems } from "../../state/actions/project.ts";
 import { settingsItems } from "../../state/actions/settings.ts";
@@ -25,6 +27,7 @@ import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { useEdges, useEdgesOf, useMedia, useOnChange, usePinToView, useWindowWidth } from "../../ui/hooks.ts";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
+import { openOut } from "../../ui/links.ts";
 import { grouped, useContextMenu } from "../../ui/menu.ts";
 import { tip } from "../../ui/Tooltip.tsx";
 import { ProjectPicker } from "../overlays/ProjectPicker.tsx";
@@ -165,6 +168,7 @@ export function TopBar({
             install app
           </Offer>
         )}
+        <GetAppOffer />
         <SelfOffer />
         <UpdateOffer />
         <NotesOffer />
@@ -431,6 +435,28 @@ function RunBar({
  * a chat call still out does, rather than Button's own `busy`, which hides the word under a
  * spinner. The icon goes with the press: at rest it marks the word as something to do, and once
  * that is under way the shine already says so, and an icon beside it would say the same thing twice. */
+/** The Mac app, offered from a browser tab on a Mac that does not have it. A link out, since the
+ * download is the site's: nothing here can install an app. */
+function GetAppOffer() {
+  const sock = useSock();
+  const macApp = useStore((s) => s.macApp);
+  const due = getAppDue({
+    inMacApp: inMacApp(),
+    macApp,
+    onDaemonMachine: openedOnDaemonMachine(daemonHost(sock)),
+  });
+  if (!due) return null;
+  return (
+    <Offer
+      icon="download"
+      data-tip="Toyon in the Dock, in a window of its own. Opens the download page"
+      onClick={() => openOut(GET_APP_URL)}
+    >
+      get the Mac app
+    </Offer>
+  );
+}
+
 function Offer({
   icon,
   busy,

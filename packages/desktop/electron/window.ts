@@ -1,7 +1,7 @@
 // The Mac app's one window, and what a page in it may do. The window shows the shell at the top
 // and nothing else; the shell frames previews of the person's own apps, which are untrusted.
 
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { app, BrowserWindow, Menu, type Session, shell, type WebContents } from "electron";
 import { freeName } from "../src/downloads.ts";
@@ -21,8 +21,18 @@ const GROUND = "#32302d";
 /** the bar the shell draws as the title bar is this tall (shell topbar.css) */
 const BAR_HEIGHT = 38;
 
-/** the page shown while Toyon starts: a file beside the main process, inside the app */
-export const startingPage = (): string => join(app.getAppPath(), "starting.html");
+/** The page shown while Toyon starts, as an address that carries the page whole. The file sits
+ * beside the main process inside the app's archive. A window cannot load a file from in there: the
+ * app gives file: pages nothing beyond what a browser does (grantFileProtocolExtraPrivileges in
+ * electron-builder.yml), and reading inside the archive is one of the things that takes away. The
+ * main process can read it, so the window is handed the text. */
+let starting: string | null = null;
+export function startingPage(): string {
+  starting ??= `data:text/html;charset=utf-8,${encodeURIComponent(
+    readFileSync(join(app.getAppPath(), "starting.html"), "utf8"),
+  )}`;
+  return starting;
+}
 
 export function createWindow(spec: WindowSpec): BrowserWindow {
   const win = new BrowserWindow({

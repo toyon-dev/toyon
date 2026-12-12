@@ -9,9 +9,9 @@
 // of its own, so it meets no tool and no Toyon the machine already has. Each step says what it
 // proves; the first that fails ends the run, and whatever was started is stopped either way.
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 
 const app = resolve(process.argv[2] ?? "");
 const resources = join(app, "Contents", "Resources");
@@ -155,6 +155,26 @@ try {
   check(out(git, ["-C", repo, "commit", "-q", "--allow-empty", "-m", "first"], work, author).ok, "and commits to it");
   check(out(git, ["-C", repo, "branch", "--show-current"], work, author).text === "main", "its first branch is main");
   check(out(git, ["--exec-path"], work, author).text.startsWith(resources), "git's own parts are the bundle's");
+
+  // Install Command Line Tool, as the app runs it: `toyon link` asks the login shell for the PATH.
+  // The person here has a profile that sets the whole PATH, so no `toyon` this machine already
+  // has is on it, and a folder of their own is.
+  const toyon = join(resources, "bin", "toyon");
+  const person = join(work, "person");
+  mkdirSync(join(person, "bin"), { recursive: true });
+  writeFileSync(join(person, ".profile"), `export PATH="${join(person, "bin")}:/usr/bin:/bin"\n`);
+  const asPerson = { ...bare, HOME: person, SHELL: "/bin/sh" };
+  const made = out(toyon, ["link"], work, asPerson);
+  check(made.ok && made.text.includes('"kind":"made"'), "toyon link puts the command in a folder on the person's PATH");
+  const ran = (file: string) => {
+    const said = out(file, ["version"], work);
+    return said.ok && /^toyon \d+\.\d+\.\d+/.test(said.text);
+  };
+  check(ran(join(person, "bin", "toyon")), "and the command runs through that link");
+  check(out(toyon, ["link"], work, asPerson).text.includes('"kind":"already"'), "asked again, it leaves the link alone");
+  // a link somebody wrote relative to its folder resolves the same way
+  symlinkSync(relative(realpathSync(join(person, "bin")), toyon), join(person, "bin", "toyon-relative"));
+  check(ran(join(person, "bin", "toyon-relative")), "a relative link to the command runs too");
 } catch (e) {
   failed = e instanceof Failed ? e.message : String(e);
 } finally {
@@ -163,6 +183,14 @@ try {
   // the daemon outlives the app by design: stopped through the bundle's own command
   const stop = out(join(resources, "bin", "toyon"), ["stop"], work);
   if (!stop.ok && failed === null && existsSync(join(home, "daemon.pid"))) failed = `toyon stop: ${stop.text}`;
+}
+
+// what the app said while it ran: Electron names every page a window was given and could not load
+const said = (await new Response(started.stderr).text()).trim();
+if (failed === null) {
+  const lost = said.split("\n").find((line) => line.includes("Failed to load URL"));
+  if (lost === undefined) console.log("ok   every page the window was given loaded");
+  else failed = `a page did not load: ${lost.slice(0, 300)}`;
 }
 
 if (failed === null) {
@@ -176,8 +204,7 @@ if (failed !== null) {
   console.error(`FAIL ${failed}`);
   const log = join(home, "daemon.log");
   if (existsSync(log)) console.error(readFileSync(log, "utf8").split("\n").slice(-15).join("\n"));
-  const said = await new Response(started.stderr).text();
-  if (said.trim() !== "") console.error(said.trim().split("\n").slice(-10).join("\n"));
+  if (said !== "") console.error(said.split("\n").slice(-10).join("\n"));
 }
 rmSync(work, { recursive: true, force: true });
 process.exit(failed === null ? 0 : 1);

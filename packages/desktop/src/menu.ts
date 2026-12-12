@@ -10,6 +10,7 @@ export type MenuAct =
   | "stop-quit"
   | "check-updates"
   | "restart-update"
+  | "install-cli"
   | "reload-shell"
   | "devtools"
   | "help"
@@ -72,9 +73,18 @@ const chord = (id: ChordId, label = menuLabel(id)): MenuEntry => ({
 const role = (r: string): MenuEntry => ({ kind: "role", role: r });
 const sep: MenuEntry = { kind: "separator" };
 
+export interface MenuOptions {
+  /** offer Install Command Line Tool: only a copy of the app that stays where it is does
+   * (cliLink.ts) */
+  commandLine?: boolean;
+}
+
 /** The roles `reload` and `close` are left out on purpose: ⌘R and ⌘W are the shell's (reload the
  * preview, close a pane), and the system's would reload the whole shell and close the window. */
-export function menuTemplate(): MenuSection[] {
+export function menuTemplate(opts: MenuOptions = {}): MenuSection[] {
+  const commandLine: MenuEntry[] = opts.commandLine
+    ? [{ kind: "act", act: "install-cli", label: "Install Command Line Tool" }]
+    : [];
   return [
     {
       label: "Toyon",
@@ -83,6 +93,7 @@ export function menuTemplate(): MenuSection[] {
         role("about"),
         { kind: "act", act: "check-updates", label: "Check for Updates" },
         { kind: "act", act: "restart-update", label: "Restart to Update", hidden: true },
+        ...commandLine,
         sep,
         chord("keys", "Settings"),
         sep,

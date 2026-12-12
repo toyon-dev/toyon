@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./chords": "./src/chords.ts",
+    "./cli-link": "./src/cli-link.ts",
     "./install-path": "./src/install-path.ts",
     "./logfile": "./src/logfile.ts",
     "./managed-load": "./src/managed-load.ts",

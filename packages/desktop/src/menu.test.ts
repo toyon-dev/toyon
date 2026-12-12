@@ -41,6 +41,21 @@ describe("updates in the menu", () => {
   });
 });
 
+describe("the command line tool in the menu", () => {
+  const acts = (commandLine: boolean) =>
+    menuTemplate({ commandLine }).flatMap((s) => s.items.flatMap((e) => (e.kind === "act" ? [e.act] : [])));
+
+  test("offered only when the app says its place is one a link can point at", () => {
+    expect(acts(false)).not.toContain("install-cli");
+    expect(acts(true)).toContain("install-cli");
+  });
+
+  test("it sits with the app's own upkeep, after the update items", () => {
+    const all = acts(true);
+    expect(all.indexOf("install-cli")).toBe(all.indexOf("restart-update") + 1);
+  });
+});
+
 describe("accelerator", () => {
   test("spells a chord the way Electron reads one", () => {
     expect(accelerator("quick-open")).toBe("Cmd+P");

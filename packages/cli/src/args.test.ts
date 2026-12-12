@@ -37,6 +37,8 @@ describe("parseArgs", () => {
     expect(parseArgs(["version"])).toEqual({ kind: "version" });
     expect(parseArgs(["help"])).toEqual({ kind: "help" });
     expect(parseArgs(["pair"])).toEqual({ kind: "pair" });
+    expect(parseArgs(["link"])).toEqual({ kind: "link" });
+    expect(parseArgs(["link", "/usr/local/bin"]).kind).toBe("error");
     expect(parseArgs(["pair", "phone"]).kind).toBe("error");
     expect(parseArgs(["stop", "now"]).kind).toBe("error");
     expect(parseArgs(["restart", "now"]).kind).toBe("error");

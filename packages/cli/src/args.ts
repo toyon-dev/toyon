@@ -11,6 +11,9 @@ export type Command =
   /** what the hidden helper bundle runs with whatever the system handed it: a toyon: link, file
    * URLs or paths (cli/helper.ts). Not for typing, so not in the help. */
   | { kind: "helper"; args: string[] }
+  /** what the Mac app's Install Command Line Tool runs: a link to the app's own command on the
+   * person's PATH, with the result printed as JSON. Not for typing, so not in the help. */
+  | { kind: "link" }
   | { kind: "stop" }
   | { kind: "restart" }
   | { kind: "update" }
@@ -40,6 +43,7 @@ export type Command =
 const VERBS = new Set([
   "start",
   "helper",
+  "link",
   "stop",
   "restart",
   "update",
@@ -69,6 +73,7 @@ export function parseArgs(argv: string[]): Command {
         if (extra.length > 0) return { kind: "error", message: "toyon start takes no arguments" };
         return { kind: "start", fromApp: rest.length > 0 };
       }
+      case "link":
       case "stop":
       case "restart":
       case "update":

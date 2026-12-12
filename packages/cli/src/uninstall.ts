@@ -6,10 +6,11 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { APP_BUNDLE_ID, DAEMON_FILES, LSREGISTER } from "@toyon/shared";
+import { APP_BUNDLE_ID, appBundleOf, DAEMON_FILES, LSREGISTER } from "@toyon/shared";
+import { bundleCommand, linkDirs, ownLinks, pathDirs } from "@toyon/shared/cli-link";
 import { gitBinary } from "@toyon/shared/tool-path";
 import { alive, health, home, readPid } from "./daemon.ts";
-import { method } from "./layout.ts";
+import { here, method } from "./layout.ts";
 import { confirm } from "./prompt.ts";
 import { stop } from "./stop.ts";
 
@@ -46,6 +47,7 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
   // the hidden helper the daemon wrote: inside the home, so it goes with it, but macOS has it on
   // record as the opener for toyon: links and must be told
   const helper = join(home, DAEMON_FILES.helper);
+  const links = commandLinks();
   const branches = worktrees.map((w) => w.branch).filter((b): b is string => !!b && b.startsWith("toyon/"));
 
   console.log("toyon uninstall removes:");
@@ -57,6 +59,7 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
     console.log(`    ${w.path}  (worktree of ${repo?.path ?? "?"})`);
   }
   if (existsSync(helper)) console.log(`  ${helper}  (the hidden helper that starts Toyon from the Dock app)`);
+  for (const path of links) console.log(`  ${path}  (the toyon command: a link into the app)`);
   console.log("and stops the daemon if it is running.");
   console.log(
     "it keeps: your repos, every branch Toyon made" +
@@ -91,12 +94,30 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
   rmSync(home, { recursive: true, force: true });
   if (method === "app") {
     removeAppData();
+    for (const path of links) {
+      try {
+        rmSync(path);
+      } catch {
+        // made with sudo, in a folder this account cannot write to: it takes sudo to remove too
+        console.log(`could not remove ${path}. Run: sudo rm "${path}"`);
+      }
+    }
     // the app is the thing this command is running from, and the person's to put in the Trash
     console.log("removed. To remove the app, move Toyon from Applications to the Trash.");
     return 0;
   }
   console.log("removed. `npm uninstall -g toyon` removes the command itself.");
   return 0;
+}
+
+/** The `toyon` links on the person's PATH that point at this app's own command, made by the app's
+ * Install Command Line Tool. Looked for on the PATH this ran with and in the folders the app
+ * makes one in; a link to another copy of the app, or an npm install's command, is not ours. */
+function commandLinks(): string[] {
+  const bundle = appBundleOf(here);
+  if (method !== "app" || bundle === null) return [];
+  const dirs = [...new Set([...pathDirs(process.env.PATH ?? ""), ...linkDirs(homedir())])];
+  return ownLinks(dirs, bundleCommand(bundle));
 }
 
 /** What the Mac app keeps outside Toyon's home, in the places macOS gives every app: its window's

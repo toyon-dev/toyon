@@ -14,6 +14,7 @@ import { deploy } from "./deploy/fly.ts";
 import { doctor } from "./doctor.ts";
 import { helper } from "./helper.ts";
 import { restartCmd } from "./layout.ts";
+import { link } from "./link.ts";
 import { logs } from "./logs.ts";
 import { pair } from "./pair.ts";
 import { remote } from "./remote.ts";
@@ -112,6 +113,8 @@ async function run(cmd: Command): Promise<number> {
       return start(cmd.fromApp);
     case "helper":
       return helper(cmd.args);
+    case "link":
+      return link();
     case "help":
       process.stdout.write(HELP);
       return 0;

@@ -10,6 +10,7 @@ import { APP_CHORD_EVENT, type ChordMenuPress, DAEMON_FILES } from "@toyon/share
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   Menu,
   type MenuItemConstructorOptions,
@@ -17,6 +18,7 @@ import {
   session,
   shell,
 } from "electron";
+import { linkDialog, linkOffered, linkOnce, readOutcome } from "../src/cliLink.ts";
 import { cliEnv, type DaemonInfra, DaemonLink, daemonPlace } from "../src/daemon.ts";
 import { type MenuAct, type MenuEntry, menuTemplate } from "../src/menu.ts";
 import { locateRuntime, readBuild } from "../src/runtime.ts";
@@ -280,6 +282,14 @@ function connect(): Promise<void> {
         if (!settled) {
           settled = true;
           await updates.started();
+          const tried = join(app.getPath("userData"), "command-line-tool");
+          void linkOnce({
+            offered: linkable(),
+            tried: () => infra.read(tried) !== null,
+            mark: () => writeFileSync(tried, new Date().toISOString()),
+            make: async () => (await makeLink()).outcome,
+            log: appLog,
+          }).catch(() => {});
         }
         return;
       }
@@ -329,11 +339,27 @@ function open(): void {
   });
   // A load that failed outright: the daemon is gone and the page that was showing is too. -3 is
   // a load this process cut short itself, to start another.
-  win.webContents.on("did-fail-load", (_event, code, _text, _url, isMainFrame) => {
+  win.webContents.on("did-fail-load", (_event, code, _text, url, isMainFrame) => {
     if (!isMainFrame || code === -3 || !win) return;
-    void win.loadFile(startingPage()).then(connect, () => {});
+    // The starting page itself did not load. Asking for it again would fail the same way, without
+    // end; Toyon is started all the same, behind a bare window.
+    if (url.startsWith("data:")) {
+      void connect();
+      return;
+    }
+    void win.loadURL(startingPage()).then(connect, () => {});
   });
-  void win.loadFile(startingPage()).then(connect, () => {});
+  void win.loadURL(startingPage()).then(connect, () => {});
+}
+
+/** Whether this copy of the app is one a `toyon` on the PATH can point at (cliLink.ts). */
+const linkable = (): boolean => linkOffered(build, app.isPackaged, app.isInApplicationsFolder());
+
+/** Have the CLI put `toyon` on the person's PATH. It is the CLI's to do: it can ask the login
+ * shell which folders are on that PATH, and an app opened from the Dock has only the system's. */
+async function makeLink(): Promise<{ outcome: ReturnType<typeof readOutcome>; why: string }> {
+  const ran = await infra.run(runtime.bun, [runtime.cli, "link"], env);
+  return { outcome: readOutcome(ran.stdout), why: ran.stderr.trim().split("\n").pop() ?? "" };
 }
 
 /** tell the shell a menu item naming one of its chords was pressed; the page does the rest */
@@ -369,6 +395,28 @@ async function act(what: MenuAct): Promise<void> {
     case "restart-update": {
       const waits = await updates.installNow();
       if (waits !== null) await dialog.showMessageBox({ type: "info", message: waits });
+      break;
+    }
+    case "install-cli": {
+      const { outcome, why } = await makeLink();
+      if (outcome === null) {
+        await dialog.showMessageBox({ type: "error", message: "The toyon command was not installed", detail: why });
+        break;
+      }
+      const said = linkDialog(outcome);
+      if (said.copy === null) {
+        await dialog.showMessageBox({ type: "info", message: said.message, detail: said.detail });
+        break;
+      }
+      const { response } = await dialog.showMessageBox({
+        type: "info",
+        message: said.message,
+        detail: said.detail,
+        buttons: ["Copy Line", "Cancel"],
+        defaultId: 0,
+        cancelId: 1,
+      });
+      if (response === 0) clipboard.writeText(said.copy);
       break;
     }
     case "reload-shell":
@@ -413,7 +461,7 @@ function menuItem(entry: MenuEntry): MenuItemConstructorOptions {
 }
 
 function installMenu(): void {
-  const template = menuTemplate().map((section): MenuItemConstructorOptions => {
+  const template = menuTemplate({ commandLine: linkable() }).map((section): MenuItemConstructorOptions => {
     const items = section.items.map(menuItem);
     // the window menu is the system's whole; the others carry their own items under its role
     if (section.role === "windowMenu") return { role: "windowMenu" };

@@ -2,10 +2,11 @@
 // commit, a merge, a pull; a fetch, a push from elsewhere). fs events are noisy (.git/index churn
 // etc.), so changes are debounced and confirmed via rev-parse before firing.
 
-import { existsSync, type FSWatcher, watch } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { CONFIG_DIR, CONFIG_FILES } from "@toyon/shared";
 import { fireAndForget, log } from "../core/log.ts";
+import { type Watching, type WatchListener, watchPath } from "../core/watch.ts";
 import { git } from "../git/exec.ts";
 
 /** which copy of the default branch moved: the checkout's own, or the remote-tracking one */
@@ -52,18 +53,17 @@ export function watchDefaultBranch(repoPath: string, branch: string, onMove: (wh
   };
 
   let stopped = false;
-  const watchers: FSWatcher[] = [];
-  const tryWatch = (p: string, listener: Parameters<typeof watch>[1] = schedule): FSWatcher | null => {
-    try {
-      const w = watch(p, listener);
-      w.on("error", (e) => log.warn(repoPath, `ref watcher error on ${p}`, e));
-      watchers.push(w);
-      return w;
-    } catch (e) {
-      // a bare repo or a missing refs dir: the other path usually exists
-      log.debug(repoPath, `not watching ${p}`, e);
-      return null;
-    }
+  const watchers: Watching[] = [];
+  const tryWatch = (p: string, listener: WatchListener = schedule): Watching => {
+    const w = watchPath(p, listener, {
+      onError: (e) => {
+        // a bare repo or a missing refs dir: the other path usually exists
+        if (e.starting) log.debug(repoPath, `not watching ${p}`, e.message);
+        else log.warn(repoPath, `ref watcher error on ${p}`, e.message);
+      },
+    });
+    watchers.push(w);
+    return w;
   };
   // The refs live in the common git dir, which is not `<repo>/.git` when the repo is itself a
   // linked worktree (that `.git` is a file). Loose refs sit in refs/heads/<branch> and
@@ -85,8 +85,8 @@ export function watchDefaultBranch(repoPath: string, branch: string, onMove: (wh
       // arms .toyon/, and re-arm it when git recreates it
       const remotes = join(gitDir, "refs", "remotes");
       const mine = join(remotes, remote.out);
-      let inner: FSWatcher | null = null;
-      let mid: FSWatcher | null = null;
+      let inner: Watching | null = null;
+      let mid: Watching | null = null;
       const armInner = () => {
         inner?.close();
         inner = existsSync(mine) ? tryWatch(mine) : null;
@@ -94,14 +94,14 @@ export function watchDefaultBranch(repoPath: string, branch: string, onMove: (wh
       const armMid = () => {
         mid?.close();
         mid = existsSync(remotes)
-          ? tryWatch(remotes, (_event, filename) => {
+          ? tryWatch(remotes, (filename) => {
               if (!filename || filename === remote.out) armInner();
               schedule();
             })
           : null;
         armInner();
       };
-      tryWatch(join(gitDir, "refs"), (_event, filename) => {
+      tryWatch(join(gitDir, "refs"), (filename) => {
         if (!filename || filename === "remotes") armMid();
         schedule();
       });
@@ -131,8 +131,8 @@ export function watchDefaultBranch(repoPath: string, branch: string, onMove: (wh
 export function watchWorktreeDir(repoPath: string, onChange: () => void): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
-  let outer: FSWatcher | null = null;
-  let inner: FSWatcher | null = null;
+  let outer: Watching | null = null;
+  let inner: Watching | null = null;
 
   const schedule = () => {
     if (timer) clearTimeout(timer);
@@ -150,25 +150,26 @@ export function watchWorktreeDir(repoPath: string, onChange: () => void): () => 
     // may drop it with the last, and a watcher on the old inode would go quiet
     const armInner = () => {
       inner?.close();
-      inner = null;
-      try {
-        inner = watch(dir, schedule);
-        inner.on("error", (e) => log.warn(repoPath, "worktree watcher error", e));
-      } catch (e) {
-        // no linked worktrees yet: the outer watcher arms this one when the directory appears
-        log.debug(repoPath, `not watching ${dir}`, e);
-      }
+      inner = watchPath(dir, schedule, {
+        onError: (e) => {
+          // no linked worktrees yet: the outer watcher arms this one when the directory appears
+          if (e.starting) log.debug(repoPath, `not watching ${dir}`, e.message);
+          else log.warn(repoPath, "worktree watcher error", e.message);
+        },
+      });
     };
-    try {
-      outer = watch(commonDir, (_event, filename) => {
+    outer = watchPath(
+      commonDir,
+      (filename) => {
         if (filename && filename !== "worktrees") return;
         armInner();
         schedule();
-      });
-      outer.on("error", (e) => log.warn(repoPath, "worktree watcher error", e));
-    } catch (e) {
-      log.warn(repoPath, "not watching for new worktrees", e);
-    }
+      },
+      {
+        onError: (e) =>
+          log.warn(repoPath, e.starting ? "not watching for new worktrees" : "worktree watcher error", e.message),
+      },
+    );
     armInner();
   };
 
@@ -200,8 +201,7 @@ export function watchConfigFile(repoPath: string, onChange: () => void): () => v
   const inDir = new Set([CONFIG_FILES.folder.shared, CONFIG_FILES.folder.local].map((rel) => basename(rel)));
   const dir = join(repoPath, CONFIG_DIR);
   let timer: ReturnType<typeof setTimeout> | null = null;
-  let outer: FSWatcher | null = null;
-  let inner: FSWatcher | null = null;
+  let inner: Watching | null = null;
 
   const schedule = () => {
     if (timer) clearTimeout(timer);
@@ -214,29 +214,35 @@ export function watchConfigFile(repoPath: string, onChange: () => void): () => v
     inner?.close();
     inner = null;
     if (!existsSync(dir)) return;
-    try {
-      inner = watch(dir, (_event, filename) => {
+    inner = watchPath(
+      dir,
+      (filename) => {
         if (filename && !inDir.has(filename)) return;
         schedule();
-      });
-      inner.on("error", (e) => log.warn(repoPath, "settings watcher error", e));
-    } catch (e) {
-      log.debug(repoPath, `not watching ${dir}`, e);
-    }
+      },
+      {
+        onError: (e) => {
+          if (e.starting) log.debug(repoPath, `not watching ${dir}`, e.message);
+          else log.warn(repoPath, "settings watcher error", e.message);
+        },
+      },
+    );
   };
-  try {
-    outer = watch(repoPath, (_event, filename) => {
+  const outer = watchPath(
+    repoPath,
+    (filename) => {
       if (filename && !atRoot.has(filename)) return;
       if (!filename || filename === CONFIG_DIR) armInner();
       schedule();
-    });
-    outer.on("error", (e) => log.warn(repoPath, "settings watcher error", e));
-  } catch (e) {
-    log.warn(repoPath, "not watching the settings files", e);
-  }
+    },
+    {
+      onError: (e) =>
+        log.warn(repoPath, e.starting ? "not watching the settings files" : "settings watcher error", e.message),
+    },
+  );
   armInner();
   return () => {
-    outer?.close();
+    outer.close();
     inner?.close();
     if (timer) clearTimeout(timer);
   };

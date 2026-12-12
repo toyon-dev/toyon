@@ -18,6 +18,8 @@ describe("locateAssets", () => {
       const a = locateAssets(here, {});
       expect(a.shellDist).toBe(join(here, "shell"));
       expect(a.bridgeJs).toBe(join(here, "bridge.js"));
+      // the watcher thread's bundle, packed beside the daemon's
+      expect(a.watchWorker).toBe(join(here, "watch-worker.js"));
       // the package ships its bundles; there is no checkout behind it to fall behind
       expect(a.sourceRoot).toBeNull();
       // what an install replaces, so the daemon can tell it is no longer what is installed
@@ -34,6 +36,7 @@ describe("locateAssets", () => {
     const a = locateAssets("/src/packages/daemon/src", {});
     expect(a.shellDist).toBe("/src/packages/shell/dist");
     expect(a.bridgeJs).toBe("/src/packages/bridge/dist/bridge.js");
+    expect(a.watchWorker).toBe("/src/packages/daemon/src/core/watchWorker.ts");
     expect(a.sourceRoot).toBe("/src");
     expect(a.packageJson).toBeNull();
     // the tracked file at the root of the checkout
@@ -47,6 +50,7 @@ describe("locateAssets", () => {
       shellDist: "/elsewhere/shell",
       bridgeJs: "/elsewhere/b.js",
       helperStub: "/dist/helper-stub",
+      watchWorker: "/x/core/watchWorker.ts",
       cliEntry: "/cli/src/cli.ts",
       sourceRoot: "/",
       packageJson: null,

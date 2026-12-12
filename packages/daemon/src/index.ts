@@ -57,6 +57,7 @@ import { Restarter } from "./core/restarter.ts";
 import { SelfWatch } from "./core/self.ts";
 import { loadOrCreateToken, StateStore } from "./core/state.ts";
 import { Tailnet } from "./core/tailnet.ts";
+import { setWatchWorker } from "./core/watch.ts";
 import { DesignService } from "./design/service.ts";
 import { DraftStore } from "./drafts/store.ts";
 import { ExecService } from "./exec/service.ts";
@@ -125,12 +126,15 @@ const {
   shellDist: SHELL_DIST,
   bridgeJs: BRIDGE_JS,
   helperStub: HELPER_STUB,
+  watchWorker: WATCH_WORKER,
   cliEntry: CLI_ENTRY,
   sourceRoot: SOURCE_ROOT,
   packageJson: PACKAGE_JSON,
   changelog: CHANGELOG,
   docs: DOCS,
 } = locateAssets(here);
+// before the first watch: the repos boot with theirs
+setWatchWorker(WATCH_WORKER);
 // the shell keeps every build's chunks so a tab open across a rebuild can still load its own; the
 // ones no tab can still be holding go here, once, where no build is part-way through writing
 const pruned = pruneAssets(SHELL_DIST);

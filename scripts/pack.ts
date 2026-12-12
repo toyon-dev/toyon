@@ -40,6 +40,8 @@ async function bundle(entry: string, name: string, external: string[] = []) {
 // bun-pty finds its native library beside its own source, and @vscode/ripgrep finds its binary in
 // the package npm installed for this platform, so both stay real dependencies
 await bundle(join(pkgs, "daemon", "src", "index.ts"), "daemon.js", ["bun-pty", "@vscode/ripgrep"]);
+// the thread the daemon keeps its file watches on, started from a file of its own (core/watch.ts)
+await bundle(join(pkgs, "daemon", "src", "core", "watchWorker.ts"), "watch-worker.js");
 await bundle(join(pkgs, "cli", "src", "cli.ts"), "cli.js");
 cpSync(join(pkgs, "bridge", "dist", "bridge.js"), join(out, "bridge.js"));
 // the renderer the bridge loads on demand, found beside it (runtime/bridge-script.ts)
@@ -62,6 +64,7 @@ cpSync(join(root, "docs"), join(out, "docs"), { recursive: true, filter: (src) =
 
 for (const f of [
   "daemon.js",
+  "watch-worker.js",
   "cli.js",
   "bridge.js",
   "shot.js",

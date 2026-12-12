@@ -15,7 +15,6 @@
 // of a monorepo nobody has open costs nothing, and the row is read when it is next opened. A row
 // whose read is slow is not read behind a frame sooner than ten times what that read took.
 
-import { type FSWatcher, watch } from "node:fs";
 import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { type GitFileStatus, type GitInfo, SHELL_STREAM, type TurnChanges } from "@toyon/shared";
@@ -23,6 +22,7 @@ import type { Hub } from "../core/hub.ts";
 import { withSlot } from "../core/limiter.ts";
 import { fireAndForget, log } from "../core/log.ts";
 import { noteSync, treeReads } from "../core/metrics.ts";
+import { type Watching, watchPath } from "../core/watch.ts";
 import { gitRaw, nulSplit } from "../git/exec.ts";
 import {
   aheadBehind,
@@ -221,7 +221,7 @@ export class TreeState {
   private retries = new Map<string, ReturnType<typeof setTimeout>>();
   /** the frame the floor has booked for itself, for rows it had to pass over (comeBackAt) */
   private comeBack: { at: number; t: ReturnType<typeof setTimeout> } | null = null;
-  private watchers = new Map<string, { w: FSWatcher; ignore: Set<string> }>();
+  private watchers = new Map<string, { w: Watching; ignore: Set<string> }>();
   /** every read and every wait set off behind a frame or a signal (settled awaits them) */
   private pending = new Set<Promise<unknown>>();
   private offs: Array<() => void> = [];
@@ -537,10 +537,9 @@ export class TreeState {
     else if (rec) this.scheduleExtras(id);
     let timer: ReturnType<typeof setTimeout> | null = null;
     const ignore = new Set<string>([".git"]);
-    let w: FSWatcher;
-    try {
-      w = watch(r.path, { recursive: true }, (_event, filename) => {
-        const name = filename ? String(filename) : "";
+    const w = watchPath(
+      r.path,
+      (name) => {
         if (!name) return;
         for (const dir of ignore) if (name === dir || name.startsWith(`${dir}/`)) return;
         if (timer) clearTimeout(timer);
@@ -549,17 +548,17 @@ export class TreeState {
           this.signal(id, "edit");
         }, this.d.watchDelayMs ?? WATCH_DELAY_MS);
         timer.unref?.();
-      });
-    } catch (e) {
-      // the signals still read the tree; only an edit from outside toyon goes unnoticed until one
-      log.warn(id, "could not watch the worktree", e);
-      return;
-    }
-    w.on("error", (e) => {
-      log.warn(id, "the worktree watcher stopped", e);
-      this.unwatch(id);
-    });
-    w.unref?.();
+      },
+      {
+        recursive: true,
+        onError: (e) => {
+          // the signals still read the tree; only an edit from outside toyon goes unnoticed until one
+          log.warn(id, e.starting ? "could not watch the worktree" : "the worktree watcher stopped", e.message);
+          // a watch started for this row since is not this one
+          if (this.watchers.get(id)?.w === w) this.unwatch(id);
+        },
+      },
+    );
     this.watchers.set(id, { w, ignore });
     // what git ignores is not worth a read: a build writing into dist or node_modules every
     // second would otherwise read the status every 300 ms

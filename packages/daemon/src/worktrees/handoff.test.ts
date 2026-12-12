@@ -1977,23 +1977,17 @@ describe("a new project", () => {
     expect(w.state.repos).toHaveLength(1);
   });
 
-  test("git with no name and email is found when the project is made: that piece fails and nothing is left", async () => {
+  test("git with no name and email does not stop the project: it is labelled with the account's own", async () => {
     const repoId = await registered();
     const parent = parentOf(repoId);
     const a = await w.worktrees.create(repoId, "task", { title: "Rail" });
     gitConfig("[commit]\n\tgpgsign = false\n");
-    // proposed all the same: a folder that is not a repository cannot say what git would use in one
     expect((await call(a.id, builder())).isError).toBeUndefined();
     await w.handoff.answer(a.id, lastProposal(a.id).id, true);
-    expect(outcomesOf(a.id)).toEqual([
-      {
-        pieceId: "p1",
-        fate: "worktree",
-        error: "git needs your name and email before it can commit: set user.name and user.email in your git config",
-      },
-    ]);
-    expect(w.state.repos).toHaveLength(1);
-    expect(existsSync(join(parent, "site-builder"))).toBe(false);
+    expect(outcomesOf(a.id)[0]).toMatchObject({ pieceId: "p1", fate: "worktree", repoName: "site-builder" });
+    expect(sh(join(parent, "site-builder"), GIT, "log", "-1", "--format=%an <%ae>")).toBe(
+      "Account Name <account@host.local>",
+    );
   });
 
   test("a project made for a worktree that could not be made is taken back", async () => {

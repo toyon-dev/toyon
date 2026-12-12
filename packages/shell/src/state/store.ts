@@ -1072,6 +1072,9 @@ export interface State {
   handed: PairedMachine[];
   /** hello's `gitIdentity`: git can commit without asking, so the new-project view need not */
   gitIdentity: boolean;
+  /** hello's `person`: the name on the account the daemon runs as, which the first project's page
+   * greets; null when the machine gave none */
+  person: string | null;
   /** toyon is running out of a checkout that has moved on without it: work landed there that the
    * running daemon, or the bundle it is serving this page from, does not have. Null the rest of
    * the time, which is every install that is not someone working on toyon itself. */
@@ -1284,6 +1287,7 @@ export function initialState(opts: InitialOpts): State {
     handed: [],
     // the page never shows before hello, which is what says otherwise
     gitIdentity: true,
+    person: null,
     self: null,
     rebuilt: false,
     update: null,
@@ -3386,6 +3390,7 @@ function onHello(s: State, msg: Extract<StoreServerMsg, { t: "hello" }>, recall:
     tailscale: msg.tailscale,
     handed: msg.machines,
     gitIdentity: msg.gitIdentity,
+    person: msg.person,
     newProject:
       s.newProject ??
       (!recall && repos.length === 0 && rows.length === 0 && msg.pending.length === 0 ? firstProject() : null),
@@ -3990,6 +3995,8 @@ function onServer(s: State, msg: StoreServerMsg): State {
         notice: msg.message,
       }));
     }
+    case "git-identity":
+      return { ...s, gitIdentity: msg.known };
     default: {
       // exhaustive at compile time, but a daemon one version ahead can still send a `t` this
       // build has never heard of, and returning undefined here blanks the tab on the next read

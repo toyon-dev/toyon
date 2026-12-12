@@ -361,6 +361,13 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       agentChosen: s.state.defaultAgent !== undefined,
     }) satisfies ServerMsg;
   s.hub.on("agentsChanged", () => broadcast(agentsMsg()));
+  s.hub.on("gitIdentityChanged", () =>
+    fireAndForget(
+      "git",
+      s.repos.gitIdentity().then((known) => broadcast({ t: "git-identity", known })),
+      "git identity broadcast",
+    ),
+  );
   s.hub.on("keepAwakeChanged", () => broadcast({ t: "keep-awake", mode: s.keepAwake.setting() }));
   s.hub.on("machinesChanged", () => broadcast({ t: "machines", machines: s.state.machines }));
   s.hub.on("knocksChanged", () => broadcast({ t: "knocks", knocks: opts.knocks.pending(), letIn: s.state.letIn }));
@@ -399,7 +406,11 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
   const helloReads = async () => {
     // a page load is when an install done in a terminal first matters to anyone
     await s.update.refresh();
-    return { registry: await s.update.registry(), gitIdentity: await s.repos.gitIdentity() };
+    return {
+      registry: await s.update.registry(),
+      gitIdentity: await s.repos.gitIdentity(),
+      person: await s.repos.personName(),
+    };
   };
   const helloNow = (read: Awaited<ReturnType<typeof helloReads>>, known: Stamps | null): HelloMsg => {
     publishRows();
@@ -429,6 +440,7 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       letIn: s.state.letIn,
       knocks: opts.knocks.pending(),
       gitIdentity: read.gitIdentity,
+      person: read.person,
       pending: s.repos.pending,
       self: s.self.get(),
       update: s.update.get(),

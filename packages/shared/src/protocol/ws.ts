@@ -119,8 +119,12 @@ export interface HelloBase {
   /** the devices asking to be let in right now, oldest first */
   knocks: Knock[];
   /** git has a name and email to commit with. Making a project commits, and someone who has
-   * never used git has neither, so the new-project page asks for them when this is false. */
+   * never used git has neither: the daemon then writes the account's own, and the new-project
+   * page greets them by name and offers the two to change while this is false. */
   gitIdentity: boolean;
+  /** the full name on the account the daemon runs as, for that greeting; null when the OS has
+   * none or could not be asked */
+  person: string | null;
   /** toyon is running from a checkout that has moved on without it; null the rest of the time */
   self: SelfState | null;
   /** the installed Toyon is not the one running, or a restart is waiting; null the rest of the time */
@@ -216,6 +220,8 @@ export type ServerMsg =
   | { t: "path-entries"; query: string; entries: PathEntry[]; target: PathTarget }
   /** the answer to `choose-folder`: null when the dialog was cancelled or could not open */
   | { t: "folder-chosen"; folder: ChosenFolder | null }
+  /** git's name and email were set from a shell (`set-git-identity`): hello's `gitIdentity`, now */
+  | { t: "git-identity"; known: boolean }
   /** One array, owned and found rows alike: take-over turns a row owned, and were the two kinds
    * to travel in separate frames the rail would show it twice or not at all in between. A repo's
    * spare is among them, as the row new work is typed in; what its main checkout says rides
@@ -987,9 +993,13 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
       /** clone only: the branch to check out, when the URL pasted was a page on one */
       branch: z.string().min(1).max(250).optional(),
       /** git's name and email, written to the global config before the first commit, for someone
-       * whose git has none (hello's `gitIdentity`) */
+       * whose git has none (hello's `gitIdentity`). Either may be left out: the daemon fills what
+       * is missing from the account it runs as. */
       identity: z
-        .object({ name: z.string().trim().min(1).max(200), email: z.string().trim().min(1).max(254) })
+        .object({
+          name: z.string().trim().min(1).max(200).optional(),
+          email: z.string().trim().min(1).max(254).optional(),
+        })
         .optional(),
     })
     .superRefine((m, ctx) => {
@@ -999,6 +1009,13 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
       if (m.mode !== "clone" && m.branch)
         ctx.addIssue({ code: "custom", path: ["branch"], message: "only a clone takes a branch" });
     }),
+  /** git's name and email into the global config, with no project being made: the palette's way
+   * to change them later. Answered to every shell with `git-identity`. */
+  z.object({
+    t: z.literal("set-git-identity"),
+    name: z.string().trim().min(1).max(200),
+    email: z.string().trim().min(1).max(254),
+  }),
   /** take back a project toyon made (`RepoInfo.made`) that is still exactly as it was made: forget it
    * and remove what was made, so the new-project page can make it again under another name or place */
   z.object({ t: z.literal("unmake-repo"), repoId: id }),

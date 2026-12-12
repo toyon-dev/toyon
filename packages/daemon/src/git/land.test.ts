@@ -7,12 +7,33 @@ import {
   fastForwardFetched,
   landingCommit,
   landLocally,
+  NO_IDENTITY_MESSAGE,
   overwritten,
   pushBranch,
+  refused,
   splitMessage,
   squashMessage,
   takeMainIn,
 } from "./land.ts";
+
+describe("refused", () => {
+  const step = (err: string, text = "") => ({ ok: false, out: "", err, exit: 128, text });
+
+  test("git wanting a name and email says where to set them, not git's page of commands", () => {
+    const gits =
+      "Author identity unknown\n\n*** Please tell me who you are.\n\nRun\n\n  git config --global user.email";
+    expect(refused("commit refused", step(gits))).toBe(NO_IDENTITY_MESSAGE);
+    // the same when what git printed went to the chat and only the watched text holds it
+    expect(refused("commit refused", { ...step("", gits), shown: true })).toBe(NO_IDENTITY_MESSAGE);
+    expect(refused("commit refused", step("fatal: unable to auto-detect email address (got 'a@b.(none)')"))).toBe(
+      NO_IDENTITY_MESSAGE,
+    );
+  });
+
+  test("any other refusal keeps git's own words", () => {
+    expect(refused("commit refused", step("nothing to commit"))).toBe("commit refused: nothing to commit");
+  });
+});
 
 describe("squashMessage", () => {
   let t: ReturnType<typeof tmpRepo>;

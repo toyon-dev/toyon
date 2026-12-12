@@ -109,9 +109,20 @@ export const UNWATCHED: LandWatch = {
   moving: (run) => run(),
 };
 
+/** git's own refusal to commit for want of a name and email, as it words it. A cloned or an
+ * opened project can meet it: only a project made here is given the account's own. */
+const NO_IDENTITY = /Please tell me who you are|unable to auto-detect email address|empty ident name/;
+
+/** what that refusal says instead: where to set the two in Toyon */
+export const NO_IDENTITY_MESSAGE =
+  'git has no name and email on this Mac. Set them with "git: name and email" in the command palette.';
+
 /** the message for a step git refused: where its output went, or its first words when no
  * transcript took them. A step killed at the ceiling says so, since its output ends mid-run. */
 export function refused(what: string, r: StepResult, n = 200): string {
+  // git wanted a name and email: its own words are a page of terminal commands, and the way to
+  // set them here is one line
+  if (NO_IDENTITY.test(`${r.err}\n${r.text}`)) return NO_IDENTITY_MESSAGE;
   if (r.exit === "timeout") {
     const after = describeDuration(r.ceilingMs ?? STEP_TIMEOUT_MS);
     return `${what} gave up after ${after}${r.shown ? "; what it printed is on the chat" : ""}`;

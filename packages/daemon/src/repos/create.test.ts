@@ -7,9 +7,11 @@ import { UserError } from "../core/errors.ts";
 import { GIT, git } from "../git/exec.ts";
 import { cloneInto, createRepoDir, initRepoInPlace, isInside, planInPlace, planProject } from "./create.ts";
 
-// Identity comes from global git config, which the daemon reads and must not invent. Point git at
-// a config of our own so these tests neither depend on the developer's nor write to it.
+// Identity comes from global git config, which a project made here may also write to. Point git
+// at a config of our own so these tests neither depend on the developer's nor write to it.
 let configHome: string;
+/** what the account would give, where git's config holds no name or no email */
+const ME = { name: "Account Name", email: "account@host.local" };
 let savedConfig: string | undefined;
 
 beforeAll(() => {
@@ -61,7 +63,7 @@ describe("a first project's Projects folder", () => {
     // any other missing parent is still a typo to refuse
     expect(() => planProject({ parent: join(home, "Projcts"), name: "first" }, home)).toThrow(UserError);
     expect(() => planProject({ parent: join(home, "work", "Projects"), name: "first" }, home)).toThrow(UserError);
-    const dir = await createRepoDir({ parent: projects, name: "first" }, home);
+    const dir = await createRepoDir({ parent: projects, name: "first" }, ME, home);
     expect(sh(dir, GIT, "rev-list", "--count", "HEAD")).toBe("1");
     // and once it is there it is an ordinary parent
     expect(planProject({ parent: projects, name: "second" }, home).makeParent).toBe(false);
@@ -82,7 +84,7 @@ describe("isInside", () => {
 describe("createRepoDir: create", () => {
   test("makes a repo with one empty commit, in a directory a scaffolder could still use", async () => {
     const { parent, cleanup } = parentDir();
-    const dir = await createRepoDir({ parent, name: "fresh" });
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
     expect(dir).toBe(join(parent, "fresh"));
     expect(sh(dir, GIT, "rev-list", "--count", "HEAD")).toBe("1");
     // nothing committed and nothing on disk: create-vite and friends refuse a non-empty folder, and
@@ -97,7 +99,7 @@ describe("createRepoDir: create", () => {
     // both run `git worktree add <path> <branch>`, which needs a commit to branch from, so without
     // one the repo registers happily and then fails to make any worktree.
     const { parent, cleanup } = parentDir();
-    const dir = await createRepoDir({ parent, name: "fresh" });
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
     const branch = sh(dir, GIT, "branch", "--show-current");
     sh(dir, GIT, "worktree", "add", "--detach", join(parent, "wt"), branch);
     expect(existsSync(join(parent, "wt"))).toBe(true);
@@ -109,7 +111,7 @@ describe("createRepoDir: create", () => {
     const file = join(configHome, "gitconfig");
     const before = Bun.file(file);
     writeFileSync(file, `${await before.text()}[init]\n\tdefaultBranch = trunk\n`);
-    const dir = await createRepoDir({ parent, name: "fresh" });
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
     expect(sh(dir, GIT, "branch", "--show-current")).toBe("trunk");
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
     cleanup();
@@ -119,19 +121,37 @@ describe("createRepoDir: create", () => {
     const { parent, cleanup } = parentDir();
     mkdirSync(join(parent, "taken"));
     writeFileSync(join(parent, "taken", "mine.txt"), "keep me");
-    await expect(createRepoDir({ parent, name: "taken" })).rejects.toBeInstanceOf(UserError);
+    await expect(createRepoDir({ parent, name: "taken" }, ME)).rejects.toBeInstanceOf(UserError);
     expect(existsSync(join(parent, "taken", "mine.txt"))).toBe(true);
     cleanup();
   });
 
-  test("without a git identity it refuses, and makes nothing", async () => {
+  test("without a git identity the account's own is written, and the first commit carries it", async () => {
     const { parent, cleanup } = parentDir();
     const file = join(configHome, "gitconfig");
     writeFileSync(file, "[commit]\n\tgpgsign = false\n"); // no user.name or user.email
-    await expect(createRepoDir({ parent, name: "fresh" })).rejects.toBeInstanceOf(UserError);
-    // asked inside the new repository, and the folder is taken back when git has none
-    expect(existsSync(join(parent, "fresh"))).toBe(false);
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
+    expect(sh(dir, GIT, "log", "-1", "--format=%an <%ae>")).toBe("Account Name <account@host.local>");
+    // into the global config, where a typed one goes, so the next project finds it there
+    expect(sh(parent, GIT, "config", "--global", "--get", "user.email")).toBe("account@host.local");
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
+    cleanup();
+  });
+
+  test("a name with no email keeps the name and gains only the address", async () => {
+    const { parent, cleanup } = parentDir();
+    const file = join(configHome, "gitconfig");
+    writeFileSync(file, "[user]\n\tname = Mine\n[commit]\n\tgpgsign = false\n");
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
+    expect(sh(dir, GIT, "log", "-1", "--format=%an <%ae>")).toBe("Mine <account@host.local>");
+    writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
+    cleanup();
+  });
+
+  test("an identity git already has is left alone", async () => {
+    const { parent, cleanup } = parentDir();
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
+    expect(sh(dir, GIT, "log", "-1", "--format=%an <%ae>")).toBe("t <t@t>");
     cleanup();
   });
 
@@ -143,11 +163,11 @@ describe("createRepoDir: create", () => {
     // no identity of its own: only repositories under the parent have one
     writeFileSync(file, `[commit]\n\tgpgsign = false\n[includeIf "gitdir:${parent}/"]\n\tpath = ${inc}\n`);
     expect((await git(parent, "config", "--get", "user.email")).out).toBe("");
-    const dir = await createRepoDir({ parent, name: "fresh" });
+    const dir = await createRepoDir({ parent, name: "fresh" }, ME);
     expect(sh(dir, GIT, "log", "-1", "--format=%ae")).toBe("w@w");
     // and an init in place, the same
     mkdirSync(join(parent, "mine"));
-    const mine = await initRepoInPlace({ parent, name: "mine" });
+    const mine = await initRepoInPlace({ parent, name: "mine" }, ME);
     expect(sh(mine, GIT, "log", "-1", "--format=%ae")).toBe("w@w");
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
     cleanup();
@@ -215,7 +235,7 @@ describe("initRepoInPlace", () => {
     const dir = join(parent, "My App");
     mkdirSync(dir);
     writeFileSync(join(dir, ".DS_Store"), "");
-    expect(await initRepoInPlace({ parent, name: "My App" })).toBe(dir);
+    expect(await initRepoInPlace({ parent, name: "My App" }, ME)).toBe(dir);
     expect((await git(dir, "rev-list", "--count", "HEAD")).out).toBe("1");
     // the commit tracks nothing, so the litter is still there and still out of the history
     expect(existsSync(join(dir, ".DS_Store"))).toBe(true);
@@ -238,7 +258,7 @@ describe("initRepoInPlace", () => {
     // an install that ran before any .gitignore stays out of the commit, as it does for a scaffold
     mkdirSync(join(dir, "node_modules", "left-pad"), { recursive: true });
     writeFileSync(join(dir, "node_modules", "left-pad", "index.js"), "module.exports = 1;\n");
-    expect(await initRepoInPlace({ parent, name: "work" })).toBe(dir);
+    expect(await initRepoInPlace({ parent, name: "work" }, ME)).toBe(dir);
     expect((await git(dir, "rev-list", "--count", "HEAD")).out).toBe("1");
     // a worktree branched from that commit has the files, which is the point of committing them
     expect((await git(dir, "ls-tree", "-r", "--name-only", "HEAD")).out.split("\n").sort()).toEqual([
@@ -266,7 +286,7 @@ describe("initRepoInPlace", () => {
     mkdirSync(dir);
     writeFileSync(join(dir, "data.json"), '{"title":"scraped"}\n');
     try {
-      expect(await initRepoInPlace({ parent, name: "work" })).toBe(dir);
+      expect(await initRepoInPlace({ parent, name: "work" }, ME)).toBe(dir);
       expect((await git(dir, "ls-tree", "-r", "--name-only", "HEAD")).out).toBe("data.json");
     } finally {
       writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
@@ -286,15 +306,13 @@ describe("initRepoInPlace", () => {
     cleanup();
   });
 
-  test("without a git identity it refuses, and the folder is left exactly as it was", async () => {
+  test("without a git identity the folder still becomes a project, labelled with the account's own", async () => {
     const { parent, cleanup } = parentDir();
     mkdirSync(join(parent, "fresh"));
     const file = join(configHome, "gitconfig");
     writeFileSync(file, "[commit]\n\tgpgsign = false\n"); // no user.name or user.email
-    await expect(initRepoInPlace({ parent, name: "fresh" })).rejects.toBeInstanceOf(UserError);
-    // the folder was the person's before this ran, so a refusal must not take it
-    expect(existsSync(join(parent, "fresh"))).toBe(true);
-    expect(existsSync(join(parent, "fresh", ".git"))).toBe(false);
+    const dir = await initRepoInPlace({ parent, name: "fresh" }, ME);
+    expect(sh(dir, GIT, "log", "-1", "--format=%an <%ae>")).toBe("Account Name <account@host.local>");
     writeFileSync(file, "[user]\n\tname = t\n\temail = t@t\n[commit]\n\tgpgsign = false\n");
     cleanup();
   });

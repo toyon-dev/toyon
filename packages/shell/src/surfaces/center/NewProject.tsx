@@ -78,7 +78,13 @@ export function NewProject({ project }: { project: NewProjectState }) {
   const taken = dest !== null && paths.query === dest && paths.target?.exists === true;
   // a clone brings its own commits, so only a create or an init needs git to know who is making it
   const askIdentity = !knowsIdentity && !clone;
-  const identityOk = !askIdentity || (identity.name.trim() !== "" && EMAIL.test(identity.email.trim()));
+  // both may stay blank: the daemon labels a project made here with the account's own. An email
+  // that was started still has to be one.
+  const identityOk = !askIdentity || identity.email.trim() === "" || EMAIL.test(identity.email.trim());
+  const typedIdentity = {
+    ...(identity.name.trim() ? { name: identity.name.trim() } : {}),
+    ...(identity.email.trim() ? { email: identity.email.trim() } : {}),
+  };
   // why return cannot make it yet, said under the box on the press
   const why = !editing
     ? null
@@ -90,7 +96,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
           (taken
             ? `${where} already has a folder called ${typed}`
             : !identityOk
-              ? "git needs your name and email first"
+              ? "that email is not an address"
               : null));
 
   // whether a folder by that name is already there, asked once the name stops changing
@@ -123,7 +129,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
       parent: parent.trim(),
       name: typed,
       ...(clone && project.url ? { url: project.url, ...(project.branch ? { branch: project.branch } : {}) } : {}),
-      ...(askIdentity ? { identity: { name: identity.name.trim(), email: identity.email.trim() } } : {}),
+      ...(askIdentity && (typedIdentity.name || typedIdentity.email) ? { identity: typedIdentity } : {}),
     });
   };
 
@@ -304,7 +310,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
               onChange={(e) => setIdentity({ ...identity, email: e.target.value })}
             />
           </div>
-          <p className="hint">git labels the work you save with these, and asks only once</p>
+          <p className="hint">git labels the work you save with these; left blank, it uses this Mac's account</p>
         </>
       )}
 

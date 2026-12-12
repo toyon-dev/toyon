@@ -80,6 +80,8 @@ export interface HubEvents {
   /** a clone started, moved, finished or failed */
   pendingChanged: () => void;
   themesChanged: () => void;
+  /** git's name and email were set from a shell, outside the making of a project */
+  gitIdentityChanged: () => void;
   /** the default agent (or the registry) changed */
   agentsChanged: () => void;
   /** an agent listed its choices in a category (a worktree's session opening, or a check's

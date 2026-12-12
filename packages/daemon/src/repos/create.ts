@@ -104,13 +104,17 @@ function resolveParent(raw: string): string {
  * the directory empty, which is the only state scaffolders like create-vite will run in, so the
  * first thing the person does here is not blocked by a README we left them.
  */
-export async function createRepoDir(opts: { parent: string; name: string }, home = homedir()): Promise<string> {
+export async function createRepoDir(
+  opts: { parent: string; name: string },
+  fallback: GitIdentity,
+  home = homedir(),
+): Promise<string> {
   const { parent, dir, makeParent } = planProject(opts, home);
   // NOT recursive, either of them: these two calls are the one-new-leaf rule and its one exception
   if (makeParent) await mkdir(parent);
   await mkdir(dir);
   try {
-    await initWithFirstCommit(dir);
+    await initWithFirstCommit(dir, fallback);
   } catch (e) {
     await undoCreate(dir);
     // the parent was made for this project alone; rmdir, so one that holds anything else stays
@@ -128,10 +132,10 @@ export async function createRepoDir(opts: { parent: string; name: string }, home
  * What differs is the undo: the folder is the person's, so a failure takes back only the .git this
  * made, which planInPlace established was not there before.
  */
-export async function initRepoInPlace(opts: { parent: string; name: string }): Promise<string> {
+export async function initRepoInPlace(opts: { parent: string; name: string }, fallback: GitIdentity): Promise<string> {
   const { dir } = planInPlace(opts);
   try {
-    await initWithFirstCommit(dir);
+    await initWithFirstCommit(dir, fallback);
   } catch (e) {
     await undoInit(dir);
     throw e;
@@ -154,13 +158,13 @@ const LOCAL_EXCLUDES = [
 /** `git init` and one commit of whatever the folder holds: nothing for a folder just made, the
  * person's files for one they were already working in. The excludes go in first, so an install
  * that ran before any .gitignore stays out of that commit. */
-async function initWithFirstCommit(dir: string): Promise<void> {
+async function initWithFirstCommit(dir: string, fallback: GitIdentity): Promise<void> {
   // no `-b`: the person's own init.defaultBranch decides, rather than "main" being imposed here
   await ok(git(dir, "init", "-q"), "git init");
   // Asked inside the repository and not of the folder it sits in: git config can set a name and
   // email by where the repository is (`includeIf "gitdir:~/work/"`), which a folder that is not
-  // one never matches. The callers take back what was made when this refuses.
-  await requireGitIdentity(dir);
+  // one never matches.
+  await ensureGitIdentity(dir, fallback);
   const exclude = await git(dir, "rev-parse", "--git-path", "info/exclude");
   if (!exclude.ok) throw new UserError(`git rev-parse failed: ${exclude.err}`);
   const excludePath = resolve(dir, exclude.out);
@@ -256,29 +260,43 @@ export async function unmakeProject(dir: string, made: "folder" | "git"): Promis
   }
 }
 
-/** git has a name and an email to commit with, from wherever its config puts them */
-export async function hasGitIdentity(cwd: string): Promise<boolean> {
+/** which of the two git's config does not hold, from wherever its config puts them */
+export async function missingIdentity(cwd: string): Promise<{ name: boolean; email: boolean }> {
   const [email, name] = await Promise.all([
     git(cwd, "config", "--get", "user.email"),
     git(cwd, "config", "--get", "user.name"),
   ]);
-  return !!email.out && !!name.out;
+  return { name: !name.out, email: !email.out };
 }
 
-/** The person's own name and email, typed on the new-project page, into their global config. The
- * daemon still never invents one; this writes what someone told it, where a terminal would have. */
-export async function setGitIdentity(identity: GitIdentity): Promise<void> {
-  await ok(git(homedir(), "config", "--global", "user.name", identity.name.trim()), "git config");
-  await ok(git(homedir(), "config", "--global", "user.email", identity.email.trim()), "git config");
+/** git has a name and an email to commit with, from wherever its config puts them */
+export async function hasGitIdentity(cwd: string): Promise<boolean> {
+  const missing = await missingIdentity(cwd);
+  return !missing.name && !missing.email;
 }
 
-/** git refuses to commit without an identity, and the daemon must not invent one */
-async function requireGitIdentity(cwd: string): Promise<void> {
-  if (!(await hasGitIdentity(cwd))) {
-    throw new UserError(
-      "git needs your name and email before it can commit: set user.name and user.email in your git config",
-    );
-  }
+/** A name, an email or both into the person's global config, where a terminal would have put
+ * them. A blank one is left as it is: one may be typed without the other. */
+export async function setGitIdentity(identity: Partial<GitIdentity>): Promise<void> {
+  const name = identity.name?.trim();
+  const email = identity.email?.trim();
+  if (name) await ok(git(homedir(), "config", "--global", "user.name", name), "git config");
+  if (email) await ok(git(homedir(), "config", "--global", "user.email", email), "git config");
+}
+
+/** A project made here always gets its first commit. Where git has no name or no email for it,
+ * the one missing is written from `fallback` (core/person.ts), so someone who has never set git
+ * up is not stopped at a question about it. Only here: a cloned or an opened project is never
+ * given an identity, since its saves go into a history other people read. */
+async function ensureGitIdentity(cwd: string, fallback: GitIdentity): Promise<void> {
+  const missing = await missingIdentity(cwd);
+  if (!missing.name && !missing.email) return;
+  const write = {
+    ...(missing.name ? { name: fallback.name } : {}),
+    ...(missing.email ? { email: fallback.email } : {}),
+  };
+  await setGitIdentity(write);
+  log.info("git", `no ${Object.keys(write).join(" and ")} in git's config: wrote the account's own`);
 }
 
 async function ok(p: Promise<{ ok: boolean; err: string }>, what: string): Promise<void> {

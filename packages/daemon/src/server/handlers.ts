@@ -742,6 +742,10 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
     await s.repos.create(msg);
   },
 
+  async "set-git-identity"(msg, _ctx, s) {
+    await s.repos.setIdentity({ name: msg.name, email: msg.email });
+  },
+
   async "unmake-repo"(msg, _ctx, s) {
     // nothing said: the page it was asked from is the answer, with the project's name back in its field
     await s.repos.unmake(msg.repoId);

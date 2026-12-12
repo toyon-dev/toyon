@@ -121,6 +121,7 @@ function harness() {
     tailscale: { state: "not-installed", name: null, line: "" },
     machines: [],
     gitIdentity: true,
+    person: null,
     pending: [],
     visits: {},
     self: null,

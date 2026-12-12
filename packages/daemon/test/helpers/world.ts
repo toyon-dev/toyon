@@ -113,7 +113,15 @@ export function world() {
     },
   });
   const turns = new TurnService({ state, hub, transcript: (id) => runtime.agentFor(id)?.transcript() ?? [] });
-  const repos = new RepoRegistry({ state, hub, runtime, worktrees, ...noSelf(state, hub) });
+  const repos = new RepoRegistry({
+    state,
+    hub,
+    runtime,
+    worktrees,
+    ...noSelf(state, hub),
+    // a fixed account, so what a project is labelled with is never the developer's own
+    person: async () => ({ name: "Account Name", login: "account", host: "host" }),
+  });
   const handoff = new HandoffService({
     state,
     hub,

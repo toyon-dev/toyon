@@ -73,6 +73,7 @@ const hello = (rows: WorktreeStatus[]): HelloFull => ({
   tailscale: null,
   machines: [{ origin: "https://work.tail1234.ts.net", token: "w" }],
   gitIdentity: true,
+  person: null,
   pending: [{ id: "p" } as never],
   visits: {},
   self: { building: true } as never,

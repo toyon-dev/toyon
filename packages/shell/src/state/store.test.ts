@@ -182,6 +182,7 @@ const helloIn = (repos: RepoInfo[], ...w: WorktreeStatus[]): Action =>
     tailscale: { state: "not-installed", name: null, line: "" },
     machines: [],
     gitIdentity: true,
+    person: null,
     pending: [],
     visits: {},
     self: null,
@@ -3291,6 +3292,8 @@ describe("new-project view", () => {
     expect(s.newProject).toMatchObject({ phase: "creating", repoId: "r2" });
     // made from nothing means committed to, so a way back to the page does not ask for git's name again
     expect(s.gitIdentity).toBe(true);
+    // and a pair set with no project made, which only the daemon's frame can say
+    expect(reducer({ ...s, gitIdentity: false }, server({ t: "git-identity", known: true })).gitIdentity).toBe(true);
     s = reducer(s, worktrees(wt("m1", "main", undefined, "r1"), wt("m2", "main", undefined, "r2")));
     expect(s.newProject).toBeNull();
     expect(s.activeId).toBe("m2");

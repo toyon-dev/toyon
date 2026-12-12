@@ -21,6 +21,7 @@ import { UserError } from "../core/errors.ts";
 import type { Hub } from "../core/hub.ts";
 import { fireAndForget, log } from "../core/log.ts";
 import type { Machine } from "../core/machine.ts";
+import { defaultGitIdentity, type Person, personReader } from "../core/person.ts";
 import type { SelfWatch } from "../core/self.ts";
 import type { StateStore } from "../core/state.ts";
 import type { DraftStore } from "../drafts/store.ts";
@@ -77,6 +78,9 @@ export interface RepoRegistryDeps {
   /** what the machine has to run a project with (core/machine.ts); absent in tests, where a
    * guess is npm's as it is on any machine that has npm */
   machine?: Pick<Machine, "has">;
+  /** who the daemon runs as (core/person.ts): the name and address a project made here is
+   * labelled with when git has none */
+  person?: () => Promise<Person>;
 }
 
 /** git's progress redraws many times a second; the pane only has to look alive */
@@ -92,6 +96,7 @@ export class RepoRegistry {
   /** whether git can commit without asking, for hello. Kept, since hello goes out on every page
    * load; a create reads it again, being the one thing in here that changes it. */
   private identity: Promise<boolean> | null = null;
+  private person: () => Promise<Person>;
 
   /** the runner a guess falls back to with no lockfile to go by: bun only where npm is missing
    * and bun is not, which is a Mac running on what the Mac app carries */
@@ -101,6 +106,7 @@ export class RepoRegistry {
   }
 
   constructor(private d: RepoRegistryDeps) {
+    this.person = d.person ?? personReader();
     // A scaffold lands during a turn, and the repo it landed in was registered while empty, so
     // the guess it carries is stale. turn-end is already an edge, and it fires before the status
     // flips to idle, so the fresh guess reaches the shell before the frame that ends the busy state.
@@ -159,14 +165,16 @@ export class RepoRegistry {
 
   /** Make a project and open it. The containment check lives here rather than in `create.ts`
    * because it is the only part that needs daemon state: see `refuseIfManaged`. */
-  async create(opts: CreateOpts & { identity?: GitIdentity; forPiece?: true }): Promise<RepoInfo> {
+  async create(opts: CreateOpts & { identity?: Partial<GitIdentity>; forPiece?: true }): Promise<RepoInfo> {
     const inPlace = opts.mode === "init";
     const { dir } = inPlace ? planInPlace(opts) : planProject(opts);
     this.refuseIfManaged(dir);
     try {
       // after the plan, so a refused name or place writes nothing to the person's git config
       if (opts.identity) await setGitIdentity(opts.identity);
-      const path = await (inPlace ? initRepoInPlace(opts) : createRepoDir(opts));
+      // what was typed is in the config by now, so the account's own fills only what was left blank
+      const fallback = defaultGitIdentity(await this.person());
+      const path = await (inPlace ? initRepoInPlace(opts, fallback) : createRepoDir(opts, fallback));
       return await this.register(path, inPlace ? "git" : "folder", opts.forPiece);
     } finally {
       this.identity = null;
@@ -186,6 +194,19 @@ export class RepoRegistry {
   gitIdentity(): Promise<boolean> {
     this.identity ??= hasGitIdentity(homedir());
     return this.identity;
+  }
+
+  /** the name the first-run page greets, when the account has one */
+  async personName(): Promise<string | null> {
+    return (await this.person()).name;
+  }
+
+  /** A name and email set from the shell with no project being made, for every later change.
+   * Every open shell hears of it, since each one decides from this whether to greet. */
+  async setIdentity(identity: GitIdentity): Promise<void> {
+    await setGitIdentity(identity);
+    this.identity = null;
+    this.d.hub.emit("gitIdentityChanged");
   }
 
   /** Take back a project made here, for the way back from its first-run screen to the new-project

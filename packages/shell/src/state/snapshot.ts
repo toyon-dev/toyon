@@ -95,6 +95,7 @@ export function snapshotOf(s: MachineFacts, at: number): HelloSnapshot | null {
     tailscale: s.tailscale,
     machines: s.handed,
     gitIdentity: s.gitIdentity,
+    person: s.person,
     visits: s.visits,
     managed: s.managed,
   };

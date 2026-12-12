@@ -134,7 +134,16 @@ function make() {
   // no tree behind this daemon, so nothing lands on it and afterLand has nothing to run
   const self = new SelfWatch(null);
   const afterLand = new AfterLand({ state, hub, self });
-  const repos = new RepoRegistry({ state, hub, runtime, worktrees, afterLand, self });
+  const repos = new RepoRegistry({
+    state,
+    hub,
+    runtime,
+    worktrees,
+    afterLand,
+    self,
+    // a fixed account, so what a project is labelled with is never the developer's own
+    person: async () => ({ name: "Account Name", login: "account", host: "host" }),
+  });
   const files = new FileService(state, runtime, (id) => worktrees.readable(id));
   const opens = new OpenService({
     state,
@@ -2178,13 +2187,11 @@ describe("handlers", () => {
         "is inside a project Toyon already manages",
       );
     });
-    // whether git can commit there is not the plan's to say: only the made repository knows
+    // git with no name and email changes nothing the plan says: the made project gets the account's
     await withGitConfig("[commit]\n\tgpgsign = false\n", async () => {
       expect(await services.repos.planNew({ parent, name: "fresh" })).toBe(join(parent, "fresh"));
-      await expect(services.repos.create({ parent, name: "fresh", mode: "create" })).rejects.toThrow(
-        "git needs your name and email",
-      );
-      expect(existsSync(join(parent, "fresh"))).toBe(false);
+      const made = await services.repos.create({ parent, name: "fresh", mode: "create" });
+      expect(sh(made.path, GIT, "log", "-1", "--format=%an <%ae>")).toBe("Account Name <account@host.local>");
     });
   });
 
@@ -2225,9 +2232,6 @@ describe("handlers", () => {
     const parent = dirname(repo);
     await withGitConfig("[commit]\n\tgpgsign = false\n", async (file) => {
       expect(await services.repos.gitIdentity()).toBe(false);
-      await expect(
-        dispatch({ t: "create-repo", mode: "create", parent, name: "nobody" }, ctx, services),
-      ).rejects.toBeInstanceOf(UserError);
       await dispatch(
         {
           t: "create-repo",
@@ -2239,10 +2243,40 @@ describe("handlers", () => {
         ctx,
         services,
       );
-      expect(services.state.repos.some((r) => r.name === "someone")).toBe(true);
+      const someone = services.state.repos.find((r) => r.name === "someone")!;
+      expect(sh(someone.path, GIT, "log", "-1", "--format=%an <%ae>")).toBe("Ada <ada@example.com>");
       expect(readFileSync(file, "utf8")).toContain("ada@example.com");
-      // read again after a create, so the next hello stops the page asking
+      // read again after a create, so the next hello stops the page greeting
       expect(await services.repos.gitIdentity()).toBe(true);
+    });
+  });
+
+  test("create-repo with only a name typed keeps it and takes the address from the account", async () => {
+    const { services, ctx, repo } = make();
+    const parent = dirname(repo);
+    await withGitConfig("[commit]\n\tgpgsign = false\n", async () => {
+      await dispatch(
+        { t: "create-repo", mode: "create", parent, name: "half", identity: { name: "Ada" } },
+        ctx,
+        services,
+      );
+      const half = services.state.repos.find((r) => r.name === "half")!;
+      expect(sh(half.path, GIT, "log", "-1", "--format=%an <%ae>")).toBe("Ada <account@host.local>");
+    });
+  });
+
+  test("set-git-identity writes the pair with no project made, and tells every shell", async () => {
+    const { services, ctx } = make();
+    await withGitConfig("[commit]\n\tgpgsign = false\n", async (file) => {
+      expect(await services.repos.gitIdentity()).toBe(false);
+      let told = 0;
+      services.hub.on("gitIdentityChanged", () => told++);
+      await dispatch({ t: "set-git-identity", name: "Ada", email: "ada@example.com" }, ctx, services);
+      expect(readFileSync(file, "utf8")).toContain("name = Ada");
+      expect(readFileSync(file, "utf8")).toContain("ada@example.com");
+      expect(await services.repos.gitIdentity()).toBe(true);
+      expect(told).toBe(1);
+      expect(services.state.repos).toHaveLength(0);
     });
   });
 

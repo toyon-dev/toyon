@@ -78,6 +78,9 @@ export function world() {
   const interest = new Interest();
   const worktrees = new WorktreeService({
     interested: (id) => interest.isSubscribed(id),
+    // no read is slow here: under a full check a status of the fixture repo can take over a
+    // second, and a row resting for ten times that keeps its old count past the end of the test
+    slowReadMs: Number.POSITIVE_INFINITY,
     state,
     hub,
     runtime,

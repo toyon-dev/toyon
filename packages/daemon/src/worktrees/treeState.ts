@@ -140,6 +140,8 @@ export interface TreeStateDeps {
   shellQuietMs?: number;
   watchDelayMs?: number;
   retryMs?: number[];
+  /** how long a read may take before its row rests after it */
+  slowReadMs?: number;
   /** how old a row nobody looks at may get before the floor reads it again */
   floorMs?: number;
   /** how many such rows one frame reads */
@@ -165,7 +167,6 @@ const RETRY_MS = [2_000, 10_000, 60_000];
  * landing right after it is read at the next frame. */
 export const REST_FACTOR = 10;
 const SLOW_READ_MS = 1_000;
-const restAfter = (took: number) => (took < SLOW_READ_MS ? 0 : REST_FACTOR * took);
 /** How often a row whose reads are slow may have one of them save git's index. A read never
  * takes the index lock otherwise, so nothing it works out is kept: on a large tree every read
  * walks it again, and a checkout nobody types `git status` in never gets a cache at all. The
@@ -722,8 +723,16 @@ export class TreeState {
     return now - (this.savedAt.get(id) ?? Number.NEGATIVE_INFINITY) >= SAVE_GAP_MS;
   }
 
+  private isSlow(took: number): boolean {
+    return took >= (this.d.slowReadMs ?? SLOW_READ_MS);
+  }
+
+  private restAfter(took: number): number {
+    return this.isSlow(took) ? REST_FACTOR * took : 0;
+  }
+
   private noteTook(id: string, took: number): void {
-    if (took >= SLOW_READ_MS) this.slow.add(id);
+    if (this.isSlow(took)) this.slow.add(id);
     else this.slow.delete(id);
   }
 
@@ -836,7 +845,7 @@ export class TreeState {
     }
     this.misses.delete(id);
     this.noteTook(id, at.took);
-    this.rest.set(id, now + restAfter(at.took));
+    this.rest.set(id, now + this.restAfter(at.took));
     if (prev && prev.signature === signature) {
       prev.readAt = now;
       prev.staleSince = at.stale ? (prev.staleSince ?? now) : undefined;
@@ -876,7 +885,7 @@ export class TreeState {
     // while someone looks, or the floor coming round again, later each time it fails, and never
     // sooner than a read that slow rests
     const wait = Math.min((this.d.floorMs ?? FLOOR_MS) * 2 ** (misses - 1), FAILED_REST_MAX_MS);
-    this.rest.set(id, now + Math.max(wait, restAfter(took)));
+    this.rest.set(id, now + Math.max(wait, this.restAfter(took)));
     if (rec) {
       if (rec.failedAt === undefined) log.warn(id, "git could not read the tree; the last numbers stand");
       rec.failedAt = now;
@@ -894,7 +903,7 @@ export class TreeState {
         this.retries.delete(id);
         if (this.hot(id)) this.kick(id);
       },
-      Math.max(delay, restAfter(took)),
+      Math.max(delay, this.restAfter(took)),
     );
     t.unref?.();
     this.retries.set(id, t);

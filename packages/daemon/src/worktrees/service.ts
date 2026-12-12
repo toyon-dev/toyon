@@ -270,6 +270,10 @@ export interface WorktreeServiceDeps {
   /** a tab shows the row (runtime/idle.ts): its tree is read at every mark, and its project's
    * rows are the ones the floor keeps */
   shown?: (id: string) => boolean;
+  /** how long a read of a row may take before the row rests after it (treeState.ts). A second
+   * by default; a test world on the real clock passes one no read reaches, since a loaded machine
+   * takes that long over a repo of three files and the rest then outlasts the test. */
+  slowReadMs?: number;
   /** what earlier worktrees built to pass the check, cloned in ahead of the install */
   cache?: Pick<ArtifactCache, "restore">;
   /** a git step a landing runs, watched onto the worktree's transcript as the rows a `!` command
@@ -381,6 +385,7 @@ export class WorktreeService {
       prOpen: (id) => d.state.worktree(id)?.pr?.state === "open",
       afterCore: (r, core) => this.afterCore(r, core),
       rowsOf: (repoId) => this.rowsOf(repoId),
+      ...(d.slowReadMs === undefined ? {} : { slowReadMs: d.slowReadMs }),
     });
     this.ship = new Ship({
       state: d.state,

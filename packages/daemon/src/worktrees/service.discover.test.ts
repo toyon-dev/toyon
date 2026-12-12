@@ -294,6 +294,10 @@ describe("main against origin", () => {
 
   test("main's row counts what it trails on origin; a worktree's row counts against the route's base", async () => {
     const repoId = await withUpstream();
+    // main's first count sets off the trunk's fetch, which fast-forwards a clean main that trails
+    // origin, some time during the reads below. A commit of its own leaves main diverged, so the
+    // fetch finds nothing it can move and main trails origin by one whenever it is read.
+    sh(w.repo, "git", "commit", "--allow-empty", "-qm", "main goes its own way");
     const wt = await w.worktrees.create(repoId, "feature");
     w.worktrees.invalidateCounts();
     let rows = await counted();

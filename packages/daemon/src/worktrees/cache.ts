@@ -21,6 +21,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { baseOf, type CachePolicy, cachePolicy, type RepoInfo, SIDECARS, type WorktreeInfo } from "@toyon/shared";
+import { isStub, shellCommand, stubbed, whichTool } from "@toyon/shared/tool-path";
 import { type CloneHow, type CloneResult, cloneTree } from "../core/clone.ts";
 import type { Hub } from "../core/hub.ts";
 import { fireAndForget, log } from "../core/log.ts";
@@ -105,11 +106,29 @@ async function listEntries(familyDir: string): Promise<Entry[]> {
   return out.sort((a, b) => b.at - a.at);
 }
 
+/** whether the command's first word is one of Apple's placeholders on this machine, as the
+ * daemon's own PATH resolves it: `python3 --version` on a Mac without developer tools */
+function runsStub(cmd: string): boolean {
+  const isStubbed = stubbed();
+  if (!isStubbed) return false;
+  const file = whichTool(cmd.trim().split(/\s+/)[0] ?? "", process.env.PATH ?? "");
+  return file !== null && isStub(file, isStubbed);
+}
+
 /** what a version command prints, on the person's own PATH (a login shell, as the terminal and
  * the check have), both pipes since some tools print their version to stderr. A command that
- * fails keys by its failure, so a machine without the tool is its own family. */
-async function toolOutput(cmd: string, cwd: string, env: Record<string, string>): Promise<string> {
-  const r = await run(process.env.SHELL || "sh", ["-lc", cmd], cwd, env);
+ * fails keys by its failure, so a machine without the tool is its own family. A placeholder
+ * keys the same way and is never run: running it opens Apple's install dialog on the person's
+ * screen, once for every worktree made. */
+export async function toolOutput(
+  cmd: string,
+  cwd: string,
+  env: Record<string, string>,
+  d: { stub?: (cmd: string) => boolean; run?: typeof run } = {},
+): Promise<string> {
+  if ((d.stub ?? runsStub)(cmd)) return "exit stub: no developer tools";
+  const [file, args] = shellCommand(cmd);
+  const r = await (d.run ?? run)(file, args, cwd, env);
   const text = `${r.out}\n${r.err}`.trim();
   return r.ok ? text : `exit ${r.exit}: ${text}`;
 }

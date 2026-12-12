@@ -7,7 +7,7 @@ import { cloneTree } from "../core/clone.ts";
 import { Hub } from "../core/hub.ts";
 import { StateStore } from "../core/state.ts";
 import { GIT } from "../git/exec.ts";
-import { ArtifactCache, defaultTools, KEEP_PER_FAMILY, type Manifest, STALE_MS } from "./cache.ts";
+import { ArtifactCache, defaultTools, KEEP_PER_FAMILY, type Manifest, STALE_MS, toolOutput } from "./cache.ts";
 
 // Real git worktrees in a throwaway repo, the clone on the real filesystem (APFS clones here, a
 // plain copy on ext4: the ladder is the same either way) and the version commands stubbed, so
@@ -292,5 +292,37 @@ describe("defaultTools", () => {
       "rustc --version",
     ]);
     expect(defaultTools(["web/yarn.lock", "api/uv.lock"])).toEqual(["node --version", "python3 --version"]);
+  });
+});
+
+describe("toolOutput", () => {
+  const ran: string[][] = [];
+  const fake = (r: { ok: boolean; exit: number; out: string; err: string }) =>
+    (async (file: string, args: string[]) => {
+      ran.push([file, ...args]);
+      return { ...r, rawOut: r.out, ms: 0 };
+    }) as unknown as NonNullable<NonNullable<Parameters<typeof toolOutput>[3]>["run"]>;
+  beforeEach(() => {
+    ran.length = 0;
+  });
+
+  test("a placeholder keys by what it is and is never run", async () => {
+    const run = fake({ ok: true, exit: 0, out: "Python 3.9.6", err: "" });
+    const stub = (cmd: string) => cmd.startsWith("python3");
+    expect(await toolOutput("python3 --version", "/nowhere", {}, { stub, run })).toBe("exit stub: no developer tools");
+    expect(ran).toEqual([]);
+    expect(await toolOutput("bun --version", "/nowhere", {}, { stub, run })).toBe("Python 3.9.6");
+    expect(ran).toHaveLength(1);
+  });
+
+  test("a real tool runs through the person's shell, both pipes, and a failure keys by its exit", async () => {
+    const stub = () => false;
+    const ok = fake({ ok: true, exit: 0, out: "", err: "javac 21.0.2" });
+    expect(await toolOutput("javac -version", "/nowhere", {}, { stub, run: ok })).toBe("javac 21.0.2");
+    expect(ran).toEqual([[process.env.SHELL || "sh", "-lc", "javac -version"]]);
+    const missing = fake({ ok: false, exit: 127, out: "", err: "rustc: command not found" });
+    expect(await toolOutput("rustc --version", "/nowhere", {}, { stub, run: missing })).toBe(
+      "exit 127: rustc: command not found",
+    );
   });
 });

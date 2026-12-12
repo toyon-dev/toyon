@@ -28,6 +28,7 @@ import type {
   ToolOutput,
 } from "@toyon/shared";
 import { DEFAULT_PERMISSION_MODE, isWriteTool, nextNumbers, type ReviewFlag, relistChoice } from "@toyon/shared";
+import { shellCommand } from "@toyon/shared/tool-path";
 import { UserError } from "../../core/errors.ts";
 import { fireAndForget, log } from "../../core/log.ts";
 import type { AgentAdapter, AskOpts, AskReply, AuthOutcome, FollowUp, Handed, SendOpts } from "../adapter.ts";
@@ -223,6 +224,10 @@ export interface AcpSessionDeps {
    * as a paragraph after every message. Read as each goes out, and awaited, since the tree is
    * read for it: a commit from the box or a land a moment ago is what the agent must hear */
   standing?: () => Promise<string | undefined>;
+  /** what the machine lacks to build with (no node, placeholders for python3 and make), as a
+   * paragraph after every message while it lacks one. Read as each goes out, and awaited, since
+   * the tools are asked their versions: one installed mid-chat is heard of by the next message */
+  machine?: () => Promise<string | undefined>;
   /** where the preview stands, as a block after every message; read as each goes out, since the
    * port belongs to the runtime and not to this session */
   preview?: () => string | undefined;
@@ -1330,7 +1335,8 @@ export class AcpSession implements AgentAdapter {
     const command = awsLoginCommand(this.awsAuth().profile);
     if (methodId === AWS_LOGIN_METHOD) {
       // through the login shell, so `aws` is found where the terminal pane finds it
-      return { kind: "terminal", run: { command: process.env.SHELL || "sh", args: ["-lc", command], env: {} } };
+      const [file, args] = shellCommand(command);
+      return { kind: "terminal", run: { command: file, args, env: {} } };
     }
     const file = setAwsAuthRefresh(this.claudeConfigDir(), command);
     log.info(this.d.worktreeId, `awsAuthRefresh set to "${command}" in ${file}`);
@@ -1458,23 +1464,25 @@ export class AcpSession implements AgentAdapter {
     // runs between this check and the request being written, so a later stop's cancel follows it.
     if (turn.stopping) return;
     const carried = this.carried(live, item.recorded.attachments);
-    const standing = await this.d.standing?.();
+    const [standing, machine] = await Promise.all([this.d.standing?.(), this.d.machine?.()]);
     const prefix = live.prefixPending ? (this.d.systemAppend?.() ?? SYSTEM_APPEND) : undefined;
     live.prefixPending = false;
     const res = await live.conn.ctx.request(acp.methods.agent.session.prompt, {
       sessionId: live.sessionId,
-      prompt: buildPrompt(item.text, this.contextFor(item, standing), prefix, carried),
+      prompt: buildPrompt(item.text, this.contextFor(item, standing, machine), prefix, carried),
     });
     this.endTurn(mapStopReason(res.stopReason));
   }
 
-  /** what the shell attached when the message was sent, then what this worktree is called and
-   * where its work stands, which siblings the message names, then where the preview stands now
+  /** what the shell attached when the message was sent, then what the machine lacks to build
+   * with (beside a new project's brief, which is where a stack gets picked), then what this
+   * worktree is called and where its work stands, which siblings the message names, then where the preview stands now
    * that it is going out and what its page has thrown, then what landed elsewhere since the last
    * message, wrapped as one block */
-  private contextFor(item: QueueItem, standing?: string): string | undefined {
+  private contextFor(item: QueueItem, standing?: string, machine?: string): string | undefined {
     return ambientBlock([
       ...(item.context ?? []),
+      machine,
       this.d.self?.(),
       standing,
       ...(this.d.mentioned?.(item.text) ?? []),

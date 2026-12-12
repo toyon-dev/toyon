@@ -295,7 +295,9 @@ function editTo(text: string, path: JSONPath, from: Record<string, unknown>, to:
   return out;
 }
 
-export function detectConfig(repoPath: string): DetectedConfig {
+/** `fallback` is the runner for a package.json with no lockfile to say: npm, or bun on a machine
+ * that has bun and no npm, where an `npm install` guessed here would fail on its first run */
+export function detectConfig(repoPath: string, fallback: "npm" | "bun" = "npm"): DetectedConfig {
   const explicit = readConfigFile(repoPath);
   if (explicit?.ok) return { config: explicit.config, needsSetup: false };
   // a broken file is not a reason to refuse the repo: guess like there was none and let the
@@ -306,8 +308,8 @@ export function detectConfig(repoPath: string): DetectedConfig {
   if (existsSync(pkgPath)) {
     const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
     const scripts: Record<string, string> = pkg.scripts ?? {};
-    const runner = detectRunner(repoPath, pkg.packageManager);
-    const pages = detectPages(repoPath, scripts, runner);
+    const runner = detectRunner(repoPath, pkg.packageManager, fallback);
+    const pages = detectPages(repoPath, scripts, runner, fallback === "bun" ? "bunx" : "npx");
     // the pages command is built from the wrangler file, but the scripts a person would copy from
     // are package.json's
     if (pages) return { config: { setup: [`${runner} install`], run: pages }, needsSetup: true, from: "package.json" };
@@ -625,7 +627,13 @@ export function procCommand(runner: string, script: string, body: string): strin
  * fallback and the app fails in ways that look nothing like a missing dev command. Build once and
  * let wrangler serve the output next to functions/. Explicit ip because the preview proxy dials
  * IPv4 and wrangler would otherwise pick whatever localhost resolves to. */
-function detectPages(repoPath: string, scripts: Record<string, string>, runner: string): Record<string, string> | null {
+function detectPages(
+  repoPath: string,
+  scripts: Record<string, string>,
+  runner: string,
+  /** what runs a package's binary: npx, or bunx on a machine with no npm, whatever the runner */
+  npx: "npx" | "bunx",
+): Record<string, string> | null {
   if (!scripts.build || !existsSync(join(repoPath, "functions"))) return null;
   const cfg = ["wrangler.jsonc", "wrangler.json", "wrangler.toml"]
     .map((f) => join(repoPath, f))
@@ -635,10 +643,10 @@ function detectPages(repoPath: string, scripts: Record<string, string>, runner: 
   // taking on a parser for either dialect.
   const out = readFileSync(cfg, "utf8").match(/pages_build_output_dir"?\s*[:=]\s*"([^"]+)"/)?.[1];
   if (!out) return null;
-  return { web: `${runner} run build && npx wrangler pages dev ${out} --ip 127.0.0.1 --port $PORT` };
+  return { web: `${runner} run build && ${npx} wrangler pages dev ${out} --ip 127.0.0.1 --port $PORT` };
 }
 
-function detectRunner(repoPath: string, packageManager: unknown): string {
+function detectRunner(repoPath: string, packageManager: unknown, fallback: "npm" | "bun"): string {
   if (existsSync(join(repoPath, "bun.lock")) || existsSync(join(repoPath, "bun.lockb"))) return "bun";
   if (existsSync(join(repoPath, "pnpm-lock.yaml"))) return "pnpm";
   if (
@@ -646,5 +654,5 @@ function detectRunner(repoPath: string, packageManager: unknown): string {
     (typeof packageManager === "string" && packageManager.startsWith("yarn"))
   )
     return "yarn";
-  return "npm";
+  return fallback;
 }

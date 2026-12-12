@@ -45,7 +45,12 @@ export function agentReadiness(
   }
   const other = choosing ? agents.find((a) => a.available && a.id !== agent.id) : undefined;
   const rest = other ? { other } : {};
-  if (agent.installing) return { kind: "installing", text: `${agent.name} is installing`, retry: null, ...rest };
+  if (agent.installing) {
+    // the first start of a new machine is the one long wait a person meets here, with nothing
+    // else on screen to say it ends
+    const text = `${agent.name} is installing. This happens once. It can take a few minutes.`;
+    return { kind: "installing", text, retry: null, ...rest };
+  }
   const text =
     typeof agent.install === "object"
       ? `${agent.name} did not install: ${agent.install.failed}`

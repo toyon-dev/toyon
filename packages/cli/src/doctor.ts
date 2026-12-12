@@ -5,6 +5,7 @@ import { existsSync, statSync } from "node:fs";
 import { describeManaged, FD_LIMIT_LOW, fdLimitLine, type ManagedResolved, WS_CLOSE_UNAUTHORIZED } from "@toyon/shared";
 import { previousLog } from "@toyon/shared/logfile";
 import { loadManaged } from "@toyon/shared/managed-load";
+import { gitBinary, isStub, stubbed } from "@toyon/shared/tool-path";
 import pkg from "../package.json" with { type: "json" };
 import { alive, base, type Health, health, home, logFile, port, readPid, readToken, tokenFile } from "./daemon.ts";
 import { method, restartCmd } from "./layout.ts";
@@ -31,6 +32,25 @@ async function toolVersion(cmd: string, args: string[]): Promise<string | null> 
   } catch {
     return null;
   }
+}
+
+/** The git line. `file` is the git Toyon would run: a real one's path, the one the Mac app
+ * carries, or the bare name when nothing better was found. On a Mac without developer tools the
+ * bare name is Apple's placeholder, which is never run: it would answer with an install dialog. */
+export async function gitLine(
+  file: string = gitBinary(),
+  isStubbed: boolean = stubbed(),
+  version: (cmd: string, args: string[]) => Promise<string | null> = toolVersion,
+): Promise<Line> {
+  if (isStubbed && (file === "git" || isStub(file, isStubbed))) {
+    return line(
+      false,
+      "git",
+      "not installed: /usr/bin/git is Apple's placeholder for the command line tools. Run xcode-select --install",
+    );
+  }
+  const found = await version(file, ["--version"]);
+  return found ? line(true, "git", found) : line(false, "git", "not found on PATH; Toyon needs git 2.x");
 }
 
 /** what the GitHub CLI can do here: missing, installed but with no account, or signed in */
@@ -158,8 +178,7 @@ export async function doctor(): Promise<number> {
   lines.push(line(true, "home", home));
   const managed = await loadManaged();
 
-  const git = await toolVersion("git", ["--version"]);
-  lines.push(git ? line(true, "git", git) : line(false, "git", "not found on PATH; Toyon needs git 2.x"));
+  lines.push(await gitLine());
   lines.push(githubLine(await ghStatus()));
 
   if (process.platform === "linux") {

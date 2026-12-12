@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MANAGED_DEFAULTS, MANAGED_STRICTEST, type ManagedResolved } from "@toyon/shared";
-import { agentLines, githubLine, policyLines } from "./doctor.ts";
+import { agentLines, githubLine, gitLine, policyLines } from "./doctor.ts";
 
 // The policy line is what a reviewer reads to check the file took, so each state has to read as
 // itself: nothing, applied, broken, and a daemon that has not caught up.
@@ -150,5 +150,45 @@ describe("agentLines", () => {
     expect(agentLines([{ id: "claude", installed: "0.75.1", pinned: "0.84.0" }])).toEqual([
       { ok: true, label: "agents", detail: "claude runs 0.75.1, not the pinned 0.84.0; it may still be installing" },
     ]);
+  });
+});
+
+describe("gitLine", () => {
+  const never = async (): Promise<string | null> => {
+    throw new Error("the placeholder was run");
+  };
+  const BIN = "/Applications/Toyon.app/Contents/Resources/bin";
+
+  test("a real git says its version", async () => {
+    const asked: string[] = [];
+    const version = async (cmd: string) => {
+      asked.push(cmd);
+      return "git version 2.50.1";
+    };
+    expect(await gitLine("/opt/homebrew/bin/git", false, version)).toEqual({
+      ok: true,
+      label: "git",
+      detail: "git version 2.50.1",
+    });
+    expect(asked).toEqual(["/opt/homebrew/bin/git"]);
+  });
+
+  test("Apple's placeholder fails by name and is never run", async () => {
+    const detail =
+      "not installed: /usr/bin/git is Apple's placeholder for the command line tools. Run xcode-select --install";
+    expect(await gitLine("git", true, never)).toEqual({ ok: false, label: "git", detail });
+    expect(await gitLine("/usr/bin/git", true, never)).toEqual({ ok: false, label: "git", detail });
+  });
+
+  test("the git the Mac app carries is run where the machine has none", async () => {
+    expect((await gitLine(`${BIN}/git`, true, async () => "git version 2.56.1")).detail).toBe("git version 2.56.1");
+  });
+
+  test("no git at all, off a Mac or with the shim working", async () => {
+    expect(await gitLine("git", false, async () => null)).toEqual({
+      ok: false,
+      label: "git",
+      detail: "not found on PATH; Toyon needs git 2.x",
+    });
   });
 });

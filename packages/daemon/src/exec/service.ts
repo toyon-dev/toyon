@@ -14,6 +14,7 @@ import {
   type ShellInput,
   type WorktreeInfo,
 } from "@toyon/shared";
+import { shellCommand } from "@toyon/shared/tool-path";
 import type { Subprocess } from "bun";
 import type { AgentAdapter } from "../agent/adapter.ts";
 import { formatOutput, OUTPUT_CAP } from "../agent/output.ts";
@@ -74,6 +75,8 @@ export class ExecService {
       /** settles when git is done rewriting the worktree's files, nothing when it is not at
        * them: a command typed in that stretch starts after it */
       moving?: (worktreeId: string) => Promise<void> | undefined;
+      /** the shell a command runs through and its arguments; the person's login shell when absent */
+      shell?: (command: string) => [file: string, args: string[]];
     },
   ) {}
 
@@ -137,7 +140,8 @@ export class ExecService {
     const env = { ...this.deps.runtime.shellEnv(wt), ...opts.env, PWD: cwd, TERM: "dumb", NO_COLOR: "1" };
     let proc: Subprocess;
     try {
-      proc = Bun.spawn([process.env.SHELL || "sh", "-lc", command], {
+      const [file, args] = (this.deps.shell ?? shellCommand)(command);
+      proc = Bun.spawn([file, ...args], {
         cwd,
         env,
         stdin: "ignore",

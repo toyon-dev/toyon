@@ -60,13 +60,13 @@ describe("agentReadiness", () => {
     const codex = agent("codex");
     expect(agentReadiness(claude, [claude, codex], true)).toEqual({
       kind: "installing",
-      text: "Claude Code is installing",
+      text: "Claude Code is installing. This happens once. It can take a few minutes.",
       retry: null,
       other: codex,
     });
     expect(agentReadiness(claude, [claude], true)).toEqual({
       kind: "installing",
-      text: "Claude Code is installing",
+      text: "Claude Code is installing. This happens once. It can take a few minutes.",
       retry: null,
     });
   });

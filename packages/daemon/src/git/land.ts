@@ -14,6 +14,7 @@ import {
   type RepoInfo,
   type TrunkStatus,
 } from "@toyon/shared";
+import { shellCommand } from "@toyon/shared/tool-path";
 import { GIT, git, gitRaw, NO_PROMPT, nulSplit, RUN_CEILING_MS, run, runWatched, type Watched } from "./exec.ts";
 import { githubRepoUrl } from "./forge.ts";
 import { enqueuePr, gh, ghMethod, prNumberOf, viewQueue } from "./gh.ts";
@@ -101,8 +102,10 @@ export const UNWATCHED: LandWatch = {
   step() {},
   git: (cwd, args) => stepRun(cwd, args),
   // a login shell, so PATH is the person's own and a gh extension or a team's tool is found
-  sh: (cwd, command, env) =>
-    runWatched(process.env.SHELL || "sh", ["-lc", command], cwd, { env, timeoutMs: STEP_TIMEOUT_MS }),
+  sh: (cwd, command, env) => {
+    const [file, args] = shellCommand(command);
+    return runWatched(file, args, cwd, { env, timeoutMs: STEP_TIMEOUT_MS });
+  },
   moving: (run) => run(),
 };
 

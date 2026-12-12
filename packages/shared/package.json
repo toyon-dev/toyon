@@ -16,6 +16,7 @@
     "./qr": "./src/qr.ts",
     "./tailscale": "./src/tailscale.ts",
     "./themes": "./src/themes.ts",
+    "./tool-path": "./src/tool-path.ts",
     "./vscode-theme": "./src/vscode-theme.ts"
   },
   "dependencies": {

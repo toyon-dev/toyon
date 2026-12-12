@@ -16,7 +16,12 @@ import { ExecService } from "./service.ts";
 const home = mkdtempSync(join(tmpdir(), "toyon-exec-"));
 afterAll(() => rmSync(home, { recursive: true, force: true }));
 
-function world(liveAfterMs?: number, moving?: () => Promise<void> | undefined, timeoutMs?: number) {
+function world(
+  liveAfterMs?: number,
+  moving?: () => Promise<void> | undefined,
+  timeoutMs?: number,
+  shell?: (command: string) => [file: string, args: string[]],
+) {
   const dir = mkdtempSync(join(home, "wt-"));
   const paths = makePaths(mkdtempSync(join(home, "h-")));
   ensureDirs(paths);
@@ -49,6 +54,7 @@ function world(liveAfterMs?: number, moving?: () => Promise<void> | undefined, t
     liveAfterMs,
     timeoutMs,
     moving,
+    shell,
   });
   return { exec, agent, dir, holds, ledger };
 }
@@ -113,6 +119,21 @@ describe("ExecService.run", () => {
     exec.run("w1", "echo hi");
     expect(agent.recorded[0]).toMatchObject({ type: "tool-start" });
     await until(agent, () => agent.recorded.some((e) => e.type === "tool-end"));
+  });
+});
+
+describe("the shell a command runs through", () => {
+  test("is the one handed in, arguments and all", async () => {
+    const asked: string[] = [];
+    const { exec, agent } = world(undefined, undefined, undefined, (command) => {
+      asked.push(command);
+      // $0 is the word after the script: a shell that got these arguments prints it
+      return ["/bin/sh", ["-c", `echo "through $0"; ${command}`, "the-plain-shell"]];
+    });
+    const r = await exec.exec("w1", "echo hi");
+    expect(asked).toEqual(["echo hi"]);
+    expect(r).toMatchObject({ exit: 0, text: "through the-plain-shell\nhi\n" });
+    expect(agent.recorded.at(-1)).toMatchObject({ type: "tool-end", isError: false });
   });
 });
 

@@ -23,6 +23,7 @@ import {
   runStopMs,
   SHELL_STREAM,
 } from "@toyon/shared";
+import { shellInteractive } from "@toyon/shared/tool-path";
 import { OPTION_FIELDS } from "../agent/acp/options.ts";
 import { AcpSession } from "../agent/acp/session.ts";
 import { spawnAcp } from "../agent/acp/transport.ts";
@@ -32,6 +33,7 @@ import type { ToyonMcp } from "../agent/mcp.ts";
 import { commandFolders, readCommandOrigins } from "../agent/origins.ts";
 import { listDoc, ownPlanPath, planEdited, writePlanDoc, writePlanDocNow } from "../agent/planDoc.ts";
 import {
+  machineContext,
   type PreviewStanding,
   previewContext,
   selfContext,
@@ -51,6 +53,7 @@ import { cloud } from "../core/cloud.ts";
 import { UserError } from "../core/errors.ts";
 import type { Hub } from "../core/hub.ts";
 import { fireAndForget, log } from "../core/log.ts";
+import type { Machine } from "../core/machine.ts";
 import type { Paths } from "../core/paths.ts";
 import type { PreviewGate } from "../core/remote.ts";
 import type { GroupEntry, StateStore } from "../core/state.ts";
@@ -172,6 +175,11 @@ export interface RuntimeDeps {
   groupAlive?: (pgid: number) => boolean;
   /** Toyon's own tools for each worktree's agent, over MCP (agent/mcp.ts); absent in tests */
   mcp?: Pick<ToyonMcp, "open" | "close">;
+  /** what the machine has to build with (core/machine.ts), for the paragraph behind a message on
+   * a machine that lacks git, node or npm; absent in tests, where no such paragraph is written */
+  tools?: Pick<Machine, "has" | "tools" | "stubbed">;
+  /** the shell a terminal opens and its arguments; the person's login shell when absent */
+  shell?: () => [file: string, args: string[]];
   /** factories, overridable so tests run without spawning anything. `onProcess` is told when the
    * agent's process group comes up or goes, so the ledger follows it. */
   makeAgent?: (
@@ -311,6 +319,13 @@ function defaultAgent(
       return w ? selfContext(w) : undefined;
     },
     standing: async () => standingContext((await d.standing?.(wt.id)) ?? null),
+    machine: async () => {
+      const m = d.tools;
+      // file tests first: a machine with everything runs no version command for a paragraph
+      // that would say nothing
+      if (!m || (!m.stubbed() && m.has("git") && m.has("node") && m.has("npm"))) return undefined;
+      return machineContext(await m.tools(), m.stubbed());
+    },
     pageErrors: () => d.pageErrors?.(wt.id),
     // the project's other worktrees, open ones first and then the archive, read as the message
     // goes out: a row made or archived since the session opened is one the message can name. The
@@ -821,14 +836,15 @@ export class RuntimeRegistry {
   openLooseShell(id: string, cwd: string, cols: number, rows: number): { snapshot: string; alive: boolean } {
     let term = this.looseShells.get(id);
     if (!term?.alive) {
+      const [file, args] = (this.deps.shell ?? shellInteractive)();
       const opts: PtyOpts = {
         cwd,
         // a discovered worktree has no repo record, so no TOYON_ROOT to give it
         env: { ...terminalEnv(process.env, { TOYON_WORKTREE: id }, {}), PWD: cwd },
         cols,
         rows,
-        file: process.env.SHELL || "sh",
-        args: ["-l"],
+        file,
+        args,
       };
       try {
         term = (this.deps.makeTerminal ?? defaultTerminal)(
@@ -1513,13 +1529,14 @@ export class RuntimeRegistry {
     if (!term?.alive) {
       // PWD keeps zsh/bash on the path as toyon spells it rather than a resolved one
       const cwd = wt.path;
+      const [file, args] = (this.deps.shell ?? shellInteractive)();
       const opts: PtyOpts = {
         cwd,
         env: { ...this.shellEnv(wt), PWD: cwd },
         cols,
         rows,
-        file: process.env.SHELL || "sh",
-        args: ["-l"],
+        file,
+        args,
       };
       try {
         term = (this.deps.makeTerminal ?? defaultTerminal)(

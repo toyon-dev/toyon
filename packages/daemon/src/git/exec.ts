@@ -6,6 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Readable } from "node:stream";
 import { describeDuration } from "@toyon/shared";
+import { gitBinary } from "@toyon/shared/tool-path";
 import { fireAndForget, log } from "../core/log.ts";
 import { lastGit, noteSpawn } from "../core/metrics.ts";
 import { killGroup } from "../runtime/kill.ts";
@@ -56,26 +57,9 @@ export async function lockfileHash(dir: string, files?: string[]): Promise<strin
   return h.digest("hex");
 }
 
-/**
- * The git binary. On macOS `/usr/bin/git` is an xcrun shim: ~3x slower per spawn than the real
- * binary and, under a burst of spawns, it can stall on xcrun's cache lock for seconds and abort
- * with SIGTERM. Resolve the real one once. TOYON_GIT overrides.
- */
-export const GIT: string = resolveGit();
-
-function resolveGit(): string {
-  if (process.env.TOYON_GIT) return process.env.TOYON_GIT;
-  if (process.platform !== "darwin") return "git";
-  for (const p of [
-    "/Library/Developer/CommandLineTools/usr/bin/git",
-    "/Applications/Xcode.app/Contents/Developer/usr/bin/git",
-    "/opt/homebrew/bin/git",
-    "/usr/local/bin/git",
-  ]) {
-    if (existsSync(p)) return p;
-  }
-  return "git";
-}
+/** the git binary, resolved once: the real one and not macOS's shim, the bundled one where the
+ * machine has none */
+export const GIT: string = gitBinary();
 
 /**
  * Env for a git command that talks to a remote, so it fails instead of waiting for a human.

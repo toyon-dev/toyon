@@ -1022,6 +1022,29 @@ describe("AcpSession", () => {
     await w.session.close();
   });
 
+  test("what the machine lacks rides straight after the shell's context, awaited as each message goes out", async () => {
+    const fake = fakeAgent(say("ok"));
+    let machine: string | undefined = "This machine has no node.";
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      self: () => "This worktree is named.",
+      standing: async () => "The tree is clean.",
+      machine: async () => machine,
+    });
+    w.session.send("build a blog", { context: ["a new project's brief"] });
+    await w.idle();
+    machine = undefined;
+    w.session.send("and now");
+    await w.idle();
+    expect(fake.prompts.map((p) => p.prompt.map((b) => (b as { text: string }).text))).toEqual([
+      [
+        "build a blog",
+        "[Attached by Toyon:\na new project's brief\n\nThis machine has no node.\n\nThis worktree is named.\n\nThe tree is clean.]",
+      ],
+      ["and now", "[Attached by Toyon:\nThis worktree is named.\n\nThe tree is clean.]"],
+    ]);
+    await w.session.close();
+  });
+
   test("the worktrees a message names ride in the block after its own context and before the preview", async () => {
     const fake = fakeAgent(say("ok"));
     const w = world(fake, claudeSpec, 60_000, undefined, {

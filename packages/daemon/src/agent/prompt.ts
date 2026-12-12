@@ -19,6 +19,7 @@ import type {
   Stop,
 } from "@toyon/shared";
 import { attachmentLabel, clipOutput, fmtBytes, lineSpan, makesProject, upOrComing } from "@toyon/shared";
+import { MACHINE_TOOLS, type MachineTools } from "../core/machine.ts";
 import { expandTilde } from "../repos/browse.ts";
 import { NAME_SHAPE } from "../worktrees/naming.ts";
 import type { Stored } from "./attachments.ts";
@@ -659,6 +660,41 @@ export function selfContext(w: { title: string; branch: string; unnamed?: true }
   return `This worktree is "${w.title}", on branch ${w.branch}.`;
 }
 
+/** The paragraph that says what the machine lacks to build with. An agent reaches for npm, node
+ * and python3 by habit, and on a Mac that has only what the Mac app carries they are missing or
+ * are Apple's placeholders, which open an install dialog on the user's screen when run. Nothing
+ * on a machine with git, node, npm and real developer commands, which is every machine a
+ * developer installed Toyon on. The bun sentences need a bun to point at and a missing node or
+ * npm to stand in for; the placeholder sentence names python3 only where nothing real took its
+ * place. */
+export function machineContext(t: MachineTools, stubbed: boolean): string | undefined {
+  if (!stubbed && t.git !== null && t.node !== null && t.npm !== null) return undefined;
+  const here = MACHINE_TOOLS.filter((name) => t[name] !== null).map((name) => `${name} ${t[name]}`.trim());
+  const gone = MACHINE_TOOLS.filter((name) => t[name] === null);
+  const parts: string[] = [];
+  if (here.length) parts.push(`This machine has ${listed(here)}.`);
+  if (gone.length) {
+    parts.push(`${here.length ? "It" : "This machine"} has no ${listed(gone, "or")}.`);
+  }
+  if (t.bun !== null && (t.node === null || t.npm === null)) {
+    parts.push(
+      "Use bun for JavaScript: `bun install`, `bun add`, `bun run <script>`, `bunx <package>` and `bun create <template>` where you would use npm, npx or node.",
+      "`bun run` supplies a `node` backed by bun to scripts that ask for one.",
+    );
+  }
+  if (stubbed) {
+    const names = [...(t.python3 === null ? ["python3"] : []), "make", "cc", "clang"].map((name) => `\`${name}\``);
+    parts.push(
+      `${listed(names)} here are Apple's placeholders: running one fails and opens an install dialog on the user's screen, so never run them.`,
+    );
+  }
+  parts.push(
+    "Build with what is here, and do not install or suggest installing other tools unless the user asks.",
+    "When the request cannot be built without one, say which before you start.",
+  );
+  return parts.join(" ");
+}
+
 /** another worktree of the project, open or archived, as a message can name it by its branch */
 export interface SiblingWorktree {
   branch: string;
@@ -1021,8 +1057,8 @@ const DRAWN: Readonly<Record<ShotMark, string>> = {
   ring: "Toyon drew the ring where the user clicked; the ring is not on the page.",
 };
 
-const listed = (names: readonly string[]): string =>
-  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+const listed = (names: readonly string[], last = "and"): string =>
+  names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} ${last} ${names[names.length - 1]}`;
 
 /** What a picture of the preview has to do with the picked elements beside it: which of them it
  * was taken with, and what on it is Toyon's. `picks` are the ones the agent is sent with this

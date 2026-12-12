@@ -66,6 +66,8 @@ function make(
     repo?: RepoInfo;
     /** which fake groups still answer; none, unless a test says, since fake pids are nobody's */
     groupAlive?: (pgid: number) => boolean;
+    /** the shell a terminal opens; the registry's own choice when absent */
+    shell?: () => [file: string, args: string[]];
   } = {},
 ) {
   const t = tmpRepo();
@@ -93,6 +95,7 @@ function make(
     shown: opts.shown,
     mainLeads: opts.mainLeads,
     groupAlive: opts.groupAlive ?? (() => false),
+    ...(opts.shell ? { shell: opts.shell } : {}),
     ...f.factories,
   });
   return { state, hub, registry, ...f };
@@ -849,6 +852,34 @@ describe("RuntimeRegistry terminals", () => {
     spawned[0]!.emit("$ ");
     expect(registry.openTerminal(wt.id, SHELL_STREAM, 80, 24)).toEqual({ snapshot: "$ ", alive: true });
     expect(spawned.length).toBe(1);
+  });
+
+  test("a terminal is the person's login shell", () => {
+    const { registry, terminals } = make();
+    registry.openTerminal(wt.id, SHELL_STREAM, 80, 24);
+    registry.openLooseShell("disc-abc", "/nowhere", 80, 24);
+    for (const id of [wt.id, "disc-abc"]) {
+      const { file, args } = terminals.get(id)![0]!.opts;
+      expect([file, args]).toEqual([process.env.SHELL || "sh", ["-l"]]);
+    }
+  });
+
+  test("the shell handed in decides what a terminal runs, a worktree's and a loose one's", () => {
+    let opened = 0;
+    const { registry, terminals } = make({
+      shell: () => {
+        opened++;
+        return ["/bin/zsh", []];
+      },
+    });
+    registry.openTerminal(wt.id, SHELL_STREAM, 80, 24);
+    registry.openLooseShell("disc-abc", "/nowhere", 80, 24);
+    for (const id of [wt.id, "disc-abc"]) {
+      const { file, args } = terminals.get(id)![0]!.opts;
+      expect([file, args]).toEqual(["/bin/zsh", []]);
+    }
+    // asked at each open, so a shell opened after the machine changes follows it
+    expect(opened).toBe(2);
   });
 
   test("a terminal opens before the procs are up, and a different size on reopen resizes", () => {

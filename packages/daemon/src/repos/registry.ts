@@ -20,6 +20,7 @@ import {
 import { UserError } from "../core/errors.ts";
 import type { Hub } from "../core/hub.ts";
 import { fireAndForget, log } from "../core/log.ts";
+import type { Machine } from "../core/machine.ts";
 import type { SelfWatch } from "../core/self.ts";
 import type { StateStore } from "../core/state.ts";
 import type { DraftStore } from "../drafts/store.ts";
@@ -73,6 +74,9 @@ export interface RepoRegistryDeps {
   self: SelfWatch;
   /** the unsent text in composer boxes: a forgotten project takes its main's with it */
   drafts?: Pick<DraftStore, "drop">;
+  /** what the machine has to run a project with (core/machine.ts); absent in tests, where a
+   * guess is npm's as it is on any machine that has npm */
+  machine?: Pick<Machine, "has">;
 }
 
 /** git's progress redraws many times a second; the pane only has to look alive */
@@ -88,6 +92,13 @@ export class RepoRegistry {
   /** whether git can commit without asking, for hello. Kept, since hello goes out on every page
    * load; a create reads it again, being the one thing in here that changes it. */
   private identity: Promise<boolean> | null = null;
+
+  /** the runner a guess falls back to with no lockfile to go by: bun only where npm is missing
+   * and bun is not, which is a Mac running on what the Mac app carries */
+  private fallbackRunner(): "npm" | "bun" {
+    const m = this.d.machine;
+    return m && !m.has("npm") && m.has("bun") ? "bun" : "npm";
+  }
 
   constructor(private d: RepoRegistryDeps) {
     // A scaffold lands during a turn, and the repo it landed in was registered while empty, so
@@ -312,7 +323,7 @@ export class RepoRegistry {
       return existing;
     }
 
-    const detected = detectConfig(root);
+    const detected = detectConfig(root, this.fallbackRunner());
     const repo: RepoInfo = {
       id: shortId(),
       path: root,
@@ -534,7 +545,7 @@ export class RepoRegistry {
     const wt = this.d.state.worktree(worktreeId);
     const repo = wt && this.d.state.repo(wt.repoId);
     if (!wt || !repo?.needsSetup) return;
-    const detected = detectConfig(wt.path);
+    const detected = detectConfig(wt.path, this.fallbackRunner());
     const services = detectServices(wt.path);
     const same =
       JSON.stringify(detected.config) === JSON.stringify(repo.config) &&

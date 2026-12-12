@@ -20,6 +20,7 @@ import {
 import { installOnPath } from "@toyon/shared/install-path";
 import { loadManaged } from "@toyon/shared/managed-load";
 import { findTailscale, tailscaleCli } from "@toyon/shared/tailscale";
+import { bundleBin, placeBundle, stubbed } from "@toyon/shared/tool-path";
 import pkg from "../package.json" with { type: "json" };
 import { spawnAcp } from "./agent/acp/transport.ts";
 import { AttachmentStore } from "./agent/attachments.ts";
@@ -45,6 +46,7 @@ import { Hub } from "./core/hub.ts";
 import { IdleExit, stopAfterFrom } from "./core/idleExit.ts";
 import { Knocks } from "./core/knocks.ts";
 import { fireAndForget, log } from "./core/log.ts";
+import { Machine } from "./core/machine.ts";
 import { limits, startLagSampler } from "./core/metrics.ts";
 import { Origins } from "./core/origins.ts";
 import { ensureDirs, makePaths } from "./core/paths.ts";
@@ -60,7 +62,7 @@ import { DraftStore } from "./drafts/store.ts";
 import { ExecService } from "./exec/service.ts";
 import { OpenService } from "./files/open.ts";
 import { FileService } from "./files/service.ts";
-import { run } from "./git/exec.ts";
+import { GIT, run } from "./git/exec.ts";
 import { findPr, ghLogin, readPrComments, viewPr } from "./git/gh.ts";
 import { reaches, remoteHead } from "./git/status.ts";
 import { PageErrorService } from "./preview/errors.ts";
@@ -103,6 +105,16 @@ import { WatchmanWatches } from "./worktrees/watchman.ts";
 // dev server and agent session, staying up and logging beats taking them all down.
 process.on("unhandledRejection", (e) => log.error("daemon", "unhandled rejection", e));
 process.on("uncaughtException", (e) => log.error("daemon", "uncaught exception", e));
+
+// The tools the Mac app carries, on PATH before anything is spawned: every child reads
+// process.env as it starts. Nothing on an install that carries none.
+placeBundle();
+if (bundleBin()) {
+  log.info(
+    "daemon",
+    `bundled tools at ${bundleBin()}, ${stubbed() ? "ahead of /usr/bin: this Mac has no developer tools" : "last on PATH"}; git is ${GIT}`,
+  );
+}
 
 // the first line of every run, so a stretch of the log reads as one build: the file spans
 // installs, and a stack frame's line number means nothing without the version it came from
@@ -237,10 +249,13 @@ const tools = new ToolSet();
 const mcp = new ToyonMcp({ url: (id) => `http://127.0.0.1:${mcpPort}/mcp/${id}`, version: pkg.version, tools });
 // what each preview's page threw, as the shell forwards it; read behind every message
 const pageErrors = new PageErrorService({ hub, known: (id) => state.worktree(id) !== undefined });
+// what the machine has to build with, for the agents and for a new project's settings guess
+const machine = new Machine();
 const runtime: RuntimeRegistry = new RuntimeRegistry({
   hub,
   state,
   paths,
+  tools: machine,
   // a package built before the manual shipped with it has none to point at
   ...(existsSync(join(DOCS, "adapters.md")) ? { docsDir: DOCS } : {}),
   agents,
@@ -403,7 +418,7 @@ const self = new SelfWatch(SOURCE_ROOT);
 await self.start();
 // the policy comes after; a land cannot arrive before boot, so the closure never runs early
 const afterLand = new AfterLand({ state, hub, self, settled: () => idle.settled() });
-const repos = new RepoRegistry({ state, hub, runtime, worktrees, afterLand, self, drafts });
+const repos = new RepoRegistry({ state, hub, runtime, worktrees, afterLand, self, drafts, machine });
 // the door for a path from outside the shell. The rest of the daemon's home (transcripts, the log,
 // themes) opens as any file; what it holds in memory and writes out whole does not, since an edit
 // on disk would be lost to its next save, and the credentials it holds are nobody's to edit.

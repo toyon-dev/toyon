@@ -11,6 +11,7 @@ import {
   handoffDeclinedContext,
   handoffDeclinedPrompt,
   imageCaption,
+  machineContext,
   pasteCaption,
   pickCaption,
   pieceAskPrompt,
@@ -656,6 +657,58 @@ describe("selfContext", () => {
   });
   test("says nothing while the title is the prompt's first words standing in", () => {
     expect(selfContext({ title: "Could toyon refer", branch: "toyon/wt-deab", unnamed: true })).toBeUndefined();
+  });
+});
+
+describe("machineContext", () => {
+  const BUN =
+    "Use bun for JavaScript: `bun install`, `bun add`, `bun run <script>`, `bunx <package>` and `bun create <template>` where you would use npm, npx or node. `bun run` supplies a `node` backed by bun to scripts that ask for one.";
+  const BUILD =
+    "Build with what is here, and do not install or suggest installing other tools unless the user asks. When the request cannot be built without one, say which before you start.";
+
+  test("says nothing on a machine with git, node, npm and real developer commands", () => {
+    const all = { bun: "1.4.4", git: "2.50.1", node: "22.1.0", npm: "10.9.2", python3: "3.12.1" };
+    expect(machineContext(all, false)).toBeUndefined();
+    expect(machineContext({ ...all, bun: null, python3: null }, false)).toBeUndefined();
+  });
+
+  test("a Mac with only what the Mac app carries: bun stands in, and the placeholders are named", () => {
+    expect(machineContext({ bun: "1.4.4", git: "2.56.1", node: null, npm: null, python3: null }, true)).toBe(
+      `This machine has bun 1.4.4 and git 2.56.1. It has no node, npm or python3. ${BUN} \`python3\`, \`make\`, \`cc\` and \`clang\` here are Apple's placeholders: running one fails and opens an install dialog on the user's screen, so never run them. ${BUILD}`,
+    );
+  });
+
+  test("developer tools but no node: bun stands in, and nothing is called a placeholder", () => {
+    expect(machineContext({ bun: "1.4.4", git: "2.39.5", node: null, npm: null, python3: "3.9.6" }, false)).toBe(
+      `This machine has bun 1.4.4, git 2.39.5 and python3 3.9.6. It has no node or npm. ${BUN} ${BUILD}`,
+    );
+  });
+
+  test("placeholders beside a node: the warning alone, with no word on bun", () => {
+    expect(machineContext({ bun: "1.4.4", git: "2.56.1", node: "22.1.0", npm: "10.9.2", python3: null }, true)).toBe(
+      `This machine has bun 1.4.4, git 2.56.1, node 22.1.0 and npm 10.9.2. It has no python3. \`python3\`, \`make\`, \`cc\` and \`clang\` here are Apple's placeholders: running one fails and opens an install dialog on the user's screen, so never run them. ${BUILD}`,
+    );
+  });
+
+  test("a python3 the person installed is not called a placeholder", () => {
+    const said = machineContext(
+      { bun: "1.4.4", git: "2.56.1", node: "22.1.0", npm: "10.9.2", python3: "3.13.0" },
+      true,
+    );
+    expect(said).toContain("`make`, `cc` and `clang` here are Apple's placeholders");
+    expect(said).not.toContain("It has no");
+  });
+
+  test("no bun to point at: what is missing, and no bun sentences", () => {
+    expect(machineContext({ bun: null, git: "2.50.1", node: null, npm: null, python3: null }, false)).toBe(
+      `This machine has git 2.50.1. It has no bun, node, npm or python3. ${BUILD}`,
+    );
+  });
+
+  test("a tool that would not say its version is named without one", () => {
+    expect(machineContext({ bun: "", git: "2.50.1", node: null, npm: null, python3: null }, false)).toStartWith(
+      "This machine has bun and git 2.50.1. It has no node, npm or python3.",
+    );
   });
 });
 

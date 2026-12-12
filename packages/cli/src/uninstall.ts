@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { APP_BUNDLE_ID, DAEMON_FILES, LSREGISTER } from "@toyon/shared";
+import { gitBinary } from "@toyon/shared/tool-path";
 import { alive, health, home, readPid } from "./daemon.ts";
 import { method } from "./layout.ts";
 import { confirm } from "./prompt.ts";
@@ -30,7 +31,7 @@ function readState(): Persisted {
 
 async function git(cwd: string, ...args: string[]): Promise<boolean> {
   try {
-    const p = Bun.spawn(["git", ...args], { cwd, stdout: "ignore", stderr: "pipe" });
+    const p = Bun.spawn([gitBinary(), ...args], { cwd, stdout: "ignore", stderr: "pipe" });
     await p.exited;
     return p.exitCode === 0;
   } catch {

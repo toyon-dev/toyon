@@ -181,6 +181,40 @@ describe("detectConfig", () => {
     });
   });
 
+  test("no lockfile on a machine with bun and no npm: the guess is bun's, and a lockfile still wins", () => {
+    const bare = repo({ "package.json": pkg({ dev: "vite" }) });
+    expect(detectConfig(bare).config).toEqual({
+      setup: ["npm install"],
+      run: { web: "npm run dev -- --port $PORT --strictPort" },
+    });
+    expect(detectConfig(bare, "bun").config).toEqual({
+      setup: ["bun install"],
+      run: { web: "bun run dev --port $PORT --strictPort" },
+    });
+    for (const [lock, runner] of [
+      ["pnpm-lock.yaml", "pnpm"],
+      ["yarn.lock", "yarn"],
+      ["bun.lock", "bun"],
+    ]) {
+      const locked = repo({ "package.json": pkg({ start: "next start" }), [lock as string]: "" });
+      expect(detectConfig(locked, "bun").config.setup).toEqual([`${runner} install`]);
+    }
+  });
+
+  test("a pages app on a machine with no npm runs wrangler through bunx, whatever the runner", () => {
+    const files = {
+      "package.json": pkg({ dev: "vite", build: "vite build" }),
+      "wrangler.jsonc": '{ "pages_build_output_dir": "dist" }',
+      "functions/": "",
+    };
+    expect(detectConfig(repo(files), "bun").config.run).toEqual({
+      web: "bun run build && bunx wrangler pages dev dist --ip 127.0.0.1 --port $PORT",
+    });
+    expect(detectConfig(repo({ ...files, "pnpm-lock.yaml": "" }), "bun").config.run).toEqual({
+      web: "pnpm run build && bunx wrangler pages dev dist --ip 127.0.0.1 --port $PORT",
+    });
+  });
+
   test("wrangler config plus functions detects as a pages app, not the dev script", () => {
     const d = detectConfig(
       repo({

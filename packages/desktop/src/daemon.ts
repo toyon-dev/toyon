@@ -5,6 +5,7 @@
 
 import { join } from "node:path";
 import { DAEMON_DEFAULT_PORT, DAEMON_FILES, shellOrigins, shellUrl } from "@toyon/shared";
+import { BUNDLE_BIN_ENV } from "@toyon/shared/tool-path";
 import type { Build, Runtime } from "./runtime.ts";
 
 type Env = Record<string, string | undefined>;
@@ -61,7 +62,7 @@ export function cliEnv(env: Env, runtime: Runtime, place: Place, build: Build): 
     if (k.startsWith("ELECTRON_") || k === "NODE_OPTIONS" || k === "ORIGINAL_XDG_CURRENT_DESKTOP") continue;
     out[k] = v;
   }
-  if (runtime.bundleBin) out.TOYON_BUNDLE_BIN = runtime.bundleBin;
+  if (runtime.bundleBin) out[BUNDLE_BIN_ENV] = runtime.bundleBin;
   // read by the daemon, so its version row says this copy stays as it is: the app's updater
   // takes a newer copy only from the developer who signed the one running
   if (!build.signed) out.TOYON_APP_UNSIGNED = "1";

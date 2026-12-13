@@ -262,16 +262,30 @@ describe("agentModelRows", () => {
       ["Claude", "Gpt 6.1 Sol", undefined, undefined],
     ]);
   });
-  test("an agent with nothing to pick from is still one row: dimmed when not installed", () => {
+  test("an agent with nothing to pick from is still one row, dimmed only where no download would bring it", () => {
     const agents = [
       agent({ id: "claude", models: claudeModels }),
-      agent({ id: "codex", name: "Codex", available: false, reason: "installing" }),
+      agent({
+        id: "codex",
+        name: "Codex",
+        available: false,
+        reason: "not installed",
+        install: "missing",
+        approxMb: 410,
+      }),
+      agent({ id: "open", name: "OpenCode", available: false, reason: "no build for linux riscv64" }),
       agent({ id: "mine", name: "Mine" }),
     ];
     const { rows } = agentModelRows(agents, "claude", "");
     expect(rows.slice(2)).toEqual([
-      // the reason reads as it is: "installing", "not installed", or why an install failed
-      { id: "codex ", label: "Codex", description: "installing", disabled: true },
+      // picking it is what downloads it, so the row says what that costs and can be picked
+      {
+        id: "codex ",
+        label: "Codex",
+        description: "not installed; picking it downloads about 410 MB",
+        disabled: false,
+      },
+      { id: "open ", label: "OpenCode", description: "no build for linux riscv64", disabled: true },
       {
         id: "mine ",
         label: "Mine",

@@ -1677,6 +1677,11 @@
       margin-left: 6px;
     }
   }
+  /* the agents as chips, where the model would be: the first hangs into the gutter the way the
+     model's chip does, by the same 8px */
+  .spawn-left > .agent-chip:first-child {
+    margin-left: -8px;
+  }
   /* the first chip's padding hangs into the gutter, so its words start where the text in the box
    does. The pull is on the wrapper, not the button: the chip's
    panel is placed against the wrapper, and a button hanging out of it would put the panel's lead

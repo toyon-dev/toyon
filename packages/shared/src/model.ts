@@ -930,7 +930,7 @@ export interface AgentInfo {
   /** its adapter is being downloaded right now */
   installing?: boolean;
   /** the adapter this Toyon pins is not on disk and a fetch is the way: `missing` while none was
-   * tried (fetched on demand, or boot has not reached it), or what the last one printed. Absent
+   * tried (nobody has picked it, or boot has not reached it), or what the last one printed. Absent
    * while it is installed or mid-download, and when no install would help (no build for this
    * machine, a sandbox that cannot start), so a surface offers the fetch on this and nothing else.
    * `held` says a rule of the machine's (bun's minimum release age) stopped it, which the person
@@ -944,6 +944,12 @@ export interface AgentInfo {
   sandboxed: boolean;
   /** what to read when it has no credential, in its own words ("Claude is not logged in") */
   loginHint?: string;
+  /** whose agent it is and what it runs on, in a sentence, for someone choosing between names
+   * they may not know; a builtin's, absent on an agent of the person's own */
+  about?: string;
+  /** what its adapter takes on disk, in MB: the size a download of it is said to be. There is no
+   * count of how far one has come, since nothing reaches the disk until the download is whole. */
+  approxMb?: number;
   /** it has a quick model for the side questions (a name, a recap, the commit message); without
    * one those go unasked, and the commit message is the person's to write */
   quick?: true;

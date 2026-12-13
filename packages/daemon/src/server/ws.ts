@@ -231,7 +231,7 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     /** a chat is replying or an install is under way: the Mac app replaces itself only when not */
     busy: s.runtime.anyBusy() || s.update.get()?.installing === true,
     /** the adapter versions on disk beside the pinned ones: doctor names an upgrade that failed */
-    agents: s.agents.adapters(),
+    agents: s.agents.adapters(s.agents.defaultId(s.state.defaultAgent)),
     sockets: [...sockets].map(
       (ws): SocketStats => ({ subs: [...ws.data.subs], sent: ws.data.sent, bytes: ws.data.bytes }),
     ),

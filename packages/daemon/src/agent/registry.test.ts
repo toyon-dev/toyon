@@ -87,22 +87,24 @@ function tmp() {
 }
 
 describe("agent registry", () => {
-  test("builtins start uninstalled; installMissing fetches them in order and they become launchable", async () => {
+  test("builtins start uninstalled; boot fetches the agent new work starts on and no other", async () => {
     const { installer, calls } = fakeInstaller();
     const reg = new AgentRegistry(BUILTIN_AGENTS, tmp(), installer);
     const changes: string[][] = [];
     reg.onChange = () =>
       changes.push(reg.infos().map((i) => `${i.id}:${i.installing ? "installing" : i.available ? "ok" : i.reason}`));
     expect(reg.infos().map((i) => [i.id, i.available, i.reason])).toEqual([
-      ["claude", false, "not installed yet"],
-      ["codex", false, "not installed yet"],
+      ["claude", false, "not installed"],
+      ["codex", false, "not installed"],
       ["opencode", false, "not installed"],
     ]);
     expect(() => reg.require("claude")).toThrow(/not ready/);
     await reg.installMissing();
-    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1", "@agentclientprotocol/codex-acp@2.13.0"]);
-    expect(changes[0]).toEqual(["claude:installing", "codex:not installed yet", "opencode:not installed"]);
-    expect(changes.at(-1)).toEqual(["claude:ok", "codex:ok", "opencode:not installed"]);
+    // each is hundreds of megabytes, and the first message waits on whatever boot downloads
+    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1"]);
+    expect(changes[0]).toEqual(["claude:installing", "codex:not installed", "opencode:not installed"]);
+    expect(changes.at(-1)).toEqual(["claude:ok", "codex:not installed", "opencode:not installed"]);
+    expect(reg.infos()[1]).toMatchObject({ id: "codex", install: "missing" });
     const l = reg.launch(reg.require("claude"), prepared);
     expect(l.command).toBe(process.execPath);
     expect(l.env).toEqual({ FROM_SETUP: "1" });
@@ -110,7 +112,66 @@ describe("agent registry", () => {
     expect(JSON.parse(readFileSync(join(l.args[0]!, "../../package.json"), "utf8")).version).toBe("0.114.0-toyon.1");
     // already at the pinned version: nothing to do
     await reg.installMissing();
-    expect(calls).toHaveLength(2);
+    expect(calls).toHaveLength(1);
+  });
+
+  test("boot fetches whichever agent was chosen, on demand or not, and leaves the default it replaced", async () => {
+    const codex = fakeInstaller();
+    await new AgentRegistry(BUILTIN_AGENTS, tmp(), codex.installer).installMissing("codex");
+    expect(codex.calls).toEqual(["@agentclientprotocol/codex-acp@2.13.0"]);
+    const open = fakeInstaller();
+    const host = { platform: "linux" as const, arch: "x64", musl: false, avx2: true };
+    await new AgentRegistry(BUILTIN_AGENTS, tmp(), open.installer, host).installMissing("opencode");
+    expect(open.calls).toEqual(["opencode-linux-x64@1.19.6"]);
+  });
+
+  test("an adapter someone picked earlier is brought to its pin at boot, though it is not the default", async () => {
+    const dir = tmp();
+    const old = BUILTIN_AGENTS.map((a) => (a.id === "codex" ? { ...a, run: { ...a.run, version: "2.0.0" } } : a));
+    const first = new AgentRegistry(old as AgentSpec[], dir, fakeInstaller().installer);
+    await first.install("codex");
+    const { installer, calls } = fakeInstaller();
+    const reg = new AgentRegistry(BUILTIN_AGENTS, dir, installer);
+    await reg.installMissing();
+    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1", "@agentclientprotocol/codex-acp@2.13.0"]);
+  });
+
+  test("an agent that is not on disk may be chosen, and one nothing here can make run may not", async () => {
+    const { installer } = fakeInstaller();
+    const reg = new AgentRegistry(BUILTIN_AGENTS, tmp(), installer);
+    // only the default is fetched at boot, so choosing is how any other agent gets asked for
+    expect(() => reg.require("codex")).toThrow("Codex is not ready: not installed");
+    expect(reg.choosable("codex").id).toBe("codex");
+    const fetching = reg.install("codex");
+    expect(reg.infos()[1]).toMatchObject({ id: "codex", installing: true });
+    expect(reg.choosable("codex").id).toBe("codex");
+    await fetching;
+    expect(reg.choosable("codex").id).toBe("codex");
+    expect(() => reg.choosable("nope")).toThrow('unknown agent "nope"');
+    const boxed = new AgentRegistry(BUILTIN_AGENTS, tmp(), installer, undefined, {
+      problem: () => "its sandbox needs bubblewrap",
+    });
+    expect(() => boxed.choosable("codex")).toThrow("Codex is not ready: its sandbox needs bubblewrap");
+    const noBuild = { platform: "freebsd" as NodeJS.Platform, arch: "x64", musl: false, avx2: true };
+    expect(() => new AgentRegistry(BUILTIN_AGENTS, tmp(), installer, noBuild as never).choosable("opencode")).toThrow(
+      /no build for/,
+    );
+  });
+
+  test("a builtin says whose agent it is and what its download takes; an agent of the person's own says neither", () => {
+    const mine = parseAgentsFile(JSON.stringify({ echo: { name: "Echo", command: "echo" } }), BUILTIN_AGENTS);
+    const infos = new AgentRegistry(mine, tmp(), fakeInstaller().installer).infos();
+    expect(infos.find((i) => i.id === "claude")).toMatchObject({
+      about: "Anthropic's coding agent. Runs on your Claude account.",
+      approxMb: 460,
+    });
+    expect(infos.find((i) => i.id === "codex")?.about).toBe("OpenAI's coding agent. Runs on your ChatGPT account.");
+    expect(infos.find((i) => i.id === "opencode")?.about).toBe(
+      "An open source coding agent. Runs on the provider you sign in to.",
+    );
+    const echo = infos.find((i) => i.id === "echo")!;
+    expect(echo).not.toHaveProperty("about");
+    expect(echo).not.toHaveProperty("approxMb");
   });
 
   test("OpenCode waits to be asked for, then installs as this machine's native build and runs as that binary", async () => {
@@ -184,11 +245,15 @@ describe("agent registry", () => {
       install: { failed: "registry unreachable", behind: { runs: "0.75.1", pinned: "0.114.0-toyon.1" } },
     });
     expect(reg.infos()[0]).not.toHaveProperty("reason");
-    // OpenCode is fetched on demand and nobody asked, so it is not listed
+    // nobody asked for Codex or OpenCode, so neither is listed: not being installed is how they rest
     expect(reg.adapters()).toEqual([
       { id: "claude", installed: "0.75.1", pinned: "0.114.0-toyon.1", error: "install failed: registry unreachable" },
-      { id: "codex", installed: "2.13.0", pinned: "2.13.0" },
     ]);
+    // one that was asked for is, and so is the default before boot has reached it
+    await reg.install("codex");
+    expect(reg.adapters()[1]).toEqual({ id: "codex", installed: "2.13.0", pinned: "2.13.0" });
+    const fresh = new AgentRegistry(BUILTIN_AGENTS, tmp(), fakeInstaller().installer);
+    expect(fresh.adapters("codex")).toEqual([{ id: "codex", installed: null, pinned: "2.13.0" }]);
   });
 
   test("an upgrade the machine's release age holds offers install anyway beside the older adapter, and the press lands it", async () => {
@@ -362,6 +427,7 @@ describe("agent registry", () => {
     };
     const reg = new AgentRegistry(BUILTIN_AGENTS, tmp(), throwing, undefined, undefined, () => now);
     await reg.installMissing();
+    await reg.install("codex");
     expect(reg.infos()[0]).toMatchObject({
       id: "claude",
       reason: "install failed: EACCES: permission denied",
@@ -389,6 +455,7 @@ describe("agent registry", () => {
     const { installer, calls } = fakeInstaller(fail);
     const reg = new AgentRegistry(BUILTIN_AGENTS, tmp(), installer, undefined, undefined, () => now);
     await reg.installMissing();
+    await reg.install("codex");
     expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1", "@agentclientprotocol/codex-acp@2.13.0"]);
     // a tab reloaded right after: too soon to download again
     await reg.retryFailed();
@@ -429,9 +496,9 @@ describe("agent registry", () => {
       return installer(dir, pkg, version);
     };
     const reg = new AgentRegistry(BUILTIN_AGENTS, tmp(), slow, undefined, undefined, () => now);
-    const boot = reg.installMissing();
+    const boot = reg.installMissing().then(() => reg.install("codex"));
     await Bun.sleep(0);
-    // claude failed; codex is mid-download
+    // claude failed; codex, picked since, is mid-download
     expect(calls).toHaveLength(1);
     expect(reg.infos()[1]).toMatchObject({ id: "codex", installing: true });
     now += 31_000;
@@ -480,7 +547,7 @@ describe("agent registry", () => {
 
     const { installer, calls } = fakeInstaller();
     const reg = new AgentRegistry(BUILTIN_AGENTS, dir, installer);
-    expect(reg.infos()[0]).toMatchObject({ id: "claude", available: false, reason: "not installed yet" });
+    expect(reg.infos()[0]).toMatchObject({ id: "claude", available: false, reason: "not installed" });
     expect(() => reg.require("claude")).toThrow(/not ready/);
     await reg.install("claude");
     expect(calls).toEqual([`${FORK}@0.114.0-toyon.1`]);
@@ -495,7 +562,7 @@ describe("agent registry", () => {
     await failed.install("claude");
     expect(failed.infos()[0]).toMatchObject({ available: false, reason: "install failed: registry unreachable" });
     expect(manifest()).toEqual({ [UPSTREAM]: "0.84.0" });
-    expect(offline().infos()[0]).toMatchObject({ available: false, reason: "not installed yet" });
+    expect(offline().infos()[0]).toMatchObject({ available: false, reason: "not installed" });
   });
 
   describe("borrowing another daemon's adapters", () => {
@@ -518,14 +585,26 @@ describe("agent registry", () => {
       const { installer, calls } = fakeInstaller();
       const reg = borrowing(dir, from, installer);
       await reg.installMissing();
-      // codex was not there to borrow, so it alone was fetched
-      expect(calls).toEqual(["@agentclientprotocol/codex-acp@2.13.0"]);
+      // codex was not there to borrow and nobody picked it, so nothing was fetched
+      expect(calls).toEqual([]);
       expect(lstatSync(join(dir, "claude")).isSymbolicLink()).toBe(true);
-      expect(lstatSync(join(dir, "codex")).isDirectory()).toBe(true);
+      expect(existsSync(join(dir, "codex"))).toBe(false);
       expect(reg.adapters()[0]).toEqual({ id: "claude", installed: PIN, pinned: PIN });
       expect(realpathSync(reg.launch(reg.require("claude"), prepared).args[0]!)).toBe(
         realpathSync(join(from, "claude", "node_modules", CLAUDE, "dist", "index.js")),
       );
+    });
+
+    test("an adapter nobody picked is still linked at boot when the other dir has it: a link costs nothing", async () => {
+      const from = await seeded(PIN);
+      await fakeInstaller().installer(join(from, "codex"), "@agentclientprotocol/codex-acp", "2.13.0");
+      const dir = tmp();
+      const { installer, calls } = fakeInstaller();
+      const reg = borrowing(dir, from, installer);
+      await reg.installMissing();
+      expect(calls).toEqual([]);
+      expect(lstatSync(join(dir, "codex")).isSymbolicLink()).toBe(true);
+      expect(reg.infos()[1]).toMatchObject({ id: "codex", available: true });
     });
 
     test("a copy at another version, or one short of its bin, is left alone and the adapter is fetched", async () => {

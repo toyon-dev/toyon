@@ -33,7 +33,7 @@ import { clipboardOfferDone, useCopied } from "../../app/clipboardOffer.ts";
 import { globalOfferDue } from "../../app/globalInstall.ts";
 import { installOfferDone, installOfferDue, useInstallOffered, useInstallPrompt } from "../../app/installOffer.ts";
 import { toggleMark } from "../../app/previewBus.ts";
-import { installMsg } from "../../state/actions/agent.ts";
+import { installMsg, modelsKnown } from "../../state/actions/agent.ts";
 import { copyText } from "../../state/actions/deps.ts";
 import { daemonHost, openedOnDaemonMachine } from "../../state/actions/editor.ts";
 import { listFiles, openFile, openPrComments } from "../../state/actions/file.ts";
@@ -100,6 +100,7 @@ import {
 } from "../recap.ts";
 import { runLine, runOf, runTicking, useLastingRun } from "../runs.ts";
 import { ago, chord, commandSource, folderList, procTrouble, RETURN_KEY } from "../util.ts";
+import { AgentChips } from "./AgentChips.tsx";
 import { agentReadiness } from "./agentReady.ts";
 import { answerLines, answered as hasAnswer, stoppedAsk } from "./ask.ts";
 import { BoxChips } from "./BoxChips.tsx";
@@ -439,11 +440,17 @@ export function Composer({
     pick(agent, "model", model);
     if (agent !== spawnAgent) pickAgent(agent);
   };
-  // the agent alone: the model the chip then shows is the one picked for that agent
+  // the agent alone: the model the chip then shows is the one picked for that agent. The pick
+  // is also what downloads an agent that is not here: the daemon fetches a new default itself,
+  // and a draft's choice is this page's own, so the fetch is asked for beside it.
   const pickAgent = (agent: string) => {
-    if (drafting) dispatch({ a: "draft-agent", id: agent });
-    else sock?.send({ t: "set-default-agent", agent });
+    if (!drafting) return void sock?.send({ t: "set-default-agent", agent });
+    dispatch({ a: "draft-agent", id: agent });
+    const info = agents.find((a) => a.id === agent);
+    if (info?.install === "missing") sock?.send(installMsg(info));
   };
+  // the agents stand in the row until the one picked has models of its own to offer
+  const agentChips = choosing && agents.length > 1 && !modelsKnown(agentInfo);
   // the agent cannot take the message: its download, or why the last one failed, said above the
   // knobs before the send rather than as the daemon's refusal after it
   const readiness = agentReadiness(agentInfo, agents, choosing);
@@ -2078,7 +2085,9 @@ export function Composer({
       {!cardUp && (
         <div className="hint composer-knobs">
           <span className="spawn-left">
-            {choosing ? (
+            {agentChips ? (
+              <AgentChips agents={agents} agent={spawnAgent} onPick={pickAgent} />
+            ) : choosing ? (
               agents.length > 1 ? (
                 <AgentModelChip
                   agents={agents}
@@ -2108,7 +2117,7 @@ export function Composer({
                 />
               )
             )}
-            {choosing ? (
+            {agentChips ? null : choosing ? (
               <EffortChip
                 efforts={agentEfforts}
                 value={newEffort}

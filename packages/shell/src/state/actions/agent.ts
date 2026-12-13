@@ -61,3 +61,28 @@ export function adapterRow(
 /** why an agent cannot run, as every surface words it: the daemon's reason, and one default where
  * it gave none */
 export const notReady = (a: AgentInfo): string => a.reason ?? "not installed";
+
+/** Whether the agent may be picked for new work: one that runs, or one a download would make
+ * run. Only the agent new work starts on is fetched without being asked, so picking is how any
+ * other gets downloaded, and a list that refused the pick would leave it out of reach. One that
+ * no download helps (no build for this machine, a sandbox that cannot start) is not a choice. */
+export const choosable = (a: AgentInfo): boolean => a.available || !!a.installing || a.install !== undefined;
+
+/** what its download takes, as a line says it: "about 410 MB", or nothing where no size is known */
+const sizeOf = (a: AgentInfo): string => (a.approxMb ? ` about ${a.approxMb} MB` : "");
+
+/** What stands under an agent that cannot run yet, in a list it can still be picked from: what
+ * picking it sets off, or how far that has come. The daemon's own reason where no pick helps. */
+export function pickLine(a: AgentInfo): string {
+  if (a.installing) return `downloading${sizeOf(a) ? `,${sizeOf(a)}` : ""}`;
+  if (a.install === "missing") return `not installed; picking it downloads${sizeOf(a) || " it"}`;
+  if (a.install && !a.available) return `did not install: ${a.install.failed}; picking it tries again`;
+  return notReady(a);
+}
+
+/** Whether a composer choosing an agent has that agent's models to offer. Until the agent is
+ * installed and signed in, its list is a stand-in ("Default") that says nothing, so the row
+ * offers the agents themselves instead: the one choice that can be made before any of them runs. */
+export function modelsKnown(a: AgentInfo | undefined): boolean {
+  return !!a && a.available && !!a.models?.length && a.auth?.kind !== "none" && !a.checkFailed;
+}

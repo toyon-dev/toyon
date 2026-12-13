@@ -1,7 +1,7 @@
 // Which agents toyon can run, as data. Every agent speaks ACP over stdio; an entry is a launch
 // command plus how it is confined and told about the worktree. The builtins are npm packages
-// installed into ~/.toyon/agents/<id>, so the app's own install stays small: Claude's and Codex's
-// adapters are fetched at boot, OpenCode's native binary (large) when someone asks for it. A user
+// installed into ~/.toyon/agents/<id>, so the app's own install stays small: the agent new work
+// starts on is fetched at boot, and each of the others when someone picks it. A user
 // adds any other ACP agent in ~/.toyon/agents.json (per machine and possibly holding keys, so not in
 // the repo's settings). A daemon given another daemon's agents dir links an adapter from there
 // instead of fetching it, while that copy is at the version pinned here; its own dir takes over the
@@ -56,9 +56,17 @@ export interface AgentSpec {
      * run directly with no JS runtime; `bin` is its path inside that package */
     | { kind: "npm-native"; pkg: string; version: string; bin: string; args?: string[] }
     | { kind: "command"; command: string; args?: string[] };
-  /** fetched only when someone asks for it, never at boot: a download too large to spend on every
-   * machine that will not run it */
+  /** fetched only when someone asks for it, and left at the version it has until they ask again:
+   * a download too large to spend on a machine that may not run it. Any other builtin waits for
+   * a pick as well, but is brought to its pin at boot once it is on disk. */
   onDemand?: boolean;
+  /** whose agent it is and what it runs on, in a sentence: what its chip says to someone choosing
+   * between names they may not know */
+  about?: string;
+  /** what its adapter takes on disk, in MB to the nearest ten, read off an install with `du` when
+   * the pin moves. The size a download is said to be: bun holds a large package in memory and
+   * writes it out when it is whole, so nothing on disk can be counted while it arrives. */
+  approxMb?: number;
   env?: Record<string, string>;
   /** terminal login methods run with other arguments than the adapter offers, by method id: `args`
    * follow the adapter's own command line and `env` is added to the login's. `plan` marks a sign-in
@@ -150,6 +158,8 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     },
     quickModel: quickModelNamed("haiku"),
     loginHint: "Claude is not logged in",
+    about: "Anthropic's coding agent. Runs on your Claude account.",
+    approxMb: 460,
   },
   {
     id: "codex",
@@ -176,6 +186,8 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     modes: { plan: "read-only", build: "workspace-write" },
     quickModel: "gpt-5.6-luna",
     loginHint: "Codex is not logged in",
+    about: "OpenAI's coding agent. Runs on your ChatGPT account.",
+    approxMb: 410,
   },
   {
     id: "opencode",
@@ -192,6 +204,8 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     modes: { plan: "plan", build: "build" },
     quickModel: opencodeQuickModel,
     loginHint: "OpenCode has no provider logged in; run opencode auth login in the terminal",
+    about: "An open source coding agent. Runs on the provider you sign in to.",
+    approxMb: 180,
   },
 ];
 
@@ -282,6 +296,12 @@ function publicRegistryRc(pkg: string): string {
   return `registry=${PUBLIC_REGISTRY}\n${scope ? `${scope}:registry=${PUBLIC_REGISTRY}\n` : ""}`;
 }
 
+// Nothing here reports how far a download has come, because nothing can be read: with its
+// output piped bun prints one line when it starts and one when it is done, and a package the
+// size of an agent's binary is held in memory and written to the cache whole (measured on the
+// Claude adapter: 83 MB on disk within three seconds, the small packages, then no byte for the
+// rest of the download and all 476 MB at the end). So the shell is told an install is running
+// and what it takes (`approxMb`), and no percentage is made up from the two.
 const bunInstall: Installer = async (dir, _pkg, _version, opts = {}) => {
   // plain output: a daemon launched from a shell that forces colour would wrap bun's `error:`
   // in escapes, and the line is read, not shown
@@ -333,6 +353,9 @@ export class AgentRegistry {
    * a retry does not follow every reconnect and a failure that will not change is not downloaded
    * for ever */
   private failures = new Map<string, { at: number; retries: number }>();
+  /** the agents a fetch was asked for since this daemon started, by boot or by a pick: one that
+   * is missing and was never asked for is resting, and one that was is on its way */
+  private asked = new Set<string>();
   /** the shell wants to know when availability changes (install started, landed, failed) */
   onChange: (() => void) | null = null;
 
@@ -377,6 +400,21 @@ export class AgentRegistry {
     if (!spec) throw new UserError(`unknown agent "${id}"`);
     const why = this.unavailable(spec);
     if (why) throw new UserError(`${spec.name} is not ready: ${why}`);
+    return spec;
+  }
+
+  /** The spec of an agent that may be chosen for new work: one that runs, or one a fetch would
+   * make run, whether that fetch is owed or under way. Choosing is how an agent that is not on
+   * disk gets asked for, so `require` would refuse the very pick that brings it. An agent nothing
+   * here can make run (no build for this machine, a command that is not on PATH, a sandbox that
+   * cannot start) is refused in the same words `require` uses. */
+  choosable(id: string): AgentSpec {
+    const spec = this.specs.get(id);
+    if (!spec) throw new UserError(`unknown agent "${id}"`);
+    const { reason, install } = this.status(spec);
+    if (reason && install === undefined && !this.installing.has(id)) {
+      throw new UserError(`${spec.name} is not ready: ${reason}`);
+    }
     return spec;
   }
 
@@ -449,7 +487,7 @@ export class AgentRegistry {
     // the download is the state every surface names while it runs; the sandbox takes over once it lands
     if (this.installing.has(spec.id)) return { reason: "installing" };
     const failed = this.installErrors.get(spec.id);
-    const missing = failed ? failedReason(failed.why) : spec.onDemand ? "not installed" : "not installed yet";
+    const missing = failed ? failedReason(failed.why) : this.asked.has(spec.id) ? "not installed yet" : "not installed";
     // what the fetch printed is still worth reading beside the sandbox: both may need fixing
     if (boxed) return { reason: failed ? `${missing}; ${boxed}` : boxed };
     return {
@@ -490,6 +528,7 @@ export class AgentRegistry {
     if (!spec) throw new UserError(`unknown agent "${id}"`);
     const pkg = this.packageName(spec);
     if (spec.run.kind === "command" || !pkg) return Promise.resolve();
+    this.asked.add(id);
     const running = this.installing.get(id);
     // the press past the rule is not absorbed into a plain fetch already on its way (a shell's
     // reconnect retry), which would fail on the rule again with nothing to say the press was lost
@@ -577,9 +616,8 @@ export class AgentRegistry {
    * Whatever this registry had of its own for the agent (an older fetch, a stale link) goes, since
    * the link takes its place. */
   private async borrow(spec: AgentSpec, version: string): Promise<string | null> {
-    const from = this.borrowFrom;
-    if (!from || resolve(from) === resolve(this.dir)) return null;
-    if (!this.installedIn(from, spec) || this.installedVersionIn(from, spec) !== version) return null;
+    const from = this.lendable(spec, version);
+    if (!from) return null;
     const src = join(from, spec.id);
     const own = join(this.dir, spec.id);
     disown(own);
@@ -587,6 +625,13 @@ export class AgentRegistry {
     mkdirSync(this.dir, { recursive: true });
     await symlink(src, own);
     return src;
+  }
+
+  /** the other daemon's agents dir, when its copy of this adapter runs and is at `version` */
+  private lendable(spec: AgentSpec, version: string): string | null {
+    const from = this.borrowFrom;
+    if (!from || resolve(from) === resolve(this.dir)) return null;
+    return this.installedIn(from, spec) && this.installedVersionIn(from, spec) === version ? from : null;
   }
 
   private fail(id: string, why: string, held: boolean): void {
@@ -611,13 +656,20 @@ export class AgentRegistry {
     }
   }
 
-  /** boot: fetch every builtin that is missing or on another version, one at a time, default first;
-   * an agent fetched on demand waits for someone to ask */
-  async installMissing(order: string[] = ["claude", "codex"]): Promise<void> {
-    for (const id of order) {
-      const spec = this.specs.get(id);
-      if (!spec || spec.run.kind === "command" || spec.onDemand) continue;
-      await this.install(id);
+  /** Boot: fetch the agent new work starts on (`want`), and bring every other adapter that is
+   * already here to its pin, one at a time. An agent nobody has picked is not fetched: each is
+   * hundreds of megabytes, and the first message waits on whatever boot downloads. One the
+   * daemon may link from another's dir costs nothing, so it counts as here. */
+  async installMissing(want: string = DEFAULT_AGENT_ID): Promise<void> {
+    if (this.specs.has(want)) {
+      // said before the fetch starts, so the first frame a shell gets already reads "on its way"
+      this.asked.add(want);
+      await this.install(want);
+    }
+    for (const spec of this.list()) {
+      if (spec.id === want || spec.onDemand || spec.run.kind === "command") continue;
+      if (!this.installed(spec) && !this.lendable(spec, spec.run.version)) continue;
+      await this.install(spec.id);
     }
   }
 
@@ -638,14 +690,17 @@ export class AgentRegistry {
 
   /** each npm adapter's version on disk beside the one this toyon pins, for `toyon doctor`. An
    * upgrade that fails leaves the older adapter launchable, so nothing in `infos()` shows it. An
-   * agent fetched on demand is listed once someone has asked for it. */
-  adapters(): AdapterVersion[] {
+   * agent nobody has asked for is not listed: not being installed is how it rests, and doctor
+   * would report it as a fault on every machine that never picked it. `want` is the agent new
+   * work starts on, which is owed whether or not boot has reached it. */
+  adapters(want: string = DEFAULT_AGENT_ID): AdapterVersion[] {
     const out: AdapterVersion[] = [];
     for (const spec of this.list()) {
       if (spec.run.kind === "command" || !this.packageName(spec)) continue;
       const installed = this.installed(spec) ? this.installedVersion(spec) : null;
       const failed = this.installErrors.get(spec.id);
-      if (spec.onDemand && installed === null && failed === undefined) continue;
+      const owed = spec.id === want || this.asked.has(spec.id);
+      if (!owed && installed === null && failed === undefined) continue;
       out.push({
         id: spec.id,
         installed,
@@ -670,6 +725,8 @@ export class AgentRegistry {
         ...(spec.onDemand ? { onDemand: true } : {}),
         sandboxed: spec.confinement !== "none",
         loginHint: spec.loginHint,
+        ...(spec.about ? { about: spec.about } : {}),
+        ...(spec.approxMb ? { approxMb: spec.approxMb } : {}),
       };
     });
   }

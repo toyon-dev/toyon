@@ -888,14 +888,19 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
   },
 
   "set-default-agent"(msg, _ctx, s) {
-    s.agents.require(msg.agent);
+    // one that is not on disk may be chosen: only the default is fetched at boot, so the choice
+    // is how any other agent gets asked for, and the fetch starts with it
+    s.agents.choosable(msg.agent);
     s.state.setDefaultAgent(msg.agent);
     s.hub.emit("agentsChanged");
+    fireAndForget(msg.agent, s.agents.install(msg.agent), "agent install");
   },
 
   // the pick rides on the agent's row, so a change is the same broadcast the agent default makes
   "set-agent-pick"(msg, _ctx, s) {
-    s.agents.require(msg.agent);
+    // remembered for an agent still on its way too: the model is picked in the same press that
+    // picks the agent
+    s.agents.choosable(msg.agent);
     s.state.setPick(msg.agent, msg.field, msg.value);
     s.hub.emit("agentsChanged");
   },

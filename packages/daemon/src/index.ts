@@ -712,12 +712,12 @@ landing.boot();
 fireAndForget("cache", cache.sweep(), "cache sweep");
 // the watches earlier daemons left on worktrees that are gone: watchman holds a file tree for each
 fireAndForget("watchman", watches.sweep(), "watchman sweep");
-// the adapters are fetched on first boot (and after a version bump), not shipped: the default
-// agent first, so the first prompt waits on one download at most. One already on disk installs
-// without a change event, so the check is asked here as well.
+// the adapters are fetched, not shipped: at boot the one new work starts on, so the first prompt
+// waits on one download, and after a version bump every one already here. One already on disk
+// installs without a change event, so the check is asked here as well.
 fireAndForget(
   "agents",
-  agents.installMissing().then(() => readiness.checkMissing()),
+  agents.installMissing(agents.defaultId(state.defaultAgent)).then(() => readiness.checkMissing()),
   "agent adapter install",
 );
 

@@ -18,6 +18,7 @@ import {
 import { fakeAgents, fakeFactories, fakeReadiness } from "../../test/helpers/fakes.ts";
 import { sh, tmpRepo } from "../../test/helpers/tmp-repo.ts";
 import { AttachmentStore } from "../agent/attachments.ts";
+import { AgentRegistry, BUILTIN_AGENTS } from "../agent/registry.ts";
 import { transcriptPathFor } from "../agent/transcript.ts";
 import { UploadStore } from "../agent/uploads.ts";
 import { UserError } from "../core/errors.ts";
@@ -1710,6 +1711,29 @@ describe("handlers", () => {
     expect(services.state.defaultAgent).toBe("codex");
     // the hub fans out to the socket layer, which tests do not wire; the handler's job ends at the emit
     expect(broadcasts.length).toBe(0);
+  });
+
+  test("set-default-agent takes an agent that is not on disk, and the choice starts its fetch", async () => {
+    const { services, ctx, paths } = make();
+    const calls: string[] = [];
+    // offline, so nothing lands: the fetch being asked for is what is under test
+    const agents = new AgentRegistry(BUILTIN_AGENTS, paths.agentsDir, async (_dir, pkg) => {
+      calls.push(pkg);
+      return { ok: false, err: "registry unreachable" };
+    });
+    expect(() => agents.require("codex")).toThrow("Codex is not ready: not installed");
+    await dispatch({ t: "set-default-agent", agent: "codex" }, ctx, { ...services, agents });
+    expect(services.state.defaultAgent).toBe("codex");
+    await until(() => calls.length === 1);
+    expect(calls).toEqual(["@agentclientprotocol/codex-acp"]);
+    // one nothing here can make run is still refused, and the default stays
+    const boxed = new AgentRegistry(BUILTIN_AGENTS, paths.agentsDir, undefined, undefined, {
+      problem: () => "its sandbox needs bubblewrap",
+    });
+    await expect(
+      dispatch({ t: "set-default-agent", agent: "claude" }, ctx, { ...services, agents: boxed }),
+    ).rejects.toThrow("Claude Code is not ready: its sandbox needs bubblewrap");
+    expect(services.state.defaultAgent).toBe("codex");
   });
 
   test("agent-auth: an agent method just runs; a terminal method runs as the login stream", async () => {

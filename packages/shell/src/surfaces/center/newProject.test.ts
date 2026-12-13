@@ -69,7 +69,7 @@ describe("whyNot", () => {
   });
 
   test("an empty box with no name typed has nothing to make", () => {
-    expect(whyNot({ ...ok, name: "" })).toBe("describe the app first");
+    expect(whyNot({ ...ok, name: "" })).toBe("describe what to build first");
   });
 
   test("a typed name that is taken is refused; a worked-out one was already stepped past it", () => {

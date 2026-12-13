@@ -2046,7 +2046,7 @@ export function Composer({
                     "say what to do in it"
                   ) : (
                     <>
-                      describe the app, paste a git URL, or{" "}
+                      describe what to build, paste a git URL, or{" "}
                       <Button
                         variant="inline"
                         tone="strong"

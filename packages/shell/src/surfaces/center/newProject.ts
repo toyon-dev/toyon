@@ -58,7 +58,7 @@ export function whyNot(at: {
   if (at.page.phase !== "editing") return null;
   if (at.existing) return "the folder you chose is already a project: open it, or choose another";
   if (at.page.mode === "init") return emailOk(at.email) ? null : "that email is not an address";
-  if (!at.name) return at.page.mode === "clone" ? "that address names no project" : "describe the app first";
+  if (!at.name) return at.page.mode === "clone" ? "that address names no project" : "describe what to build first";
   const bad = projectNameError(at.name);
   if (bad) return bad;
   if (at.taken && at.typed) return `${at.where} already has a folder called ${at.name}`;

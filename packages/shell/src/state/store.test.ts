@@ -3364,6 +3364,23 @@ describe("new-project view", () => {
     expect(localOf(store.getState(), "m2").draft).toBe("a todo list");
   });
 
+  test("a window that only watched the first project arrive sends nothing: the one that made it does", () => {
+    // no project anywhere, so this window's view is up too, and the box's draft reached it from
+    // the window that was typed in
+    let s = run([hello(), server({ t: "draft", boxId: NEW_PROJECT_BOX, text: "a todo list", clientId: "tab-2" })]);
+    expect(localOf(s, NEW_PROJECT_BOX).draft).toBe("a todo list");
+    s = reducer(s, repos(made()));
+    // the daemon's first project takes this window with it, with the view up until its row is listed
+    expect(s.activeRepoId).toBe("r2");
+    expect(s.newProject).toMatchObject({ phase: "yielding", repoId: "r2" });
+    s = reducer(s, worktrees(wt("m2", "main", undefined, "r2")));
+    expect(s.newProject).toBeNull();
+    expect(s.activeId).toBe("m2");
+    expect(s.autoSend).toBeNull();
+    expect(localOf(s, "m2").draft).toBe("");
+    expect(takeAutoSend(createStore(s), "m2")).toBe(false);
+  });
+
   test("with nothing described, nothing is sent: the box waits empty", () => {
     let s = reducer(run(creating()), repos(repo("r1"), made()));
     s = reducer(s, worktrees(wt("m1", "main", undefined, "r1"), wt("m2", "main", undefined, "r2")));

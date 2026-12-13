@@ -588,7 +588,9 @@ export interface NewProjectState {
   url?: string;
   /** clone only: the branch to check out, when the URL was a page on one */
   branch?: string;
-  phase: "editing" | "creating" | "unmaking";
+  /** `yielding` is the view under a project another window made, the daemon's first: it gives way
+   * as `creating` does once that project is listed, and sends nothing */
+  phase: "editing" | "creating" | "yielding" | "unmaking";
   /** the project the view is waiting on: the one it made, once listed, or the one it is taking back */
   repoId: string | null;
   /** why the daemon refused the last create, read on the view until the next edit */
@@ -3352,10 +3354,14 @@ function settleView(s: State): State {
 
 function settlePage(s: State): State {
   const page = s.newProject;
-  if (page?.phase !== "creating" || !page.repoId) return s;
+  if (!page?.repoId || (page.phase !== "creating" && page.phase !== "yielding")) return s;
   const lead = leadOf(s, page.repoId);
   if (!lead) return s;
   const box = localOf(s, NEW_PROJECT_BOX);
+  // The box is one draft shared by every window, so a window that only watched the project
+  // arrive holds the same words as the one that made it. That one sends them; a second send
+  // from here would start a second worktree on the same message.
+  if (page.phase === "yielding") return { ...s, newProject: null };
   if (!box.draft.trim() && box.attachments.length === 0) return { ...s, newProject: null };
   return { ...moveBox(s, NEW_PROJECT_BOX, lead.id), newProject: null, autoSend: lead.id };
 }
@@ -3713,8 +3719,10 @@ function onServer(s: State, msg: StoreServerMsg): State {
         pendingOpen = false;
         // the view stays up until that main row is listed (see settleView), or the moment between
         // the two frames would show the project with nothing in it
+        // Only a window that asked made it: the daemon's first project takes every window's
+        // view, and the ones that did not ask give way without sending what is in the box.
         if (newProject && newProject.phase !== "unmaking") {
-          newProject = { ...newProject, phase: "creating", repoId: added.id };
+          newProject = { ...newProject, phase: s.pendingOpen ? "creating" : "yielding", repoId: added.id };
         }
       } else if (!msg.repos.some((r) => r.id === activeRepoId)) {
         activeRepoId = msg.repos[0]?.id ?? null;

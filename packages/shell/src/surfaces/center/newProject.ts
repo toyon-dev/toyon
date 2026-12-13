@@ -1,5 +1,5 @@
 // What the new-project view works out for itself, apart from how it is drawn: the name a project
-// gets when none was typed, and why return cannot make it yet.
+// gets when none was typed, whether there is anything to make yet, and why return cannot make it.
 
 import { candidateName, projectNameError, projectNameFrom } from "@toyon/shared";
 import type { NewProjectState } from "../../state/store.ts";
@@ -42,7 +42,14 @@ export function freeName(base: { name: string; typed: boolean }, exists: (name: 
   return candidateName(base.name, n);
 }
 
-/** why return cannot make the project yet, said under the box on the press; null when it can */
+/** Nothing to make a project from yet: an empty box and no name typed. Return does nothing there,
+ * as it does in any empty chat box, so it is never a refusal and `whyNot` is not asked about it. */
+export function nothingYet(page: Pick<NewProjectState, "mode">, name: string): boolean {
+  return page.mode === "create" && !name;
+}
+
+/** why return cannot make the project yet, said under the box on the press; null when it can.
+ * Asked once there is something to make (`nothingYet`). */
 export function whyNot(at: {
   page: Pick<NewProjectState, "mode" | "phase">;
   name: string;
@@ -58,7 +65,7 @@ export function whyNot(at: {
   if (at.page.phase !== "editing") return null;
   if (at.existing) return "the folder you chose is already a project: open it, or choose another";
   if (at.page.mode === "init") return emailOk(at.email) ? null : "that email is not an address";
-  if (!at.name) return at.page.mode === "clone" ? "that address names no project" : "describe what to build first";
+  if (!at.name) return "that address names no project";
   const bad = projectNameError(at.name);
   if (bad) return bad;
   if (at.taken && at.typed) return `${at.where} already has a folder called ${at.name}`;

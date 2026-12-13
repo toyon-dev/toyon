@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { baseName, emailOk, freeName, UNNAMED, whyNot } from "./newProject.ts";
+import { baseName, emailOk, freeName, nothingYet, UNNAMED, whyNot } from "./newProject.ts";
 
 const create = { mode: "create" as const, name: "" };
 const empty = { draft: "", attached: false };
@@ -68,8 +68,17 @@ describe("whyNot", () => {
     expect(whyNot({ ...ok, email: "a@b" })).toBeNull();
   });
 
-  test("an empty box with no name typed has nothing to make", () => {
-    expect(whyNot({ ...ok, name: "" })).toBe("describe what to build first");
+  test("an empty box with no name typed has nothing to make, and that is not a refusal", () => {
+    expect(nothingYet({ mode: "create" }, "")).toBe(true);
+    expect(nothingYet({ mode: "create" }, "recipe-app")).toBe(false);
+  });
+
+  test("a clone or a folder made the project is something to make with the box empty", () => {
+    expect(nothingYet({ mode: "clone" }, "")).toBe(false);
+    expect(nothingYet({ mode: "init" }, "")).toBe(false);
+    expect(whyNot({ ...ok, name: "", page: { mode: "clone", phase: "editing" } })).toBe(
+      "that address names no project",
+    );
   });
 
   test("a typed name that is taken is refused; a worked-out one was already stepped past it", () => {

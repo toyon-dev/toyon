@@ -211,6 +211,8 @@ function queuedTitle(q: QueuedPiece, piece: string, all: readonly QueuedPiece[])
 export type ProjectBox = {
   /** the project is a clone of an address already given: the box is what to do in it */
   clone: boolean;
+  /** nothing in the box to make a project from yet: return does nothing, as in an empty chat box */
+  empty: boolean;
   /** why return cannot make it yet, said under the box on the press; null when it can */
   why: string | null;
   /** the create is out, and the box waits on its answer */
@@ -1272,7 +1274,7 @@ export function Composer({
     // goes as its first message once it exists (settleView). The agent the chips show becomes the
     // daemon's default, since this is where it was chosen.
     if (project) {
-      if (project.busy) return;
+      if (project.busy || project.empty) return;
       if (refused) return refuse(NOT_ANSWERING_LINE);
       if (project.why) return refuse(project.why);
       // an upload still on its way follows its chip to the row's box, and the send from there holds
@@ -2294,7 +2296,7 @@ export function Composer({
                 icon="send"
                 tone="primary"
                 label={project ? "Create the project" : "Send"}
-                disabled={refused || (project ? project.busy : blank)}
+                disabled={refused || (project ? project.busy || project.empty : blank)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={send}
               />
@@ -2302,11 +2304,12 @@ export function Composer({
             {/* The new project's box says how it is sent, where another app would put a send
               button: return here makes a project, and someone who has never used a chat like this
               one has nothing else to tell them. It is drawn as the key and it presses, since a
-              key that did nothing read as a dead button. The chat's own box has none. */}
+              key that did nothing read as a dead button; with nothing in the box it is dim, as
+              return itself does nothing there. The chat's own box has none. */}
             {project && !touch && (
               <Button
                 className="composer-send"
-                disabled={refused || project.busy}
+                disabled={refused || project.busy || project.empty}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={send}
                 {...tip(`Use the ${RETURN_KEY} key to ${project.clone ? "clone the project" : "send your message"}`)}

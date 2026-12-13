@@ -28,6 +28,11 @@
     border: 1px solid var(--border0);
     border-radius: var(--radius);
   }
+  /* a key drawn as the button itself dims with it: the chip names its own colour, and a button
+     that cannot be pressed would otherwise keep a key that looks as if it can */
+  .btn:disabled > .kbd-chip {
+    color: inherit;
+  }
   /* in a bordered button the chip gives back the two pixels its own border adds, so the button
      stands as tall with a key in it as without: a key that arrives in a button already on screen
      (the question card's send) must not move the row it is in */

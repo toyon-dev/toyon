@@ -18,7 +18,7 @@ import { tip } from "../../ui/Tooltip.tsx";
 import { View } from "../../ui/View.tsx";
 import { Composer } from "../chat/Composer.tsx";
 import { destination, expandHome, folderName, splitTypedPath } from "../overlays/projectPicker.ts";
-import { baseName, freeName, whyNot } from "./newProject.ts";
+import { baseName, freeName, nothingYet, whyNot } from "./newProject.ts";
 
 /** how long a name sits still before the project asks whether a folder by that name is already there */
 const ASK_AFTER_MS = 150;
@@ -94,15 +94,18 @@ export function NewProject({ project }: { project: NewProjectState }) {
   const name = inPlace ? base.name : freeName(base, (n) => there[destination(parent, n)]);
   const dest = !inPlace && name ? destination(parent, name) : null;
   const taken = dest !== null && there[dest] === true;
-  const why = whyNot({
-    page: project,
-    name,
-    typed: base.typed,
-    taken,
-    existing: !!existing,
-    where,
-    email: identity.email,
-  });
+  const empty = nothingYet(project, name);
+  const why = empty
+    ? null
+    : whyNot({
+        page: project,
+        name,
+        typed: base.typed,
+        taken,
+        existing: !!existing,
+        where,
+        email: identity.email,
+      });
 
   // whether a folder by that name is already there, asked once the name stops changing
   useEffect(() => {
@@ -128,7 +131,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
   const toBox = () => dispatch({ a: "focus-chat" });
 
   const submit = () => {
-    if (why || !editing) return;
+    if (empty || why || !editing) return;
     // what is in the box rides on the pending open and goes from the new project's own box (see
     // settleView)
     dispatch({ a: "new-project-set", v: { phase: "creating" } });
@@ -243,6 +246,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
           active={null}
           project={{
             clone,
+            empty,
             why,
             busy: !editing,
             create,

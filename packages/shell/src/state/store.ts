@@ -1524,6 +1524,14 @@ export function centreStream(s: CentrePick): string | null {
   return centreOf(s)[1];
 }
 
+/** The centre as the bar answers it, for the cluster in the middle of its strip: a page's route
+ * cluster, a command's run bar, nothing over a chat. Null on a bare screen: what stands there has
+ * the whole window, and the project behind a new-project view, when there is one, is off screen
+ * with its app still up, so a cluster would steer a page nobody can see. */
+export function barCentre(s: State): CentreKind | null {
+  return isBare(s) ? null : centreKind(s);
+}
+
 /** Zen is showing the open file rather than the page: the file at the window's size, with the
  * keyboard the shell's as it is outside zen. Escape closes the file down to the page, which zen
  * then shows and hands the keyboard. */

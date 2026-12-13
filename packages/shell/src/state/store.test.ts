@@ -35,6 +35,7 @@ import {
   asksSetup,
   BACK_MS,
   backFace,
+  barCentre,
   bornFrom,
   centreKind,
   centreStream,
@@ -3258,6 +3259,27 @@ describe("new-project view", () => {
     expect(reducer(s, { a: "close-new-project" }).newProject).not.toBeNull();
     // and forgetting the last project brings it back
     expect(run([one(), repos()]).newProject?.parent).toBe("~/Projects");
+  });
+
+  test("the bar keeps no cluster over it: no project to steer, or one that is off screen", () => {
+    // no project at all still reads as a page to the centre, which is why the bar asks apart
+    const none = run([hello()]);
+    expect(hasPage(none)).toBe(true);
+    expect(barCentre(none)).toBeNull();
+    // over a project the row behind stays active with its app up, and the bar lets go of it
+    const behind = run([one()]);
+    expect(barCentre(behind)).toBe("page");
+    const over = run([{ a: "new-project", v: page() }], behind);
+    expect(over.activeId).toBe("m1");
+    expect(barCentre(over)).toBeNull();
+    expect(barCentre(reducer(over, { a: "close-new-project" }))).toBe("page");
+    // a command in a terminal has its run bar in the cluster's place, and loses it the same way
+    const cli: RepoInfo = { ...repo("r1"), config: { run: { cli: { cmd: "cargo run", view: "terminal" } } } };
+    const term = run([helloIn([cli], wt("m1", "main", undefined, "r1"))]);
+    expect(barCentre(term)).toBe("terminal");
+    expect(barCentre(run([{ a: "new-project", v: page() }], term))).toBeNull();
+    // and a project that runs nothing never had one
+    expect(barCentre(run([helloIn([pageless("r1")], wt("m1", "main", undefined, "r1"))]))).toBe("chat");
   });
 
   test("opening it closes the picker, and leaving it lands on the project behind it", () => {

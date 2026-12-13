@@ -18,11 +18,10 @@ import {
   useBare,
   useCentreStream,
   useChatCentred,
-  useHasPage,
   useLocalField,
   usePreviewId,
 } from "../../state/selectors.ts";
-import { canOfferPhone, previewUp, whatsNew, zenShowsFile } from "../../state/store.ts";
+import { barCentre, canOfferPhone, previewUp, whatsNew, zenShowsFile } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { useEdges, useEdgesOf, useMedia, useOnChange, usePinToView, useWindowWidth } from "../../ui/hooks.ts";
@@ -79,8 +78,10 @@ export function TopBar({
   // chat is the centre rather than a panel to toggle
   const chatCentred = useChatCentred();
   // a page in the centre: what the route cluster steers and zen gives the window to. A command in
-  // a terminal has the cluster's place for its own bar, and no zen.
-  const hasPage = useHasPage();
+  // a terminal has the cluster's place for its own bar, and no zen. A first-run screen has neither:
+  // the bar would offer to steer a project that is not there, or one that is off screen.
+  const kind = useStore(barCentre);
+  const hasPage = kind === "page";
   const termStream = useCentreStream();
   // Zen on a file, where the strip stands: the window is the file's, so the strip is the file's
   // head, in the address's place. The address is about a page that is off screen, and the head
@@ -180,6 +181,7 @@ export function TopBar({
           {hasPage ? (
             <RouteBar worktreeId={id} repoId={active?.repoId ?? null} ready={ready} left={nav.left} width={nav.width} />
           ) : (
+            kind === "terminal" &&
             termStream !== null &&
             id &&
             !paged && (

@@ -2,7 +2,7 @@
 
 What changed in each release of Toyon, newest first.
 
-## 0.32.0 (2026-12-13)
+## 0.32.0 (2026-12-14)
 
 Toyon has a Mac app, and a new project starts from one text box.
 
@@ -13,7 +13,7 @@ Toyon has a Mac app, and a new project starts from one text box.
 - A first message sent before the agent is installed or signed in is kept. A wait page shows the download and then the ways to sign in, and the message sends once you are signed in.
 
 ### Changed
-- The new project page is one text box. Describe the app to start a project, or paste a git address alone to clone it. Toyon names the project from what you typed.
+- The new project page is one text box. Describe what to build to start a project, or paste a git URL alone to clone it. Toyon names the project from what you typed.
 - When git has no name or email on a Mac, Toyon fills the missing one from your Mac account, so the first commit is not refused. To change them, use "git name and email" in the command palette.
 - With no agent installed or signed in, the composer shows Claude Code, Codex and OpenCode in place of the model chips. Picking one downloads it. At first start Toyon downloads only the agent new chats start on.
 

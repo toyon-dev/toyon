@@ -19,6 +19,14 @@ export interface AgentReadiness {
   other?: AgentInfo;
 }
 
+/** What a first project's box leaves unsaid: that its agent is still downloading, or is not
+ * signed in. Neither stops the message being written, and the page the message waits on says
+ * both, with the size of the one and the buttons for the other. A download that failed, or an
+ * upgrade a press would let through, has something to press and stays under the box. */
+export function saidByTheWait(r: AgentReadiness): boolean {
+  return r.kind === "installing" || (r.kind === "unready" && !r.retry);
+}
+
 export function agentReadiness(
   agent: AgentInfo | undefined,
   agents: AgentInfo[],

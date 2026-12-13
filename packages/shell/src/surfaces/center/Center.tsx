@@ -22,6 +22,8 @@ import {
   useBare,
   useCentreStream,
   useChatCentred,
+  useFirstWait,
+  useFirstWaitSent,
   useGreenfield,
   useHasPage,
   useLocalField,
@@ -102,6 +104,7 @@ import { Overlays } from "../overlays/Overlays.tsx";
 import { TerminalPane } from "../terminal/TerminalPane.tsx";
 import { chord, pageErrorText, previewUrl, relFile } from "../util.ts";
 import { Boot } from "./Boot.tsx";
+import { FirstWait } from "./FirstWait.tsx";
 import { carriedFrame, FRAME_ALLOW, mountPath, seenFrame, shownFrame } from "./frames.ts";
 import { Greenfield } from "./Greenfield.tsx";
 import { Import } from "./Import.tsx";
@@ -190,6 +193,10 @@ export function Center({
   });
   // set up on purpose with nothing to run: no page will come, so the chat is what the centre shows
   const chatCentred = useChatCentred();
+  // a first project's first message, sent and waiting on its agent's login: the page that says
+  // so stands where this row's status line would
+  const firstWait = useFirstWait();
+  const waitingSent = useFirstWaitSent() ? firstWait : null;
   // a command in a terminal where the page would be: its stream is the centre's
   const termStream = useCentreStream();
   // the design pane outlines what it lists in the page, and a centre that is a chat or a terminal
@@ -220,7 +227,10 @@ export function Center({
   // written. Reopened by hand is always shown.
   const treeEmpty = active?.worktree.empty === true;
   const busy = isBusy(active?.agent);
-  const forcedSetup = needsSetup && !treeEmpty && !busy ? needsSetup : null;
+  // Not over a first message still waiting on its agent's login: the agent refused it and went
+  // quiet, which is not the project having something to set up, and the page that holds the
+  // login is what the person is in the middle of.
+  const forcedSetup = needsSetup && !treeEmpty && !busy && !waitingSent ? needsSetup : null;
   const setupRepo = forcedSetup ?? reopened;
   // a clone being watched takes the centre too: same reason as the setup pane, in that the
   // project it belongs to cannot show one yet
@@ -894,7 +904,9 @@ export function Center({
                 !watching &&
                 !greenfield &&
                 !incompatible &&
-                (say !== null ? (
+                (waitingSent ? (
+                  <FirstWait stage={waitingSent} />
+                ) : say !== null ? (
                   <View wide>
                     <p className={cx("status-line", say.live && "live-text")}>{say.text}</p>
                   </View>

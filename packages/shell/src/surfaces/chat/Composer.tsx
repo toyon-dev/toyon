@@ -101,8 +101,9 @@ import {
 import { runLine, runOf, runTicking, useLastingRun } from "../runs.ts";
 import { ago, chord, commandSource, folderList, procTrouble, RETURN_KEY } from "../util.ts";
 import { AgentChips } from "./AgentChips.tsx";
-import { agentReadiness } from "./agentReady.ts";
+import { agentReadiness, saidByTheWait } from "./agentReady.ts";
 import { answerLines, answered as hasAnswer, stoppedAsk } from "./ask.ts";
+import { useAskable } from "./askable.ts";
 import { BoxChips } from "./BoxChips.tsx";
 import { ComposerOffer } from "./ComposerOffer.tsx";
 import { cardLine, openCard } from "./cards.ts";
@@ -455,6 +456,8 @@ export function Composer({
   // knobs before the send rather than as the daemon's refusal after it
   const readiness = agentReadiness(agentInfo, agents, choosing);
   const otherAgent = readiness?.other;
+  // the line it puts under the box, which a first project's box leaves to the page it waits on
+  const agentNote = readiness && !((project || greenfield) && saidByTheWait(readiness)) ? readiness : null;
   const currentModel = useLocalField(id, "model");
   const currentEffort = useLocalField(id, "effort");
   // how full this agent's context is: the stream's last word, else the row's (a cold worktree)
@@ -1287,6 +1290,12 @@ export function Composer({
     // same way; the line above the knobs already says why, so the answer under the field is
     // short, except where no install would help, and the words stay put.
     const forAgent = shellCmd === null && (!typed || (!!mode && !!typed.args));
+    // an empty project's first message, written while its agent is still downloading: it waits in
+    // this box as the one the new-project view left would, and goes when the agent can take it
+    if (greenfield && id && forAgent && readiness?.kind === "installing") {
+      dispatch({ a: "auto-send-hold", id });
+      return;
+    }
     if (readiness && readiness.kind !== "unready" && agentInfo && forAgent) {
       refuse(
         readiness.kind === "installing"
@@ -1441,9 +1450,18 @@ export function Composer({
   // time. And it answers once: the selected flag only says when to look, and the send is taken
   // from the store, where the first run of this effect has already spent it by the time
   // StrictMode runs the mount a second time over the same render.
+  // It waits in that box while its agent cannot take it: still downloading on a machine new to
+  // Toyon, or just landed and not yet looked at. The page over the box says which (FirstWait).
   const autoSend = useStore((s) => s.autoSend);
-  useOnChange([autoSend, id], () => {
-    if (!id || blank || centred !== !!greenfield) return;
+  const holding = !!id && autoSend === id;
+  const askable = useAskable(agentInfo, holding);
+  // while it waits it is a draft like any other, in this box: the daemon is told, so a reload
+  // during a long download comes back to the words in the project they were written for
+  useOnChange([holding && !askable], () => {
+    if (holding && !askable && boxId && centred === !!greenfield) sock?.send({ t: "set-draft", boxId, text, clientId });
+  });
+  useOnChange([autoSend, id, askable], () => {
+    if (!id || blank || centred !== !!greenfield || !askable) return;
     if (takeAutoSend(store, id)) send();
   });
 
@@ -2308,7 +2326,7 @@ export function Composer({
           on the verb's tooltip, and a row that left as the land ran moved the verb from under the
           cursor before archive took its place. The sync itself stays in the changes tab's foot and
           the rail menu. */}
-      {(readiness || (origin && trunk) || queuedPieces.length > 0) && (
+      {(agentNote || (origin && trunk) || queuedPieces.length > 0) && (
         <div className="composer-notes">
           {/* pieces of this worktree's plan waiting on a sibling: one line each, the branch as the
               chip a message draws it as, or the piece of the same list by its title while it is
@@ -2334,14 +2352,14 @@ export function Composer({
           ))}
           {/* the agent that cannot take the message, and the way out: the adapter fetched again,
               or, while the agent is still being chosen, one that is ready */}
-          {readiness && agentInfo && (
+          {agentNote && agentInfo && (
             <div className="hint composer-note" role="status">
-              <span>{readiness.text}</span>
-              {(readiness.retry || otherAgent) && (
+              <span>{agentNote.text}</span>
+              {(agentNote.retry || otherAgent) && (
                 <span className="composer-note-actions">
-                  {readiness.retry && (
+                  {agentNote.retry && (
                     <Button variant="outline" onClick={() => sock?.send(installMsg(agentInfo))}>
-                      {readiness.retry}
+                      {agentNote.retry}
                     </Button>
                   )}
                   {otherAgent && (

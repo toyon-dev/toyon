@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { AgentInfo } from "@toyon/shared";
-import { agentReadiness } from "./agentReady.ts";
+import { agentReadiness, saidByTheWait } from "./agentReady.ts";
 
 const agent = (id: string, over: Partial<AgentInfo> = {}): AgentInfo => ({
   id,
@@ -117,5 +117,25 @@ describe("agentReadiness", () => {
       text: "Codex is not ready: no build for freebsd x64",
       retry: null,
     });
+  });
+});
+
+describe("what a first project's box leaves to the page its message waits on", () => {
+  const line = (a: AgentInfo) => agentReadiness(a, [a], true)!;
+
+  test("a download under way and a missing login are said there, not under the box", () => {
+    expect(saidByTheWait(line(agent("claude", { available: false, reason: "installing", installing: true })))).toBe(
+      true,
+    );
+    expect(saidByTheWait(line(agent("claude", { checkFailed: "Claude is not logged in" })))).toBe(true);
+    expect(saidByTheWait(line(agent("claude", { auth: { kind: "none", label: "" } })))).toBe(true);
+  });
+
+  test("what has something to press stays under the box", () => {
+    expect(
+      saidByTheWait(line(agent("claude", { available: false, install: { failed: "registry unreachable" } }))),
+    ).toBe(false);
+    const held = { failed: "held", held: true, behind: { runs: "0.99.1", pinned: "0.106.0" } } as const;
+    expect(saidByTheWait(line(agent("claude", { install: held })))).toBe(false);
   });
 });

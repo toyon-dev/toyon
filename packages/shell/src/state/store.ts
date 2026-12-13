@@ -1131,7 +1131,8 @@ export interface State {
   /** the new-project view, while it is up */
   newProject: NewProjectState | null;
   /** this worktree's composer should send what is already in its box, once: the description typed on
-   * the new-project view, going as the first message from the box that now holds it */
+   * the new-project view, going as the first message from the box that now holds it. It waits
+   * there while the agent cannot take a message yet (state/firstWait.ts). */
   autoSend: string | null;
   /** what was typed for a clone that is still running */
   cloneCarry: CloneCarry | null;
@@ -1806,6 +1807,9 @@ function activate(s: State, id: string | null): State {
     activeRepoId,
     lent,
     lastActive,
+    // a send waiting in a box goes from that box while it is the one on screen: walked away
+    // from, it stays written there, and coming back to the row does not send it unasked
+    autoSend: s.autoSend === id ? s.autoSend : null,
     editor: null,
     archivedPage: null,
     notesPage: false,
@@ -2036,6 +2040,11 @@ export type Action =
   | { a: "close-new-project" }
   /** the composer took the send the view asked of it, so it is not asked twice */
   | { a: "auto-sent" }
+  /** the person took the waiting send back: what was written stays in its box, unsent */
+  | { a: "auto-send-clear" }
+  /** a message written in an empty project's box before its agent could take it: sent from that
+   * box once the agent can, as the one the new-project view left there is */
+  | { a: "auto-send-hold"; id: string }
   /** show a clone's progress in the centre (null stops watching) */
   | { a: "watch-import"; id: string | null }
   | { a: "close-editor" }
@@ -2702,7 +2711,10 @@ function reduce(s: State, action: Action): State {
       // with no project behind it, the view is the only thing there is to show
       return s.newProject && s.repos.length > 0 ? { ...s, newProject: null, choosingFolder: false } : s;
     case "auto-sent":
+    case "auto-send-clear":
       return s.autoSend ? { ...s, autoSend: null } : s;
+    case "auto-send-hold":
+      return { ...s, autoSend: action.id };
     case "watch-import":
       return handBack({
         ...s,

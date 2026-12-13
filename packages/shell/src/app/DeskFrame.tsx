@@ -2,7 +2,15 @@ import { useState } from "react";
 import { appItems } from "../state/actions/app.ts";
 import { useDispatch, useSock, useStore, useStoreInstance } from "../state/context.tsx";
 import { STORAGE } from "../state/keys.ts";
-import { useArchivedPage, useBare, useChatCentred, useFoundPage, useHasPage, useTouch } from "../state/selectors.ts";
+import {
+  useArchivedPage,
+  useBare,
+  useChatCentred,
+  useFirstWaitSent,
+  useFoundPage,
+  useHasPage,
+  useTouch,
+} from "../state/selectors.ts";
 import { zenShowsFile } from "../state/store.ts";
 import { Center } from "../surfaces/center/Center.tsx";
 import { ChangesDock } from "../surfaces/changes/ChangesDock.tsx";
@@ -56,7 +64,10 @@ export function DeskFrame() {
   const notesPage = useStore((s) => s.notesPage);
   const paged = !!useFoundPage() || !!archivedPage || notesPage;
   const changesOpen = useStore((s) => s.layout.changes) && !bare;
-  const chatOpen = useStore((s) => s.layout.chat) && !bare && !chatCentred && !paged;
+  // nor while a first message waits on its agent's login: the page in the centre holds the
+  // login, and the dock beside it would show the same card
+  const waiting = useFirstWaitSent();
+  const chatOpen = useStore((s) => s.layout.chat) && !bare && !chatCentred && !paged && !waiting;
   const chatSide = useStore((s) => s.chatSide);
   const railOpen = useStore((s) => s.railOpen);
 

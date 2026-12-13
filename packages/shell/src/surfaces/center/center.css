@@ -178,6 +178,18 @@
     margin: 0;
   }
 
+  /* The first message as it was written, on the page it waits on: under the project's name and a
+     tier below it, since it is there to show it was kept and the line under it is the news. */
+  .first-wait-message {
+    color: var(--text1);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  /* the way back to the box, when it leads its row: a ghost button's padding hangs into the
+     gutter, so its word starts on the column the lines above it start on */
+  .first-wait-back {
+    margin-left: calc(-1 * var(--btn-pad-x));
+  }
   /* every command the project starts, one under the other in the start row */
   .setup-procs {
     display: flex;

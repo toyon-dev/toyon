@@ -1,12 +1,13 @@
 import type { OwnedWorktree } from "@toyon/shared";
 import { useDispatch, useSock, useStore } from "../../state/context.tsx";
-import { useActiveWorktreeRepo } from "../../state/selectors.ts";
+import { useActiveWorktreeRepo, useFirstWait } from "../../state/selectors.ts";
 import { NEW_PROJECT_BOX, newProjectState } from "../../state/store.ts";
 import { Button } from "../../ui/Button.tsx";
 import { tip } from "../../ui/Tooltip.tsx";
 import { View } from "../../ui/View.tsx";
 import { Composer } from "../chat/Composer.tsx";
 import { parentFolder } from "../overlays/projectPicker.ts";
+import { FirstWait } from "./FirstWait.tsx";
 
 /** What fills the centre for a project with nothing in it yet. The same slot the setup
  * and discovered panes use, and the one time the composer sits here instead of in its dock: there
@@ -21,6 +22,7 @@ export function Greenfield({ active }: { active: OwnedWorktree }) {
   const repo = useActiveWorktreeRepo();
   const home = useStore((s) => s.home);
   const title = active.worktree.title;
+  const wait = useFirstWait();
 
   const back = () => {
     if (!repo?.made) return;
@@ -41,6 +43,19 @@ export function Greenfield({ active }: { active: OwnedWorktree }) {
     sock?.send({ t: "unmake-repo", repoId: repo.id });
   };
 
+  // The first message is written and its agent cannot take it yet: the page that says what it
+  // waits on takes the view. The composer stays mounted behind it, out of sight, since it is
+  // the composer that sends the message once the agent can.
+  if (wait) {
+    return (
+      <>
+        <FirstWait stage={wait} />
+        <div hidden>
+          <Composer active={active} greenfield />
+        </div>
+      </>
+    );
+  }
   return (
     <View
       anchor="line"

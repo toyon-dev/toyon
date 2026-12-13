@@ -4,6 +4,7 @@
 import type { ArchivedWorktree, OwnedWorktree, RepoInfo, WorktreeStatus } from "@toyon/shared";
 import { useSettled } from "../ui/hooks.ts";
 import { useStore } from "./context.tsx";
+import { firstWaitSent, firstWaitStage } from "./firstWait.ts";
 import {
   activeWorktreeRepoId,
   archivedDrafts,
@@ -142,6 +143,11 @@ export const useTouch = (): boolean => useStore((s) => s.touch);
  * dock share the chat's edge, and the changes dock is the one opposite. */
 export const useTowardCentre = (from: "chat" | "changes"): "left" | "right" =>
   useStore((s) => ((s.chatSide === "left") === (from === "chat") ? "right" : "left"));
+
+/** what a first project's first message is waiting on, while it waits (firstWait.ts) */
+export const useFirstWait = () => useStore(firstWaitStage);
+/** that wait, once the message is sent: the page stands over the chat's own row */
+export const useFirstWaitSent = () => useStore(firstWaitSent);
 
 /** the worktree whose composer should send what is in its box: the new-project view's description */
 export const useAutoSend = () => useStore((s) => s.autoSend);

@@ -1,6 +1,7 @@
 import { describe, expect, setSystemTime, test } from "bun:test";
 import {
   type AgentEvent,
+  type AgentInfo,
   type ArchivedWorktree,
   ATTACHMENT_LIMITS,
   type AttachmentInput,
@@ -25,6 +26,14 @@ import { openHandoff } from "../surfaces/chat/handoff.ts";
 import { takeAutoSend } from "./actions/project.ts";
 import { addToChat, attachMark, attachPick } from "./attach.ts";
 import { createStore } from "./context.tsx";
+import {
+  agentAnswered,
+  firstWaitAgent,
+  firstWaitAuth,
+  firstWaitMessage,
+  firstWaitSent,
+  firstWaitStage,
+} from "./firstWait.ts";
 import { openFromOutside } from "./openOutside.ts";
 import { outBoxId, outBoxOf, readyToGo } from "./outbox.ts";
 import { isUploading, settledInputs, tieOf, toInput } from "./pending.ts";
@@ -5987,5 +5996,155 @@ describe("a row told of from outside", () => {
     expect(store.getState().activeId).toBe("b");
     openFromOutside(store, null, { t: "open-worktree", worktreeId: "nope" });
     expect(store.getState().activeId).toBe("b");
+  });
+});
+
+describe("the first message's wait", () => {
+  const fresh: RepoInfo = { ...repo("r"), needsSetup: true, made: "folder" };
+  const main = wt("main", "main");
+  const emptyTrunk = (...rows: WorktreeStatus[]): Action =>
+    server({ t: "worktrees", ids: rows.map((w) => w.id), rows, trunks: trunksOf(rows, { empty: true }), stamp: "w2" });
+  const info = (over: Partial<AgentInfo> = {}): AgentInfo => ({
+    id: "claude",
+    name: "Claude Code",
+    available: true,
+    sandboxed: true,
+    ...over,
+  });
+  const says = (a: AgentInfo): Action =>
+    server({ t: "agents", agents: [a], defaultAgent: "claude", agentChosen: true });
+  const missing = info({ available: false, reason: "not installed yet", install: "missing", approxMb: 460 });
+  const installing = info({ available: false, reason: "installing", installing: true, approxMb: 460 });
+  const signedIn = info({ models: [{ id: "f", name: "Fable" }], auth: { kind: "account", label: "Claude plan" } });
+  const signedOut = info({ checkFailed: "Claude is not logged in" });
+  /** an empty project on screen with its first message written and left to be sent */
+  const held = (a: AgentInfo) =>
+    run([
+      helloIn([fresh], main),
+      emptyTrunk(main),
+      { a: "activate", id: "main" },
+      { a: "set-draft", id: "main", text: "a recipe app" },
+      { a: "auto-send-hold", id: "main" },
+      says(a),
+    ]);
+  /** the same, sent: the row made for it is on screen */
+  const sent = (a: AgentInfo) =>
+    run(
+      [
+        { a: "auto-sent" },
+        { a: "sending", id: "main", message: { text: "a recipe app" } },
+        { a: "sent-box", id: "main" },
+        emptyTrunk(main, wt("task", "worktree", ME)),
+      ],
+      held(a),
+    );
+  const asks: Action = agent("task", {
+    type: "agent-auth-required",
+    agent: "claude",
+    agentName: "Claude Code",
+    methods: [{ id: "claude-login", name: "Claude account", kind: "terminal" }],
+    ts: 0,
+  });
+  const said: Action = agent("task", { type: "user-message", text: "a recipe app", ts: 0 });
+
+  test("an agent still on its way is a download, and one that will not come says so", () => {
+    expect(firstWaitStage(held(missing))).toBe("download");
+    expect(firstWaitStage(held(installing))).toBe("download");
+    expect(firstWaitStage(held(info({ available: false, install: { failed: "registry unreachable" } })))).toBe(
+      "failed",
+    );
+    // a reason no download fixes is the same stage, with nothing to try again
+    expect(firstWaitStage(held(info({ available: false, reason: "no build for linux riscv64" })))).toBe("failed");
+    expect(firstWaitMessage(held(installing))).toBe("a recipe app");
+    expect(firstWaitAgent(held(installing))?.approxMb).toBe(460);
+    // the page is over the project's own box: nothing is sent, so the dock has nothing to hide
+    expect(firstWaitSent(held(installing))).toBe(false);
+  });
+
+  test("an agent that is up waits for the daemon's look at it, and then the message goes", () => {
+    expect(agentAnswered(info())).toBe(false);
+    expect(firstWaitStage(held(info()))).toBe("starting");
+    expect(firstWaitStage(held(signedIn))).toBeNull();
+    // found short of a login is an answer too: the message goes, and the agent asks for one
+    expect(agentAnswered(signedOut)).toBe(true);
+    expect(firstWaitStage(held(signedOut))).toBeNull();
+  });
+
+  test("with nothing left to send there is no wait, whatever the agent's state", () => {
+    const s = held(installing);
+    expect(firstWaitStage(reducer(s, { a: "auto-send-clear" }))).toBeNull();
+    // the words stay in the box they were written in
+    expect(localOf(reducer(s, { a: "auto-send-clear" }), "main").draft).toBe("a recipe app");
+  });
+
+  test("a send waiting in a box is dropped when another row comes on screen", () => {
+    const two = run([helloIn([fresh, repo("r2")], main, wt("m2", "main", undefined, "r2")), emptyTrunk(main)]);
+    const s = run(
+      [
+        { a: "activate", id: "main" },
+        { a: "auto-send-hold", id: "main" },
+      ],
+      two,
+    );
+    expect(s.autoSend).toBe("main");
+    // the same row chosen again keeps it
+    expect(reducer(s, { a: "activate", id: "main" }).autoSend).toBe("main");
+    const away = reducer(s, { a: "activate-repo", id: "r2" });
+    expect(away.autoSend).toBeNull();
+    expect(reducer(away, { a: "activate-repo", id: "r" }).autoSend).toBeNull();
+  });
+
+  test("between the send and the row made for it, the page stays up for an agent that is not signed in", () => {
+    const inFlight = (a: AgentInfo) =>
+      run(
+        [
+          { a: "auto-sent" },
+          { a: "sending", id: "main", message: { text: "a recipe app" } },
+          { a: "sent-box", id: "main" },
+        ],
+        held(a),
+      );
+    expect(firstWaitStage(inFlight(signedOut))).toBe("starting");
+    expect(firstWaitMessage(inFlight(signedOut))).toBe("a recipe app");
+    expect(firstWaitStage(inFlight(signedIn))).toBeNull();
+  });
+
+  test("sent to an agent that is not signed in: starting, then its login, then the chat", () => {
+    let s = sent(signedOut);
+    expect(s.activeId).toBe("task");
+    expect(firstWaitStage(s)).toBe("starting");
+    expect(firstWaitSent(s)).toBe(true);
+    expect(firstWaitMessage(s)).toBe("a recipe app");
+    s = run([said, asks], s);
+    expect(firstWaitStage(s)).toBe("signin");
+    expect(firstWaitAuth(s)?.methods[0]?.id).toBe("claude-login");
+    expect(firstWaitMessage(s)).toBe("a recipe app");
+    // the provider's own words beside the card do not end it
+    expect(firstWaitStage(run([agent("task", { type: "agent-error", message: "401", ts: 0 })], s))).toBe("signin");
+    // the login went through: the chat is where the reply is read
+    const through = run([agent("task", { type: "agent-auth-ok", ts: 0 })], s);
+    expect(firstWaitStage(through)).toBeNull();
+    expect(firstWaitAuth(through)).toBeNull();
+    expect(firstWaitSent(through)).toBe(false);
+  });
+
+  test("an agent that is signed in, or at work, or failing on its own has no page over its chat", () => {
+    expect(firstWaitStage(sent(signedIn))).toBeNull();
+    const working = run([said, agent("task", { type: "text-delta", text: "On it." })], sent(signedOut));
+    expect(firstWaitStage(working)).toBeNull();
+    const broke = run(
+      [said, agent("task", { type: "agent-error", message: "the adapter exited", ts: 0 })],
+      sent(signedOut),
+    );
+    expect(firstWaitStage(broke)).toBeNull();
+  });
+
+  test("only a first project's first message waits this way", () => {
+    // a second chat in the same project
+    const second = run([emptyTrunk(main, wt("task", "worktree", ME), wt("other"))], sent(signedOut));
+    expect(firstWaitStage(second)).toBeNull();
+    // a project with something in it, or one whose setup is confirmed
+    expect(firstWaitStage(run([worktrees(main, wt("task", "worktree", ME))], sent(signedOut)))).toBeNull();
+    expect(firstWaitStage(run([repos(repo("r"))], sent(signedOut)))).toBeNull();
   });
 });

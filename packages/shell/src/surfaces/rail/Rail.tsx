@@ -429,10 +429,14 @@ export function Rail({ width, placement = "strip" }: { width?: number; placement
   /** The columns a row draws. The name is the one item that stretches, so what follows it is
    * anchored to the far edge: a trailing empty column is what keeps a row's number under the one
    * above, and an empty column between the name and the row's first number holds nothing in place.
-   * That one is not drawn, so a long name runs on into it instead of stopping short of a blank. */
-  const drawn = (counts: ReturnType<typeof countsOf>) => {
+   * That one is not drawn, so a long name runs on into it instead of stopping short of a blank.
+   * A row with a word before its counts (plan, another project's name) and no count of its own
+   * keeps the last column: the word is anchored like a number, and with no column after it, it
+   * stands a column past the same word on the rows that trail main. */
+  const drawn = (counts: ReturnType<typeof countsOf>, worded: boolean) => {
     const first = kinds.findIndex((k) => (counts[k] ?? 0) > 0);
-    return new Set(first < 0 ? [] : kinds.slice(first));
+    if (first < 0) return new Set(worded ? kinds.slice(-1) : []);
+    return new Set(kinds.slice(first));
   };
 
   /** One row for both sections. Ownership decides what the row can do, not what it looks like: a
@@ -451,17 +455,17 @@ export function Rail({ width, placement = "strip" }: { width?: number; placement
     const rowRepo = repos.find((r) => r.id === w.repoId) ?? null;
     const base = rowRepo ? baseOf(rowRepo) : "main";
     const asOf = rowRepo && baseIsRemote(rowRepo) && trunk?.fetchedAt ? ` as of ${hhmm(trunk.fetchedAt)}` : "";
-    const cols = drawn(counts);
+    // another project's row on this rail: the project it belongs to, and for a guest the row it
+    // started from
+    const origin = owned ? originOf(owned) : null;
+    const otherRepo = owned ? otherRepoOf(owned) : null;
+    const cols = drawn(counts, owned?.worktree.mode === "plan" || !!otherRepo);
     // Ahead with nothing uncommitted takes the dirty column: the two are told apart by colour and
     // sign, not by place, so the number sits under the other coloured ones instead of a blank
     // column short of them. The empty dirty column is the one not drawn, so the name gains its width.
     const slid = !!counts.ahead && !counts.dirty;
     const id = w.id;
     const menuOpen = menu?.owner === "rail" && menu.key === id;
-    // another project's row on this rail: the project it belongs to, and for a guest the row it
-    // started from
-    const origin = owned ? originOf(owned) : null;
-    const otherRepo = owned ? otherRepoOf(owned) : null;
     // a row of this project made from a piece of another row here: the one it came from, while
     // that row is on the rail or in the archive
     const born = owned && !otherRepo ? bornFrom(owned, rows, archived) : null;

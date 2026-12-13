@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { machineChoices, moveNewProject } from "../../state/actions/machine.ts";
 import { initProject, openProject } from "../../state/actions/project.ts";
 import { useDispatch, useMachine, useMachines, useOtherMachines, useSock, useStore } from "../../state/context.tsx";
-import { filled, useGithubRow } from "../../state/github.ts";
+import { useGithubRow } from "../../state/github.ts";
 import { useLocalField } from "../../state/selectors.ts";
 import { NEW_PROJECT_BOX, type NewProjectState } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
@@ -71,7 +71,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
   const [panel, setPanel] = useState<"identity" | "name" | null>(null);
   // held by the page and not by the panel: a sign-in ends in a browser, usually with the panel
   // shut, and what it fills is what this page sends when the project is made
-  const github = useGithubRow(panel === "identity", (account) => setIdentity((was) => filled(was, account)));
+  const github = useGithubRow(panel === "identity", identity, setIdentity);
   /** a folder picked as the location that is already a project */
   const [existing, setExisting] = useState<string | null>(null);
   /** what is known of the folders asked about so far, by path: the answer to one question is the

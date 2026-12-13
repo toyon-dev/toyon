@@ -17,3 +17,8 @@ export const GITHUB_HOST = "github.com";
 export function noreplyEmail(id: number, login: string): string {
   return `${id}+${login}@users.noreply.github.com`;
 }
+
+/** whether `email` is one of those addresses, whichever account's */
+export function isNoreplyEmail(email: string): boolean {
+  return /@users\.noreply\.github\.com$/i.test(email.trim());
+}

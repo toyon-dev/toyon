@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useDispatch, useSock, useStore } from "../../state/context.tsx";
-import { filled, useGithubRow } from "../../state/github.ts";
+import { useGithubRow } from "../../state/github.ts";
 import { Button } from "../../ui/Button.tsx";
 import { GithubConnect } from "../../ui/GithubConnect.tsx";
 import { useOnChange } from "../../ui/hooks.ts";
@@ -35,10 +35,7 @@ export function GitIdentity() {
     if (!held || touched.current) return;
     setIdentity((was) => ({ name: held.name || was.name, email: held.email || was.email }));
   });
-  const github = useGithubRow(true, (account) => {
-    touched.current = true;
-    setIdentity((was) => filled(was, account));
-  });
+  const github = useGithubRow(true, identity, edit);
   const name = identity.name.trim();
   const email = identity.email.trim();
   const ready = name !== "" && email !== "" && emailOk(email);

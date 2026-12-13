@@ -85,9 +85,10 @@ export async function helperSet(): Promise<boolean> {
   return r.ok && r.out.includes("auth git-credential");
 }
 
-/** who gh is signed in as, when it can be told */
+/** who gh is signed in as, when it can be told. `email` is the address the account shows on its
+ * profile, null for an account that shows none, which is how every account starts. */
 export type GhUser =
-  | { kind: "in"; login: string; id: number; name: string | null }
+  | { kind: "in"; login: string; id: number; name: string | null; email: string | null }
   /** gh said nobody is signed in, or GitHub refused the token it holds */
   | { kind: "out" }
   /** no gh, no network, no answer in time: nothing was learned either way */
@@ -97,18 +98,24 @@ export type GhUser =
 const EXIT_NO_AUTH = 4;
 
 export async function user(): Promise<GhUser> {
-  const r = await gh(["api", "user", "--hostname", GITHUB_HOST, "--jq", "{login, id, name}"], homedir(), CALL_MS);
+  const r = await gh(
+    ["api", "user", "--hostname", GITHUB_HOST, "--jq", "{login, id, name, email}"],
+    homedir(),
+    CALL_MS,
+  );
   if (r.ok) return parseUser(r.out) ?? { kind: "unknown" };
   return r.exit === EXIT_NO_AUTH || /HTTP 401/.test(r.err) ? { kind: "out" } : { kind: "unknown" };
 }
+
+/** a field GitHub leaves null, or holds blank, is one the account has not set */
+const said = (v: unknown): string | null => (typeof v === "string" && v.trim() !== "" ? v.trim() : null);
 
 /** gh's answer for the account, kept defensively: anything but a login and an id is no answer */
 export function parseUser(json: string): GhUser | null {
   try {
     const o = JSON.parse(json) as Record<string, unknown>;
     if (typeof o.login !== "string" || o.login === "" || typeof o.id !== "number") return null;
-    const name = typeof o.name === "string" && o.name.trim() !== "" ? o.name.trim() : null;
-    return { kind: "in", login: o.login, id: o.id, name };
+    return { kind: "in", login: o.login, id: o.id, name: said(o.name), email: said(o.email) };
   } catch {
     // gh printed something other than the JSON asked for: no answer
     return null;

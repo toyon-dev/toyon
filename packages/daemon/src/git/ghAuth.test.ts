@@ -78,12 +78,26 @@ describe("whyFailed", () => {
 
 describe("parseUser", () => {
   test("the login, the id, and the name when the account has one", () => {
-    expect(parseUser('{"login":"octocat","id":583231,"name":"The Octocat"}')).toEqual({
+    expect(parseUser('{"login":"octocat","id":583231,"name":"The Octocat","email":null}')).toEqual({
       kind: "in",
       login: "octocat",
       id: 583231,
       name: "The Octocat",
+      email: null,
     });
+  });
+
+  test("the address the account shows on its profile, when it shows one", () => {
+    expect(
+      parseUser('{"login":"octocat","id":583231,"name":"The Octocat","email":" octocat@github.com "}'),
+    ).toMatchObject({ email: "octocat@github.com" });
+  });
+
+  test("an account that shows no address, which is every new one", () => {
+    expect(parseUser('{"login":"new","id":7,"name":null,"email":null}')).toMatchObject({ email: null });
+    expect(parseUser('{"login":"new","id":7,"name":null,"email":""}')).toMatchObject({ email: null });
+    expect(parseUser('{"login":"new","id":7,"name":null}')).toMatchObject({ email: null });
+    expect(parseUser('{"login":"new","id":7,"name":null,"email":7}')).toMatchObject({ email: null });
   });
 
   test("an account with no name, which is every new one", () => {

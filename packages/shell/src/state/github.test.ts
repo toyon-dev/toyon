@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { filled, gitRow } from "./github.ts";
+import { filled, fillTip, gitRow } from "./github.ts";
 
 const email = "583231+octocat@users.noreply.github.com";
 
@@ -22,6 +22,40 @@ describe("filled", () => {
       name: "octocat",
       email,
     });
+  });
+});
+
+describe("filled, by the address the daemon holds for the account", () => {
+  const typed = { name: "Ada", email: "code@example.com" };
+
+  test("an account that shows an address on its profile fills that one", () => {
+    expect(filled(typed, { login: "octocat", name: "The Octocat", email: "octocat@github.com" })).toEqual({
+      name: "The Octocat",
+      email: "octocat@github.com",
+    });
+  });
+
+  test("an account that shows none fills its private commit address, over the one typed", () => {
+    expect(filled(typed, { login: "octocat", name: "The Octocat", email })).toEqual({ name: "The Octocat", email });
+  });
+});
+
+describe("fillTip", () => {
+  test("names the two values the press puts in the fields", () => {
+    expect(fillTip({ name: "The Octocat", email: "octocat@github.com" })).toEqual({
+      text: "Fills in The Octocat and octocat@github.com",
+    });
+  });
+
+  test("a private commit address gets a line saying what it is", () => {
+    const tip = fillTip({ name: "The Octocat", email });
+    expect(tip.text).toBe(`Fills in The Octocat and ${email}`);
+    expect(tip.detail).toContain("private commit address");
+  });
+
+  test("is worded from the fill itself: a kept name and the account's address", () => {
+    const fill = filled({ name: "Ada Lovelace", email: "code@example.com" }, { login: "octocat", name: null, email });
+    expect(fillTip(fill).text).toBe(`Fills in Ada Lovelace and ${email}`);
   });
 });
 

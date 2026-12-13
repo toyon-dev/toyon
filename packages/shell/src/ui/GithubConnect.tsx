@@ -16,6 +16,8 @@ export interface GithubConnectProps {
   onSignOut: () => void;
   /** put the account's name and address into the fields above */
   onFill: () => void;
+  /** what that press will put there, in words; there is one whenever an account is signed in */
+  fillTip?: { text: string; detail?: string };
 }
 
 /** the page a code is typed into, as a person would say it: no scheme, no query */
@@ -33,7 +35,15 @@ function pageName(url: string): string {
  * the code to type on GitHub's page while that is under way, and the account once it is in. The
  * sign-in is the daemon's, so this draws whatever state it is handed and holds none of it: closed
  * and opened again, or opened on another device, it shows the same step. */
-export function GithubConnect({ state, disabled, onConnect, onCancel, onSignOut, onFill }: GithubConnectProps) {
+export function GithubConnect({
+  state,
+  disabled,
+  onConnect,
+  onCancel,
+  onSignOut,
+  onFill,
+  fillTip,
+}: GithubConnectProps) {
   if (state.kind === "code") return <Code code={state.code} url={state.url} onCancel={onCancel} />;
   if (state.kind === "in") {
     return (
@@ -41,7 +51,14 @@ export function GithubConnect({ state, disabled, onConnect, onCancel, onSignOut,
         <div className="github-row">
           <span>GitHub: {state.login}</span>
           <span className="github-row github-quiet">
-            <Button variant="inline" disabled={disabled} onClick={onFill}>
+            {/* the tip rides the data attributes alone, so the button keeps its own words as its name */}
+            <Button
+              variant="inline"
+              disabled={disabled}
+              onClick={onFill}
+              data-tip={fillTip?.text}
+              data-tip-detail={fillTip?.detail}
+            >
               use for name and email
             </Button>
             <Button variant="inline" onClick={onSignOut}>

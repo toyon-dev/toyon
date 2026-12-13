@@ -385,8 +385,8 @@ export type GithubState =
   | { kind: "starting" }
   /** the code to type at `url`, which is always a page on github.com */
   | { kind: "code"; code: string; url: string }
-  /** signed in. `email` is the account's own commit address (`noreplyEmail`); `name` is null
-   * for an account that has set none */
+  /** signed in. `email` is the address the account shows on its profile, or its private commit
+   * address (`noreplyEmail`) when it shows none; `name` is null for an account that has set none */
   | { kind: "in"; login: string; name: string | null; email: string }
   /** the last sign-in did not finish, in words for the person */
   | { kind: "failed"; why: string };

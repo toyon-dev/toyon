@@ -11,7 +11,7 @@ const OWNED = `${BIN}/gh`;
 const THEIRS = "/opt/homebrew/bin/gh";
 const ok: GitResult = { ok: true, out: "", err: "", exit: 0 };
 const failed = (err: string): GitResult => ({ ok: false, out: "", err, exit: 1 });
-const octocat: GhUser = { kind: "in", login: "octocat", id: 583231, name: "The Octocat" };
+const octocat: GhUser = { kind: "in", login: "octocat", id: 583231, name: "The Octocat", email: null };
 const IN: GithubState = {
   kind: "in",
   login: "octocat",
@@ -281,6 +281,16 @@ describe("read", () => {
     expect(m.calls).toEqual(["user"]);
   });
 
+  test("an account that shows an address on its profile gives that one, and one that shows none gives its private commit address", async () => {
+    const { github, m } = machine();
+    m.who = { ...octocat, email: "octocat@github.com" };
+    await github.read();
+    expect(github.state()).toEqual({ ...IN, email: "octocat@github.com" });
+    m.who = octocat;
+    await github.read(true);
+    expect(github.state()).toEqual({ ...IN, email: "583231+octocat@users.noreply.github.com" });
+  });
+
   test("asked at most once a minute, unless forced", async () => {
     const { github, m } = machine();
     await github.read();
@@ -360,7 +370,7 @@ describe("signOut", () => {
   test("a gh holding a second account turns to it", async () => {
     const { github, m } = machine({
       logout: async () => {
-        m.who = { kind: "in", login: "work", id: 9, name: null };
+        m.who = { kind: "in", login: "work", id: 9, name: null, email: null };
         return ok;
       },
     });

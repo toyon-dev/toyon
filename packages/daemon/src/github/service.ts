@@ -89,8 +89,11 @@ export class GithubService {
     this.d.hub.emit("githubChanged");
   }
 
+  /** The address is the one the account shows on its profile. An account that shows none gets
+   * GitHub's private commit address: the one address GitHub takes a push under when the account
+   * refuses pushes that would expose an email. */
   private signedIn(who: Extract<GhUser, { kind: "in" }>): GithubState {
-    return { kind: "in", login: who.login, name: who.name, email: noreplyEmail(who.id, who.login) };
+    return { kind: "in", login: who.login, name: who.name, email: who.email ?? noreplyEmail(who.id, who.login) };
   }
 
   /** whether the gh that runs here is the one Toyon fetched */

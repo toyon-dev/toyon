@@ -22,6 +22,7 @@ import type {
   DesignIndex,
   FileBlame,
   GitFileStatus,
+  GithubState,
   GitInfo,
   GlobalInstall,
   InstallMethod,
@@ -125,6 +126,9 @@ export interface HelloBase {
   /** the full name on the account the daemon runs as, for that greeting; null when the OS has
    * none or could not be asked */
   person: string | null;
+  /** where this machine stands with GitHub, for the row under the name and email fields; null
+   * where the daemon does not offer the sign-in (a deploy that was given its GitHub access) */
+  github: GithubState | null;
   /** toyon is running from a checkout that has moved on without it; null the rest of the time */
   self: SelfState | null;
   /** the installed Toyon is not the one running, or a restart is waiting; null the rest of the time */
@@ -222,6 +226,8 @@ export type ServerMsg =
   | { t: "folder-chosen"; folder: ChosenFolder | null }
   /** git's name and email were set from a shell (`set-git-identity`): hello's `gitIdentity`, now */
   | { t: "git-identity"; known: boolean }
+  /** hello's `github`, now: a sign-in moved a step, finished, failed or was taken back */
+  | { t: "github"; github: GithubState }
   /** One array, owned and found rows alike: take-over turns a row owned, and were the two kinds
    * to travel in separate frames the rail would show it twice or not at all in between. A repo's
    * spare is among them, as the row new work is typed in; what its main checkout says rides
@@ -1016,6 +1022,15 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
     name: z.string().trim().min(1).max(200),
     email: z.string().trim().min(1).max(254),
   }),
+  /** Sign this machine in to GitHub through the GitHub CLI, which the daemon downloads when the
+   * machine has none. Answered at once; every step after it is a `github` frame to every shell. */
+  z.object({ t: z.literal("github-connect") }),
+  /** stop a sign-in that is waiting on its code */
+  z.object({ t: z.literal("github-cancel") }),
+  /** sign the GitHub CLI out of the account it holds on this machine */
+  z.object({ t: z.literal("github-signout") }),
+  /** the panel that shows the account was opened: ask who is signed in, if that was not asked lately */
+  z.object({ t: z.literal("github-read") }),
   /** take back a project toyon made (`RepoInfo.made`) that is still exactly as it was made: forget it
    * and remove what was made, so the new-project page can make it again under another name or place */
   z.object({ t: z.literal("unmake-repo"), repoId: id }),

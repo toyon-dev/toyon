@@ -368,6 +368,10 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       "git identity broadcast",
     ),
   );
+  s.hub.on("githubChanged", () => {
+    const github = s.github.state();
+    if (github) broadcast({ t: "github", github });
+  });
   s.hub.on("keepAwakeChanged", () => broadcast({ t: "keep-awake", mode: s.keepAwake.setting() }));
   s.hub.on("machinesChanged", () => broadcast({ t: "machines", machines: s.state.machines }));
   s.hub.on("knocksChanged", () => broadcast({ t: "knocks", knocks: opts.knocks.pending(), letIn: s.state.letIn }));
@@ -441,6 +445,7 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       knocks: opts.knocks.pending(),
       gitIdentity: read.gitIdentity,
       person: read.person,
+      github: s.github.state(),
       pending: s.repos.pending,
       self: s.self.get(),
       update: s.update.get(),
@@ -542,6 +547,9 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
         // an adapter whose install failed at boot gets another try now: the network may have
         // come back since, and the shell is where someone would otherwise find it still failed
         fireAndForget("agents", s.agents.retryFailed(), "agent install retry");
+        // who is signed in to GitHub is gh's to say and may have changed in a terminal: asked
+        // again when a shell arrives, at most once a minute
+        fireAndForget("github", s.github.read(), "github read");
         // what was opened from outside while no shell was up: the Dock icon's file, arriving
         // before the window it also opened
         for (const o of s.opens.takePending()) send(ws, openedFrame(o));

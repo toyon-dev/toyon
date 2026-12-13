@@ -26,6 +26,7 @@ import type {
   FileServerMsg,
   Fixable,
   GitFileStatus,
+  GithubState,
   GitInfo,
   GlobalInstall,
   HandedOrigin,
@@ -1093,6 +1094,9 @@ export interface State {
   /** hello's `person`: the name on the account the daemon runs as, which the first project's page
    * greets; null when the machine gave none */
   person: string | null;
+  /** hello's `github`, kept level by `github` frames: where this machine stands with GitHub, for
+   * the row under the name and email fields; null where the daemon does not offer the sign-in */
+  github: GithubState | null;
   /** toyon is running out of a checkout that has moved on without it: work landed there that the
    * running daemon, or the bundle it is serving this page from, does not have. Null the rest of
    * the time, which is every install that is not someone working on toyon itself. */
@@ -1309,6 +1313,7 @@ export function initialState(opts: InitialOpts): State {
     // the page never shows before hello, which is what says otherwise
     gitIdentity: true,
     person: null,
+    github: null,
     self: null,
     rebuilt: false,
     update: null,
@@ -3496,6 +3501,7 @@ function onHello(s: State, msg: Extract<StoreServerMsg, { t: "hello" }>, recall:
     handed: msg.machines,
     gitIdentity: msg.gitIdentity,
     person: msg.person,
+    github: msg.github,
     newProject:
       s.newProject ??
       (!recall && repos.length === 0 && rows.length === 0 && msg.pending.length === 0 ? firstProject() : null),
@@ -4106,6 +4112,8 @@ function onServer(s: State, msg: StoreServerMsg): State {
     }
     case "git-identity":
       return { ...s, gitIdentity: msg.known };
+    case "github":
+      return { ...s, github: msg.github };
     default: {
       // exhaustive at compile time, but a daemon one version ahead can still send a `t` this
       // build has never heard of, and returning undefined here blanks the tab on the next read

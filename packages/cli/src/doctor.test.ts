@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { MANAGED_DEFAULTS, MANAGED_STRICTEST, type ManagedResolved } from "@toyon/shared";
-import { agentLines, githubLine, gitLine, policyLines } from "./doctor.ts";
+import { agentLines, ghFile, githubLine, gitLine, policyLines } from "./doctor.ts";
 
 // The policy line is what a reviewer reads to check the file took, so each state has to read as
 // itself: nothing, applied, broken, and a daemon that has not caught up.
@@ -46,6 +46,37 @@ describe("policyLines", () => {
     expect(lines[1]?.detail).toContain("toyon restart");
     // a daemon that predates the field cannot be compared, and is not blamed
     expect(policyLines(applied, undefined)).toHaveLength(1);
+  });
+});
+
+describe("ghFile", () => {
+  const fetched = "/Users/ada/.toyon/bin/gh";
+  test("a gh on PATH is the one, whatever the daemon fetched", () => {
+    expect(
+      ghFile(
+        () => "/opt/homebrew/bin/gh",
+        "/Users/ada/.toyon",
+        () => true,
+      ),
+    ).toBe("/opt/homebrew/bin/gh");
+  });
+  test("with none on PATH, the one the daemon fetched into its home", () => {
+    expect(
+      ghFile(
+        () => null,
+        "/Users/ada/.toyon",
+        (path) => path === fetched,
+      ),
+    ).toBe(fetched);
+  });
+  test("none anywhere", () => {
+    expect(
+      ghFile(
+        () => null,
+        "/Users/ada/.toyon",
+        () => false,
+      ),
+    ).toBeNull();
   });
 });
 

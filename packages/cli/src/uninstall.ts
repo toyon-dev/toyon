@@ -6,9 +6,9 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { APP_BUNDLE_ID, appBundleOf, DAEMON_FILES, LSREGISTER } from "@toyon/shared";
+import { APP_BUNDLE_ID, appBundleOf, DAEMON_FILES, GITHUB_HOST, LSREGISTER } from "@toyon/shared";
 import { bundleCommand, linkDirs, ownLinks, pathDirs } from "@toyon/shared/cli-link";
-import { gitBinary } from "@toyon/shared/tool-path";
+import { gitBinary, isStub, stubbed } from "@toyon/shared/tool-path";
 import { alive, health, home, readPid } from "./daemon.ts";
 import { here, method } from "./layout.ts";
 import { confirm } from "./prompt.ts";
@@ -40,6 +40,41 @@ async function git(cwd: string, ...args: string[]): Promise<boolean> {
   }
 }
 
+/** what git prints for a question, or null when it failed, said nothing, or is not there to ask:
+ * on a Mac without developer tools the bare name is Apple's placeholder, which is never run */
+async function gitOut(...args: string[]): Promise<string | null> {
+  const file = gitBinary();
+  const isStubbed = stubbed();
+  if (isStubbed && (file === "git" || isStub(file, isStubbed))) return null;
+  try {
+    const p = Bun.spawn([file, ...args], { cwd: homedir(), stdout: "pipe", stderr: "ignore" });
+    const out = await new Response(p.stdout).text();
+    await p.exited;
+    return p.exitCode === 0 && out.trim() !== "" ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** where git's global config names its way in to GitHub: the two keys `gh auth setup-git` writes */
+const GH_HELPER_KEYS = [`credential.https://${GITHUB_HOST}.helper`, `credential.https://gist.${GITHUB_HOST}.helper`];
+
+/** The global git settings that name the gh inside Toyon's home: what a sign-in from Toyon wrote
+ * on a machine it fetched gh for. They go with the home, since a setting that names a program
+ * no longer there fails every push to GitHub. A setting that names any other gh is the person's
+ * own and is left. `read` answers what git holds for a key, or null. */
+export async function ghHelperKeys(
+  read: (key: string) => Promise<string | null>,
+  toyonHome: string = home,
+): Promise<string[]> {
+  const fetched = join(toyonHome, "bin", "gh");
+  const keys: string[] = [];
+  for (const key of GH_HELPER_KEYS) {
+    if ((await read(key))?.includes(fetched)) keys.push(key);
+  }
+  return keys;
+}
+
 export async function uninstall(opts: { yes: boolean }): Promise<number> {
   const state = readState();
   const repos = state.repos ?? [];
@@ -49,6 +84,7 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
   const helper = join(home, DAEMON_FILES.helper);
   const links = commandLinks();
   const branches = worktrees.map((w) => w.branch).filter((b): b is string => !!b && b.startsWith("toyon/"));
+  const helperKeys = await ghHelperKeys((key) => gitOut("config", "--global", "--get-all", key));
 
   console.log("toyon uninstall removes:");
   console.log(
@@ -60,12 +96,22 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
   }
   if (existsSync(helper)) console.log(`  ${helper}  (the hidden helper that starts Toyon from the Dock app)`);
   for (const path of links) console.log(`  ${path}  (the toyon command: a link into the app)`);
+  if (helperKeys.length > 0) {
+    const count = helperKeys.length === 1 ? "one setting" : "two settings";
+    console.log(`  git's sign-in for github.com  (${count} in your global git config that point into ${home})`);
+  }
   console.log("and stops the daemon if it is running.");
-  console.log(
-    "it keeps: your repos, every branch Toyon made" +
-      (branches.length ? ` (${branches.length} under toyon/)` : "") +
-      ", and Toyon's settings in each repo (.toyon/ or toyon.json).",
-  );
+  const kept = [
+    "your repos",
+    `every branch Toyon made${branches.length ? ` (${branches.length} under toyon/)` : ""}`,
+    "Toyon's settings in each repo (.toyon/ or toyon.json)",
+  ];
+  // the token is gh's, in gh's own store, and outlives the gh that goes with the home
+  if (helperKeys.length > 0) {
+    const where = process.platform === "darwin" ? "in the Keychain" : "in ~/.config/gh";
+    kept.push(`your GitHub sign-in ${where} (revoke "GitHub CLI" in GitHub's settings to end it)`);
+  }
+  console.log(`it keeps: ${kept.slice(0, -1).join(", ")}, and ${kept.at(-1)}.`);
   if (!opts.yes && !(await confirm("continue?"))) {
     console.log("nothing removed");
     return 1;
@@ -91,6 +137,7 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
       // not macOS, or the tool moved: Launch Services drops a bundle it cannot find on its own
     }
   }
+  for (const key of helperKeys) await git(homedir(), "config", "--global", "--unset-all", key);
   rmSync(home, { recursive: true, force: true });
   if (method === "app") {
     removeAppData();

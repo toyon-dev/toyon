@@ -373,6 +373,24 @@ export interface PendingRepo {
   error?: string;
 }
 
+/** Where this machine stands with GitHub, as the name and email panel shows it. The sign-in is
+ * the GitHub CLI's own, held by the daemon so every shell sees one state and closing a panel
+ * ends nothing. */
+export type GithubState =
+  /** nobody is signed in, or there is no `gh` here yet */
+  | { kind: "out" }
+  /** this machine had no `gh`, and the daemon is downloading one; `mb` is its size, about */
+  | { kind: "fetching"; mb: number }
+  /** `gh` is asking GitHub for a code */
+  | { kind: "starting" }
+  /** the code to type at `url`, which is always a page on github.com */
+  | { kind: "code"; code: string; url: string }
+  /** signed in. `email` is the account's own commit address (`noreplyEmail`); `name` is null
+   * for an account that has set none */
+  | { kind: "in"; login: string; name: string | null; email: string }
+  /** the last sign-in did not finish, in words for the person */
+  | { kind: "failed"; why: string };
+
 export type WorktreeKind = "main" | "worktree" | "spare";
 
 /** how far along the repo's spare is: its record and row exist from `reserved`; `warming` is deps,

@@ -118,6 +118,7 @@ Toyon sends no telemetry. These are the requests Toyon makes:
 | Update check, to your npm registry | Every six hours. To disable it, use `TOYON_UPDATES=off` or the policy file. |
 | Adapter download, from npm | On first start, for Claude Code and Codex. Again when you first pick OpenCode. |
 | Fly | When you deploy there. |
+| GitHub, through `gh` | When a window connects, to read who is signed in. For pull requests. Only if `gh` is installed. Toyon turns off `gh`'s own telemetry for these. |
 
 The Claude Code adapter is `@toyon-dev/claude-agent-acp`, Toyon's build of the official adapter.
 

@@ -10,7 +10,7 @@ import { baseOf, type RefHit, type RepoInfo } from "@toyon/shared";
 import { canonical } from "../agent/bounds.ts";
 import { log } from "../core/log.ts";
 import type { StateStore } from "../core/state.ts";
-import { run } from "../git/exec.ts";
+import { gh } from "../git/gh.ts";
 import { type GitRef, listRefs, mergedBranches } from "../git/refs.ts";
 import { discoveredId } from "./discover.ts";
 
@@ -86,14 +86,14 @@ export class RefSearch {
   };
 }
 
-/** ask gh for the repo's open PRs. Absence and failure both come back as none: `run` never
+/** ask gh for the repo's open PRs. Absence and failure both come back as none: `gh` never
  * throws, and a repo with no GitHub remote has no PRs to list. */
 export async function ghPrs(repo: RepoInfo): Promise<PrHit[]> {
   const fields = "number,title,url,author,headRefName,isDraft,isCrossRepository,updatedAt";
-  const r = await run(
-    "gh",
+  const r = await gh(
     ["pr", "list", "--state", "open", "--limit", String(PR_LIMIT), "--json", fields],
     repo.path,
+    20_000,
   );
   if (!r.ok || !r.out) return [];
   return parsePrList(r.out);

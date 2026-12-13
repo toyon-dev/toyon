@@ -11,6 +11,7 @@ export * from "./config.ts";
 export * from "./daemon.ts";
 export * from "./diff.ts";
 export * from "./duration.ts";
+export * from "./gh.ts";
 export * from "./knock.ts";
 export * from "./land.ts";
 export * from "./listing.ts";

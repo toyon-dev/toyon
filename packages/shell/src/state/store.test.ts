@@ -193,6 +193,7 @@ const helloIn = (repos: RepoInfo[], ...w: WorktreeStatus[]): Action =>
     machines: [],
     gitIdentity: true,
     person: null,
+    github: null,
     pending: [],
     visits: {},
     self: null,
@@ -3330,6 +3331,13 @@ describe("new-project view", () => {
     expect(s.activeId).toBe("m2");
     expect(localOf(s, "m2").draft).toBe("a todo list");
     expect(localOf(s, NEW_PROJECT_BOX).draft).toBe("");
+  });
+
+  test("where the machine stands with GitHub follows the daemon's frames", () => {
+    const s = run([]);
+    expect(s.github).toBeNull();
+    const code = { kind: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" } as const;
+    expect(reducer(s, server({ t: "github", github: code })).github).toEqual(code);
   });
 
   test("what was described is sent once, by the composer of the row it moved to", () => {

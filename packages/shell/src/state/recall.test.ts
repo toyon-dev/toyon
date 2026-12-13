@@ -58,6 +58,7 @@ const hello = (...rows: WorktreeStatus[]): HelloFull => ({
   machines: [],
   gitIdentity: true,
   person: null,
+  github: null,
   pending: [],
   visits: {},
   self: null,

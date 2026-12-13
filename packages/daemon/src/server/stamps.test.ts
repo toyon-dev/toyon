@@ -42,6 +42,7 @@ const hello = (rows: WorktreeStatus[], themes: Theme[] = [theme]): HelloFull => 
     machines: [],
     gitIdentity: true,
     person: null,
+    github: null,
     pending: [],
     self: null,
     update: null,

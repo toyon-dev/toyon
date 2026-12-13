@@ -66,6 +66,7 @@ import { FileService } from "./files/service.ts";
 import { GIT, run } from "./git/exec.ts";
 import { findPr, ghLogin, readPrComments, viewPr } from "./git/gh.ts";
 import { reaches, remoteHead } from "./git/status.ts";
+import { GithubService } from "./github/service.ts";
 import { PageErrorService } from "./preview/errors.ts";
 import { ShotTool } from "./preview/shot.ts";
 import { AfterLand } from "./repos/afterLand.ts";
@@ -423,6 +424,10 @@ await self.start();
 // the policy comes after; a land cannot arrive before boot, so the closure never runs early
 const afterLand = new AfterLand({ state, hub, self, settled: () => idle.settled() });
 const repos = new RepoRegistry({ state, hub, runtime, worktrees, afterLand, self, drafts, machine });
+// A deploy is given its GitHub access as a token (cloud/entrypoint.sh). A sign-in there would
+// keep a second one in plain text where agents read, and shadow the deploy's in git's config.
+const github = new GithubService({ hub, binDir, offered: !cloud.enabled });
+fireAndForget("github", github.upgrade(), "gh upgrade");
 // the door for a path from outside the shell. The rest of the daemon's home (transcripts, the log,
 // themes) opens as any file; what it holds in memory and writes out whole does not, since an edit
 // on disk would be lost to its next save, and the credentials it holds are nobody's to edit.
@@ -636,6 +641,7 @@ const {
     chats,
     drafts,
     prs,
+    github,
     landing,
     fix,
     pageErrors,
@@ -779,6 +785,8 @@ async function shutdown(signal: string, opts: { respawn?: boolean } = {}) {
   runs.stopWatching();
   repos.stopWatchers();
   prs.stop();
+  // a gh left waiting on its code would outlive the daemon and sign in with nobody to tell git
+  github.cancel();
   sweep.stop();
   worktrees.tree.stop();
   stopLagSampler();

@@ -82,6 +82,9 @@ export interface HubEvents {
   themesChanged: () => void;
   /** git's name and email were set from a shell, outside the making of a project */
   gitIdentityChanged: () => void;
+  /** a GitHub sign-in moved a step, finished, failed or was taken back, or gh answered who is
+   * signed in differently */
+  githubChanged: () => void;
   /** the default agent (or the registry) changed */
   agentsChanged: () => void;
   /** an agent listed its choices in a category (a worktree's session opening, or a check's

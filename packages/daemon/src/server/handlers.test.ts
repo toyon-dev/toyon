@@ -33,6 +33,7 @@ import { OpenService } from "../files/open.ts";
 import { FileService } from "../files/service.ts";
 import { GIT } from "../git/exec.ts";
 import { statusFiles } from "../git/status.ts";
+import { GithubService } from "../github/service.ts";
 import { PageErrorService } from "../preview/errors.ts";
 import { ShotTool } from "../preview/shot.ts";
 import { AfterLand } from "../repos/afterLand.ts";
@@ -250,6 +251,22 @@ function make() {
     uploads,
     still: () => null,
   });
+  // a gh that asks for its code and then waits, as the real one waits on a browser
+  const github = new GithubService({
+    hub,
+    binDir: join(t.paths.home, "bin"),
+    offered: true,
+    which: () => "/opt/homebrew/bin/gh",
+    user: async () => ({ kind: "out" }),
+    login: ({ onCode, signal }) => {
+      onCode("WDJB-MJHT", "https://github.com/login/device");
+      return new Promise((resolve) => {
+        signal.addEventListener("abort", () => resolve({ ok: false, out: "", err: "", exit: "SIGTERM" }), {
+          once: true,
+        });
+      });
+    },
+  });
   const services: Services = {
     state,
     hub,
@@ -272,6 +289,7 @@ function make() {
     chats,
     drafts,
     prs,
+    github,
     landing,
     fix,
     pageErrors,
@@ -2302,6 +2320,22 @@ describe("handlers", () => {
       expect(told).toBe(1);
       expect(services.state.repos).toHaveLength(0);
     });
+  });
+
+  test("a GitHub sign-in is the daemon's to hold: the message is answered while it waits on its code", async () => {
+    const { services, ctx } = make();
+    let told = 0;
+    services.hub.on("githubChanged", () => told++);
+    await dispatch({ t: "github-connect" }, ctx, services);
+    await until(() => services.github.state()?.kind === "code");
+    expect(services.github.state()).toEqual({
+      kind: "code",
+      code: "WDJB-MJHT",
+      url: "https://github.com/login/device",
+    });
+    expect(told).toBe(2);
+    await dispatch({ t: "github-cancel" }, ctx, services);
+    expect(services.github.state()).toEqual({ kind: "out" });
   });
 
   test("a clone becomes a pending project the daemon holds, then a real one", async () => {

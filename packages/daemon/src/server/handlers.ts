@@ -25,6 +25,7 @@ import type { DraftStore } from "../drafts/store.ts";
 import type { ExecService } from "../exec/service.ts";
 import type { OpenedOutside, OpenService } from "../files/open.ts";
 import { type FileService, keptRead } from "../files/service.ts";
+import type { GithubService } from "../github/service.ts";
 import type { PageErrorService } from "../preview/errors.ts";
 import type { ShotTool } from "../preview/shot.ts";
 import type { AfterLand } from "../repos/afterLand.ts";
@@ -84,6 +85,8 @@ export interface Services {
   drafts: DraftStore;
   /** what GitHub says about the PRs toyon opened */
   prs: PrService;
+  /** whether this machine is signed in to GitHub, and the sign-in the name and email panel starts */
+  github: Pick<GithubService, "state" | "read" | "connect" | "cancel" | "signOut">;
   /** whether a worktree's work is ready to land, and the message it would land with: the verdict
    * asked for by hand, and the check alone again after a discard */
   landing: Pick<LandingService, "judge" | "recheck">;
@@ -744,6 +747,24 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
 
   async "set-git-identity"(msg, _ctx, s) {
     await s.repos.setIdentity({ name: msg.name, email: msg.email });
+  },
+
+  // A sign-in waits on a person in a browser for up to a quarter of an hour, so it is a thing the
+  // daemon holds and every shell watches (`github` frames), as a clone is: this answers at once.
+  "github-connect"(_msg, _ctx, s) {
+    fireAndForget("github", s.github.connect(), "github sign-in");
+  },
+
+  "github-cancel"(_msg, _ctx, s) {
+    s.github.cancel();
+  },
+
+  async "github-signout"(_msg, _ctx, s) {
+    await s.github.signOut();
+  },
+
+  "github-read"(_msg, _ctx, s) {
+    fireAndForget("github", s.github.read(), "github read");
   },
 
   async "unmake-repo"(msg, _ctx, s) {

@@ -122,6 +122,7 @@ function harness() {
     machines: [],
     gitIdentity: true,
     person: null,
+    github: null,
     pending: [],
     visits: {},
     self: null,

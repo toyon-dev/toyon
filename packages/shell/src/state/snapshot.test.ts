@@ -74,6 +74,7 @@ const hello = (rows: WorktreeStatus[]): HelloFull => ({
   machines: [{ origin: "https://work.tail1234.ts.net", token: "w" }],
   gitIdentity: true,
   person: null,
+  github: null,
   pending: [{ id: "p" } as never],
   visits: {},
   self: { building: true } as never,
@@ -103,6 +104,7 @@ describe("snapshotOf", () => {
       "update",
       "globalInstall",
       "pending",
+      "github",
     ]) {
       expect(k in (s as object)).toBe(false);
     }

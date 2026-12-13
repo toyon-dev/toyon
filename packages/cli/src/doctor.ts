@@ -2,7 +2,15 @@
 // the terminal and named. Exit 1 when any line fails, so it can gate a bug report.
 
 import { existsSync, statSync } from "node:fs";
-import { describeManaged, FD_LIMIT_LOW, fdLimitLine, type ManagedResolved, WS_CLOSE_UNAUTHORIZED } from "@toyon/shared";
+import { join } from "node:path";
+import {
+  describeManaged,
+  FD_LIMIT_LOW,
+  fdLimitLine,
+  GH_QUIET_ENV,
+  type ManagedResolved,
+  WS_CLOSE_UNAUTHORIZED,
+} from "@toyon/shared";
 import { previousLog } from "@toyon/shared/logfile";
 import { loadManaged } from "@toyon/shared/managed-load";
 import { gitBinary, isStub, stubbed } from "@toyon/shared/tool-path";
@@ -23,9 +31,13 @@ function line(ok: boolean, label: string, detail: string): Line {
   return { ok, label, detail };
 }
 
-async function toolVersion(cmd: string, args: string[]): Promise<string | null> {
+async function toolVersion(
+  cmd: string,
+  args: string[],
+  env?: Record<string, string | undefined>,
+): Promise<string | null> {
   try {
-    const p = Bun.spawn([cmd, ...args], { stdout: "pipe", stderr: "pipe" });
+    const p = Bun.spawn([cmd, ...args], { stdout: "pipe", stderr: "pipe", ...(env ? { env } : {}) });
     const out = await new Response(p.stdout).text();
     await p.exited;
     return p.exitCode === 0 ? out.trim().split("\n")[0]! : null;
@@ -63,14 +75,28 @@ export type GhStatus =
  * socket, and a hung doctor is worse than a wrong line */
 const GH_AUTH_TIMEOUT_MS = 8000;
 
+/** The gh Toyon would run: one on PATH, else the one the daemon fetched into its home for a
+ * machine that had none. The daemon finds that one through its own PATH, which a terminal does
+ * not share, so it is looked for by name here. */
+export function ghFile(
+  which: (name: string) => string | null = (name) => Bun.which(name),
+  toyonHome: string = home,
+  exists: (path: string) => boolean = existsSync,
+): string | null {
+  const fetched = join(toyonHome, "bin", "gh");
+  return which("gh") ?? (exists(fetched) ? fetched : null);
+}
+
 async function ghStatus(): Promise<GhStatus> {
-  const version = await toolVersion("gh", ["--version"]);
-  if (!version) return { kind: "missing" };
+  const file = ghFile();
+  const env = { ...process.env, ...GH_QUIET_ENV };
+  const version = file ? await toolVersion(file, ["--version"], env) : null;
+  if (!file || !version) return { kind: "missing" };
   try {
-    const p = Bun.spawn(["gh", "auth", "status"], {
+    const p = Bun.spawn([file, "auth", "status"], {
       stdout: "ignore",
       stderr: "ignore",
-      env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" },
+      env,
       timeout: GH_AUTH_TIMEOUT_MS,
     });
     await p.exited;

@@ -3,11 +3,11 @@
 // comes back as a failed result, never a throw: the caller decides whether that is a refusal or
 // "a repo without PRs".
 
-import type { MergeMethod, PrComment, PrState } from "@toyon/shared";
+import { GH_QUIET_ENV, type MergeMethod, type PrComment, type PrState } from "@toyon/shared";
 import { type GitResult, NO_PROMPT, runLive } from "./exec.ts";
 
-/** gh's own switches beside git's: no interactive prompts, no update nag on stderr */
-const GH_ENV = { ...NO_PROMPT, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1" };
+/** gh's own switches beside git's: no interactive prompts, no update nag on stderr, no telemetry */
+export const GH_ENV: Record<string, string> = { ...NO_PROMPT, ...GH_QUIET_ENV };
 
 /** a PR create or merge holds the network for a few seconds; a minute means something is wrong */
 const GH_TIMEOUT_MS = 60_000;

@@ -19,7 +19,8 @@ import {
 
 /** The hello less what is heavy or the daemon's alone. Left out: themes (the painted one is cached
  * by theme.ts and the store starts with the built-in list; the rest come with the next hello),
- * drafts and attachments (the daemon owns those), knocks and letIn, self, update, globalInstall, pending, and the
+ * drafts and attachments (the daemon owns those), knocks and letIn, self, update, globalInstall, pending, github
+ * (a sign-in's code is good for minutes, and the account is gh's to say), and the
  * stamps: the rows come back stilled (below), so the page cannot vouch for them as the daemon sent
  * them, and a stamp it cannot send is not worth keeping. Everything cheap stays, since a recalled
  * hello that invents `install` or `gitIdentity` drives the settings card and the new-project view
@@ -37,6 +38,7 @@ export type HelloSnapshot = Omit<
   | "update"
   | "globalInstall"
   | "pending"
+  | "github"
   | "stamps"
 > & {
   /** when this was heard, epoch ms: what the bar's line says the age from */
@@ -126,6 +128,7 @@ export function recalledHello(s: HelloSnapshot): HelloFull {
     attachments: {},
     knocks: [],
     letIn: false,
+    github: null,
     self: null,
     update: null,
     globalInstall: null,

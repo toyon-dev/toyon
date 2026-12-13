@@ -1,0 +1,12 @@
+/* IdentityFields: git's name and email, one beside the other. */
+@layer tokens, base, surfaces;
+@layer base {
+  .identity-fields {
+    display: flex;
+    gap: 8px;
+    & > .field {
+      flex: 1;
+      min-width: 0;
+    }
+  }
+}

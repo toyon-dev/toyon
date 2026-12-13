@@ -3395,6 +3395,87 @@ describe("new-project view", () => {
     expect(firstRunBack(run([one()]))).toBeNull();
   });
 
+  describe("a message typed for a clone", () => {
+    const typed: Action = { a: "set-draft", id: NEW_PROJECT_BOX, text: "add dark mode" };
+    const at = (parent: string, error?: string): Action =>
+      server({
+        t: "pending-repos",
+        pending: [
+          {
+            id: "p1",
+            name: "my-app",
+            parent,
+            url: "https://example.com/my-app.git",
+            startedAt: 0,
+            lines: [],
+            ...(error ? { error } : {}),
+          },
+        ],
+      });
+    const none = server({ t: "pending-repos", pending: [] });
+    const cloned = (): RepoInfo => ({ ...repo("r2"), path: "/p/my-app", name: "my-app" });
+    const started = () => run([typed, ...creating({ mode: "clone", url: "https://example.com/my-app.git" }), at("/p")]);
+
+    test("leaves the view's box with the clone, which is the next new project's box from there", () => {
+      const s = started();
+      expect(s.newProject).toBeNull();
+      expect(localOf(s, NEW_PROJECT_BOX).draft).toBe("");
+      expect(s.cloneCarry).toMatchObject({ importId: "p1", path: "/p/my-app", draft: "add dark mode" });
+    });
+
+    test("is sent in the cloned project once its row is listed", () => {
+      let s = run([none, repos(repo("r1"), cloned())], started());
+      // listed with no row yet: the words wait for the box they go in
+      expect(s.cloneCarry?.repoId).toBe("r2");
+      expect(s.autoSend).toBeNull();
+      s = reducer(s, worktrees(wt("m1", "main", undefined, "r1"), wt("m2", "main", undefined, "r2")));
+      expect(s.cloneCarry).toBeNull();
+      expect(s.activeId).toBe("m2");
+      expect(localOf(s, "m2").draft).toBe("add dark mode");
+      expect(s.autoSend).toBe("m2");
+    });
+
+    test("waits unsent in that project's box when the person is somewhere else by then", () => {
+      let s = run(
+        [
+          { a: "watch-import", id: null },
+          { a: "activate", id: "m1" },
+        ],
+        started(),
+      );
+      // left running and walked away from: nothing asks for the project to open when it lands
+      s = run([none, repos(repo("r1"), cloned())], { ...s, pendingOpen: false });
+      s = reducer(s, worktrees(wt("m1", "main", undefined, "r1"), wt("m2", "main", undefined, "r2")));
+      expect(s.activeId).toBe("m1");
+      expect(localOf(s, "m2").draft).toBe("add dark mode");
+      expect(s.autoSend).toBeNull();
+      expect(s.cloneCarry).toBeNull();
+    });
+
+    test("goes back to the view's box when the clone fails, or is stopped", () => {
+      const failed = reducer(started(), at("/p", "repository not found"));
+      expect(failed.cloneCarry).toBeNull();
+      expect(localOf(failed, NEW_PROJECT_BOX).draft).toBe("add dark mode");
+      const stopped = reducer(started(), { a: "import-stopped", id: "p1" });
+      expect(localOf(stopped, NEW_PROJECT_BOX).draft).toBe("add dark mode");
+      // stopped from another window: nothing says so here, so the view finds it out as it opens
+      const elsewhere = run([none, { a: "new-project", v: page() }], started());
+      expect(elsewhere.cloneCarry).toBeNull();
+      expect(localOf(elsewhere, NEW_PROJECT_BOX).draft).toBe("add dark mode");
+    });
+
+    test("a view opened while the clone still runs keeps its own box", () => {
+      const s = run([{ a: "new-project", v: page() }], started());
+      expect(localOf(s, NEW_PROJECT_BOX).draft).toBe("");
+      expect(s.cloneCarry?.importId).toBe("p1");
+    });
+
+    test("a clone with nothing typed carries nothing", () => {
+      const s = run([...creating({ mode: "clone", url: "https://example.com/my-app.git" }), at("/p")]);
+      expect(s.cloneCarry).toBeNull();
+    });
+  });
+
   test("letting go of a first project's clone brings the view back, since nothing else is there", () => {
     let s = run([
       hello(),

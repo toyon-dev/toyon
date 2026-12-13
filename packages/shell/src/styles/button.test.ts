@@ -41,7 +41,6 @@ const PRIMITIVES = new Set([
   ".field-md",
   ".field-lg",
   ".field-ui",
-  ".field-lead",
   ".field-rule",
   ".field-bare",
 ]);

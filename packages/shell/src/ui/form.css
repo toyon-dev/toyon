@@ -1,22 +1,13 @@
 /* Form parts: what a view uses when a person puts something into it. Its title and the row of
-   knobs. The column is View's (view.css), and so is the box at its foot. */
+   knobs. The column is View's (view.css), and so is the box it is written in. */
 @layer tokens, base, surfaces;
 @layer base {
-  /* The one line the form is about, at the size it arrives in. It is the same size the name is
-     typed at (Field's `font="lead"`), because on the first run they are the same words a moment
-     apart and the line must not move or resize between them. */
+  /* The one line a view is about, at the one size nothing else in the shell takes: a first
+     project's greeting, then the title of the project it made, on the same line a moment apart. */
   .form-title {
     font: var(--type-ui-xl);
     color: var(--text0);
     overflow-wrap: anywhere;
-  }
-  /* the title line when something sits beside the title: the baseline is what keeps the smaller
-     thing sitting on the title's line rather than on its box */
-  .form-head {
-    display: flex;
-    align-items: baseline;
-    gap: 10px;
-    min-width: 0;
   }
   /* the ways out and the one action, closing the form at the column's far edge, where the eye
      ends after the last row */

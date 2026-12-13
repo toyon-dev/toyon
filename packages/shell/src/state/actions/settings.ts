@@ -127,6 +127,16 @@ export function settingsItems(s: SettingsState, { sock, dispatch }: Deps): MenuE
         ]),
     [
       {
+        // what a person's saves are labelled with: asked by nothing, so this is where it is changed
+        // named whole: the gear's menu shows the label alone, and "name and email" says nothing there
+        id: "git-identity",
+        label: "git name and email…",
+        sub: true,
+        onClick: () => dispatch({ a: "open", overlay: { kind: "git-identity" } }),
+      },
+    ],
+    [
+      {
         id: "theme-import",
         topic: "theme",
         label: "import a VS Code theme…",

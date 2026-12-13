@@ -4,13 +4,12 @@ import { cssRules, shellCss } from "./cssRules.ts";
 /**
  * Form parts: one line that must not move, and parts that neither re-inset nor ground the view.
  *
- * The line first. On the first run a person types a project's name into a field, presses create,
- * and a moment later reads that same name as the title of the project it made. Those are two
- * elements in two views, and the whole first-run screen is built so the words do not move or
- * resize between them. What holds it is that both sides take `--type-ui-xl` and nothing else in
- * the shell does. That was a comment for a year; a third selector taking the same size, or either
- * side quietly taking a different one, breaks it invisibly, because the two are never on screen
- * together for anyone to compare.
+ * The line first. On the first run a person is greeted on a title line, and a moment later reads
+ * the project they made on that same line. Those are two views, and the first-run screens are
+ * built so the line does not move or resize between them. What holds it is that the title takes
+ * `--type-ui-xl` and nothing else in the shell does: a second selector taking the same size, or
+ * the title quietly taking a different one, breaks it invisibly, because the two are never on
+ * screen together for anyone to compare.
  *
  * Then the parts themselves. The column is View's and view.test.ts holds it, so a part may say how
  * it sits but not where the column's edges are, and no part may draw the ground the column refuses:
@@ -18,15 +17,15 @@ import { cssRules, shellCss } from "./cssRules.ts";
  * on. Taking a ground away is allowed, so `none` and friends pass; painting one is the drift.
  */
 
-/** the two sides of the line: the field a name is typed into, and the title it is read as after */
-const ARRIVAL = new Set([".field-lead", ".form-title"]);
+/** the line: a view's title, the one holder of the size */
+const ARRIVAL = new Set([".form-title"]);
 
 /**
  * The parts, which may say how they sit but not where the column's edges are.
  * FormRow's parts (`form-row`, `form-label`, `form-control`) are not on this list: a row inside a
  * form is its own thing, and its label column is a width it owns.
  */
-const PARTS = new Set([".form-title", ".form-head", ".form-knobs"]);
+const PARTS = new Set([".form-title", ".form-knobs"]);
 const BOX = ["padding", "padding-top", "padding-bottom", "padding-inline", "width", "margin", "margin-top"];
 
 const GROUND = [
@@ -45,7 +44,7 @@ const GROUND = [
 const REMOVED = new Set(["none", "transparent", "0", "unset", "initial", "0px"]);
 
 describe("the form parts", () => {
-  test("the name typed and the title read are one line at one size", async () => {
+  test("a view's title is the one line at its size", async () => {
     const offenders: string[] = [];
     const seen = new Set<string>();
     for (const rule of cssRules(await shellCss())) {
@@ -53,26 +52,23 @@ describe("the form parts", () => {
       for (const sel of rule.selectors) {
         seen.add(sel);
         if (!ARRIVAL.has(sel))
-          offenders.push(`${sel} also sets --type-ui-xl, so the arrival size is no longer one pair`);
+          offenders.push(`${sel} also sets --type-ui-xl, so the title's size is no longer its own`);
       }
     }
     for (const sel of ARRIVAL) if (!seen.has(sel)) offenders.push(`${sel} no longer sets font: var(--type-ui-xl)`);
     expect(offenders.sort()).toEqual([]);
   });
 
-  test("no part re-insets the view, and the title line sits on one baseline", async () => {
+  test("no part re-insets the view", async () => {
     const offenders: string[] = [];
-    let head = false;
     for (const rule of cssRules(await shellCss())) {
       for (const sel of rule.selectors) {
-        if (sel === ".form-head") head = rule.decls.get("align-items") === "baseline";
         if (!PARTS.has(sel)) continue;
         for (const p of BOX) {
           if (rule.decls.has(p)) offenders.push(`${sel} sets ${p}, but the column is .view's`);
         }
       }
     }
-    if (!head) offenders.push(".form-head must sit the title and its neighbour on one baseline");
     expect(offenders.sort()).toEqual([]);
   });
 

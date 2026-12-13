@@ -554,6 +554,8 @@ export type Overlay =
   | ProjectsOverlay
   /** the new-project view's location, walked to rather than typed, over the view it fills in */
   | { kind: "choose-folder" }
+  /** git's name and email, to set with no project being made */
+  | { kind: "git-identity" }
   /** the route bar's list of pages, opened over the address field */
   | { kind: "routes" }
   /** the lines a picked element with no recorded source may be written on, when none is clearly it */
@@ -577,6 +579,8 @@ export type ProjectsOverlay = { kind: "projects"; form: "pill" | "center" | "dis
 export interface NewProjectState {
   /** `init` makes the empty folder at parent/name the project where it stands */
   mode: "create" | "clone" | "init";
+  /** the name typed by hand, or the folder's own for an `init`. Empty while the page works the
+   * name out for itself: from the message for a create, from the address for a clone. */
   name: string;
   parent: string;
   /** clone only: what it is cloned from */
@@ -588,6 +592,20 @@ export interface NewProjectState {
   repoId: string | null;
   /** why the daemon refused the last create, read on the view until the next edit */
   error?: string;
+}
+
+/** A message typed for a clone, held while the clone runs: the page it was typed on is gone by
+ * then, and its box is the next new project's. It goes into the cloned project's own box when
+ * that project arrives at `path`, and back to the page's box when the clone fails or is stopped. */
+export interface CloneCarry {
+  importId: string;
+  /** where the clone lands, which is how the project it becomes is known: nothing else ties a
+   * pending import to the project that follows it */
+  path: string;
+  draft: string;
+  attachments: WorktreeLocal["attachments"];
+  /** the project, once listed, while its first row is still to come */
+  repoId: string | null;
 }
 
 /** the view with what a picker row or a way back already knew filled in */
@@ -1115,6 +1133,8 @@ export interface State {
   /** this worktree's composer should send what is already in its box, once: the description typed on
    * the new-project view, going as the first message from the box that now holds it */
   autoSend: string | null;
+  /** what was typed for a clone that is still running */
+  cloneCarry: CloneCarry | null;
   /** messages this tab has sent that are not with the daemon yet, oldest first: each waits in an
    * outgoing box for an upload it names to land (outbox.ts) */
   outbox: OutboxEntry[];
@@ -1303,6 +1323,7 @@ export function initialState(opts: InitialOpts): State {
     choosingFolder: false,
     newProject: null,
     autoSend: null,
+    cloneCarry: null,
     outbox: [],
     chosenFolder: null,
     pending: [],
@@ -1929,6 +1950,7 @@ export const isSubPicker = (o: Overlay) =>
   o.kind === "theme" ||
   o.kind === "appearance" ||
   o.kind === "keep-awake" ||
+  o.kind === "git-identity" ||
   o.kind === "agent" ||
   o.kind === "agent-page" ||
   o.kind === "choose-folder" ||
@@ -2000,6 +2022,8 @@ export type Action =
   | { a: "new-project"; v: NewProjectState }
   /** change what the view holds: a name typed, a folder chosen, a phase moved */
   | { a: "new-project-set"; v: Partial<NewProjectState> }
+  /** a clone was stopped from this page, by its id */
+  | { a: "import-stopped"; id: string }
   /** leave the view for the project behind it; with no project there is nowhere to go */
   | { a: "close-new-project" }
   /** the composer took the send the view asked of it, so it is not asked twice */
@@ -2647,7 +2671,7 @@ function reduce(s: State, action: Action): State {
     case "open-repo":
       return { ...s, pendingOpen: true };
     case "new-project":
-      return {
+      return handBack({
         ...s,
         newProject: action.v,
         overlay: null,
@@ -2655,7 +2679,7 @@ function reduce(s: State, action: Action): State {
         previewTheme: null,
         editor: null,
         notesPage: false,
-      };
+      });
     case "new-project-set": {
       if (!s.newProject) return s;
       // an edit answers the last refusal; the view moving phase on its own does not
@@ -2663,19 +2687,22 @@ function reduce(s: State, action: Action): State {
       const { error: _error, ...page } = s.newProject;
       return { ...s, newProject: { ...(edited ? page : s.newProject), ...action.v } };
     }
+    case "import-stopped":
+      // the clone this page's message was waiting on was stopped here: the words go back to the box
+      return s.cloneCarry?.importId === action.id ? returnCarry(s) : s;
     case "close-new-project":
       // with no project behind it, the view is the only thing there is to show
       return s.newProject && s.repos.length > 0 ? { ...s, newProject: null, choosingFolder: false } : s;
     case "auto-sent":
       return s.autoSend ? { ...s, autoSend: null } : s;
     case "watch-import":
-      return {
+      return handBack({
         ...s,
         activeImportId: action.id,
         // letting go of a first project's clone, stopped or left running, leaves no project to
         // stand on: the view is what there is again
         newProject: s.newProject ?? (action.id === null && s.repos.length === 0 ? firstProject() : null),
-      };
+      });
     case "close-editor":
       return { ...s, editor: null };
     case "open-file": {
@@ -3289,6 +3316,10 @@ function pruneByRepo<T>(flags: Record<string, T>, repos: RepoInfo[]): Record<str
  * nothing described, the box is left empty and waiting, which is where a project opened from the
  * terminal starts. */
 function settleView(s: State): State {
+  return settleCarry(settlePage(s));
+}
+
+function settlePage(s: State): State {
   const page = s.newProject;
   if (page?.phase !== "creating" || !page.repoId) return s;
   const lead = leadOf(s, page.repoId);
@@ -3296,6 +3327,60 @@ function settleView(s: State): State {
   const box = localOf(s, NEW_PROJECT_BOX);
   if (!box.draft.trim() && box.attachments.length === 0) return { ...s, newProject: null };
   return { ...moveBox(s, NEW_PROJECT_BOX, lead.id), newProject: null, autoSend: lead.id };
+}
+
+/** words and chips set down in a box that may already hold some: what is there stays, above */
+function intoBox(s: State, id: string, draft: string, attachments: WorktreeLocal["attachments"]): State {
+  return withLocal(s, id, (t) => ({
+    ...t,
+    draft: t.draft.trim() ? `${t.draft}\n\n${draft}` : draft,
+    attachments: [...t.attachments, ...attachments],
+  }));
+}
+
+/** The clone the new-project view just started takes what was typed for it out of the view's box,
+ * which is the next new project's from here. One at a time: with a message already waiting on
+ * another clone, this one's words stay in the box. */
+function carryFor(s: State, started: PendingRepo): State {
+  const box = localOf(s, NEW_PROJECT_BOX);
+  if (s.cloneCarry || (!box.draft.trim() && box.attachments.length === 0)) return s;
+  const carry: CloneCarry = {
+    importId: started.id,
+    path: `${started.parent.replace(/\/+$/, "")}/${started.name}`,
+    draft: box.draft,
+    attachments: box.attachments,
+    repoId: null,
+  };
+  return { ...withLocal(s, NEW_PROJECT_BOX, (t) => ({ ...t, draft: "", attachments: [] })), cloneCarry: carry };
+}
+
+/** the clone became no project: what was typed for it is in the new-project view's box again */
+function returnCarry(s: State): State {
+  const c = s.cloneCarry;
+  if (!c) return s;
+  return { ...intoBox(s, NEW_PROJECT_BOX, c.draft, c.attachments), cloneCarry: null };
+}
+
+/** The new-project view coming up with a message still held for a clone that is no longer
+ * running and became no project: one stopped from another window, which says nothing here. */
+function handBack(s: State): State {
+  const c = s.cloneCarry;
+  if (!s.newProject || !c || c.repoId || s.pending.some((p) => p.id === c.importId)) return s;
+  return s.repos.some((r) => r.path === c.path) ? s : returnCarry(s);
+}
+
+/** The cloned project is listed: its message goes into its lead row's box once that row is, and
+ * is sent from there when that row is the one on screen. Someone who went elsewhere while it
+ * cloned finds the words waiting in that project's box, unsent. */
+function settleCarry(s: State): State {
+  const c = s.cloneCarry;
+  if (!c) return s;
+  const repo = s.repos.find((r) => (c.repoId ? r.id === c.repoId : r.path === c.path));
+  if (!repo) return c.repoId ? returnCarry(s) : s;
+  const lead = leadOf(s, repo.id);
+  if (!lead) return c.repoId ? s : { ...s, cloneCarry: { ...c, repoId: repo.id } };
+  const placed = { ...intoBox(s, lead.id, c.draft, c.attachments), cloneCarry: null };
+  return s.activeId === lead.id ? { ...placed, autoSend: lead.id } : placed;
 }
 
 /** one box's text and chips into another, leaving the first empty: the chips keep their uploads,
@@ -3513,14 +3598,18 @@ function onServer(s: State, msg: StoreServerMsg): State {
       // a failed import never becomes a repo, so the flag would otherwise sit armed and make some
       // unrelated project that arrives later steal this tab
       const failed = msg.pending.some((x) => x.id === watch && x.error);
-      return {
-        ...s,
+      // a clone the view started is watched in the import pane from here, which takes the slot
+      const ours = started && s.pendingOpen && s.newProject?.phase === "creating" ? started : null;
+      const next = {
+        ...(ours ? carryFor(s, ours) : s),
         pending: msg.pending,
         activeImportId: stillThere ? watch : null,
         pendingOpen: failed ? false : s.pendingOpen,
-        // a clone the view started is watched in the import pane from here, which takes the slot
-        newProject: started && s.pendingOpen && s.newProject?.phase === "creating" ? null : s.newProject,
+        newProject: ours ? null : s.newProject,
       };
+      // a clone that failed becomes no project, so what was typed for it is the page's again
+      const lost = msg.pending.some((x) => x.id === next.cloneCarry?.importId && x.error);
+      return lost ? returnCarry(next) : next;
     }
     case "path-entries":
       return {
@@ -3610,7 +3699,7 @@ function onServer(s: State, msg: StoreServerMsg): State {
       // it; pruned here, so what this page holds stays what the daemon has
       const visits = pruneByRepo(s.visits, msg.repos);
       if (activeRepoId === s.activeRepoId)
-        return { ...s, repos: msg.repos, stamps, visits, pendingOpen, newProject, gitIdentity };
+        return settleCarry({ ...s, repos: msg.repos, stamps, visits, pendingOpen, newProject, gitIdentity });
       return settleView({
         ...s,
         repos: msg.repos,

@@ -33,6 +33,8 @@ describe("the settings menu", () => {
       "|",
       "chat side [left]",
       "|",
+      "git name and email…",
+      "|",
       "theme: import a VS Code theme…",
       "theme: rescan editor themes",
       "|",
@@ -44,7 +46,7 @@ describe("the settings menu", () => {
         .filter(isItem)
         .filter((i) => i.sub)
         .map((i) => i.id),
-    ).toEqual(["theme", "appearance", "agent", "theme-dark", "theme-light"]);
+    ).toEqual(["theme", "appearance", "agent", "git-identity", "theme-dark", "theme-light"]);
   });
 
   test("the keep-awake line shows where the daemon has it, naming the current value", () => {

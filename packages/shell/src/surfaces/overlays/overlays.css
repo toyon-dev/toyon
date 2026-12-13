@@ -25,6 +25,20 @@
       gap: 6px;
     }
   }
+  /* git's name and email, set from the palette: one line saying what they are for, the two
+     fields, and the save at the box's far edge where the eye ends */
+  .git-identity {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .git-identity-line {
+    margin: 0;
+  }
+  .git-identity-foot {
+    display: flex;
+    justify-content: flex-end;
+  }
   /* the machine the disk form walks, ahead of the path: a long name gives way to the path */
   .disk-machine {
     flex: 0 1 auto;

@@ -44,12 +44,8 @@ export function Greenfield({ active }: { active: OwnedWorktree }) {
   return (
     <View
       anchor="line"
-      // the composer at the foot, in the box the description was typed into a moment ago
-      foot={
-        <div className="composer view-foot">
-          <Composer active={active} greenfield />
-        </div>
-      }
+      // the composer under the title, in the box the description was typed into a moment ago
+      box={<Composer active={active} greenfield />}
     >
       <p className="form-title">
         {repo?.made ? (

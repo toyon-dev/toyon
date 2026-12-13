@@ -116,20 +116,15 @@
     display: flex;
     flex-direction: column;
   }
-  .new-project-field {
-    flex: 0 1 auto;
-    min-width: 0;
-    max-width: 100%;
-  }
-  /* the clone's source, read back above the name it gave */
+  /* the clone's source, read back above the box that says what to do in it */
   .new-project-url {
     margin: 0;
     font: var(--type-mono);
     color: var(--text1);
     overflow-wrap: anywhere;
   }
-  /* where it goes, read as the folder's own name with the path on hover, the way to change it, and
-     the button that makes it once there is something to make */
+  /* where it goes, in the name chip's panel: the folder's own name with the path on hover, and the
+     way to change it */
   .new-project-where {
     display: flex;
     align-items: center;
@@ -153,19 +148,34 @@
   .new-project-folder {
     flex-shrink: 0;
   }
-  .new-project-identity {
-    display: flex;
-    gap: 8px;
-    & > .field {
-      flex: 1;
-      min-width: 0;
-    }
+  /* what a panel is placed against: the name the page greets by, and the project's name in the
+     box's row. A wrapper the size of the word, so the panel lands on the word and not on its line. */
+  .new-project-who,
+  .new-project-chip {
+    display: inline-flex;
   }
-  /* a quiet line rather than a second action: the ghost button's padding hangs into the gutter, so
-     its words start where the text above them does */
-  .new-project-open {
-    align-self: flex-start;
-    margin-left: calc(-1 * var(--btn-pad-x));
+  /* The panel a name opens: the menu's box, since it floats over the page the way a menu does.
+     Wide enough for a name and an address side by side. */
+  .new-project-panel {
+    width: min(400px, calc(100vw - 16px));
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px;
+    background: var(--surface1);
+    border: 1px solid var(--border1);
+    border-radius: var(--radius-md);
+    box-shadow: var(--elevation-float);
+    color: var(--text0);
+    font: var(--type-ui);
+  }
+  .new-project-panel-line {
+    margin: 0;
+  }
+  /* the chip's panel is rendered inside the composer, whose asides sit a little off the textarea:
+     in here a quiet word is part of a row and keeps the row's line */
+  .new-project-panel .hint {
+    margin: 0;
   }
 
   /* every command the project starts, one under the other in the start row */

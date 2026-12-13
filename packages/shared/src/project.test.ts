@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { collapseHome, defaultParent, gitUrl, projectNameError } from "./project.ts";
+import {
+  candidateName,
+  collapseHome,
+  defaultParent,
+  gitUrl,
+  projectNameError,
+  projectNameFrom,
+  repoAddress,
+} from "./project.ts";
 
 const HOME = "/Users/k";
 const repo = (id: string, path: string) => ({ id, path });
@@ -171,5 +179,79 @@ describe("gitUrl", () => {
 
   test("rejects a URL that leaves no folder name at all", () => {
     expect(gitUrl("https://github.com/x/.git")).toBeNull();
+  });
+});
+
+describe("repoAddress", () => {
+  test("a page on a host that holds only repositories is one", () => {
+    expect(repoAddress("github.com/you/repo")).toEqual({ url: "https://github.com/you/repo", name: "repo" });
+    expect(repoAddress("https://github.com/toyon-dev/toyon/tree/main")).toEqual({
+      url: "https://github.com/toyon-dev/toyon",
+      name: "toyon",
+      branch: "main",
+    });
+    expect(repoAddress("https://gitlab.com/group/sub/thing")?.name).toBe("thing");
+    expect(repoAddress("https://codeberg.org/x/y")?.name).toBe("y");
+    expect(repoAddress("https://bitbucket.org/x/y/src/main/")?.name).toBe("y");
+    expect(repoAddress("https://bitbucket.org/x/y/branch/feat/thing")?.branch).toBe("feat/thing");
+  });
+
+  test("so is an address ending in .git, and the forms only git uses", () => {
+    expect(repoAddress("https://git.example.com/team/app.git")?.name).toBe("app");
+    expect(repoAddress("git@github.com:toyon-dev/toyon.git")?.name).toBe("toyon");
+    expect(repoAddress("ssh://git@host.example/x/y")?.name).toBe("y");
+    expect(repoAddress("git://host.example/x/y")?.name).toBe("y");
+  });
+
+  test("a link to any other page is a link, which is a thing people paste into a message", () => {
+    expect(repoAddress("https://stripe.com/pricing")).toBeNull();
+    expect(repoAddress("linear.app/features")).toBeNull();
+    expect(repoAddress("https://git.example.com/x/y/tree/dev")).toBeNull();
+  });
+
+  test("an address half typed is not one yet: an owner with no repository names nothing", () => {
+    expect(repoAddress("github.com/t")).toBeNull();
+    expect(repoAddress("github.com/toyon-dev/")).toBeNull();
+    expect(repoAddress("https://github.com/")).toBeNull();
+  });
+
+  test("words around it make it a message", () => {
+    expect(repoAddress("https://github.com/a/b add dark mode")).toBeNull();
+    expect(repoAddress("make it like https://github.com/a/b")).toBeNull();
+    expect(repoAddress("  https://github.com/a/b  ")?.name).toBe("b");
+    expect(repoAddress("")).toBeNull();
+    expect(repoAddress("me@example.com")).toBeNull();
+  });
+});
+
+describe("projectNameFrom", () => {
+  test("the first two words that say what it is", () => {
+    expect(projectNameFrom("a recipe app for my family")).toBe("recipe-app");
+    expect(projectNameFrom("I want to build a todo list")).toBe("todo-list");
+    expect(projectNameFrom("Budget tracker!")).toBe("budget-tracker");
+    expect(projectNameFrom("chess")).toBe("chess");
+  });
+
+  test("nothing to name it by gives nothing", () => {
+    expect(projectNameFrom("")).toBe("");
+    expect(projectNameFrom("please make me a")).toBe("");
+    expect(projectNameFrom("???")).toBe("");
+  });
+
+  test("a name it gives is always one a project can have", () => {
+    for (const m of ["a recipe app", "café menü", "v2 of the 3d viewer", "x".repeat(300), "--help me", ".env reader"]) {
+      const name = projectNameFrom(m);
+      expect(name).not.toBe("");
+      expect(projectNameError(name)).toBeNull();
+    }
+    expect(projectNameFrom("café menü")).toBe("café-menü");
+  });
+});
+
+describe("candidateName", () => {
+  test("the name, then the name numbered from 2", () => {
+    expect(candidateName("recipe-app", 1)).toBe("recipe-app");
+    expect(candidateName("recipe-app", 2)).toBe("recipe-app-2");
+    expect(candidateName("recipe-app", 3)).toBe("recipe-app-3");
   });
 });

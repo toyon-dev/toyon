@@ -326,6 +326,9 @@ export function isInstalledApp(): boolean {
   return mq("standalone") || mq("window-controls-overlay");
 }
 
+/** the word printed on the key that ends a line: Apple's keyboards say return, the rest enter */
+export const RETURN_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "return" : "enter";
+
 const IS_CHROMIUM_PWA = /Chrome\//.test(navigator.userAgent) && isInstalledApp();
 export const chord = (id: ChordId) => chordLabel(id, { firefox: IS_FIREFOX, pwa: IS_CHROMIUM_PWA });
 

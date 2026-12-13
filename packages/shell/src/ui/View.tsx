@@ -23,29 +23,25 @@ export type ViewAnchor = "top" | "line";
  * the new-project view lands exactly where that project's title reads a moment later. `wide` is
  * for output, which is read rather than written and runs longer than prose.
  *
- * `foot` is the box a view is written into, pinned at the bottom edge of the region under the
- * column: the composer's frame run edge to edge, where the chat keeps its own. The two first-run
- * views take it, so the box a description is typed into is the box the first message goes from.
+ * `box` is the box a view is written into, the last thing in the column: the composer in the
+ * frame it has everywhere, on the column's measure. The two first-run views take it, so the box a
+ * description is typed into is the box the first message goes from.
  */
 export function View({
   anchor = "top",
   wide,
-  foot,
+  box,
   children,
 }: {
   anchor?: ViewAnchor;
   wide?: boolean;
-  foot?: ReactNode;
+  box?: ReactNode;
   children: ReactNode;
 }) {
-  const column = (
-    <div className={cx("view", anchor === "line" && "view-anchored", wide && "view-wide")}>{children}</div>
-  );
-  if (!foot) return column;
   return (
-    <div className="view-stack">
-      {column}
-      {foot}
+    <div className={cx("view", anchor === "line" && "view-anchored", wide && "view-wide")}>
+      {children}
+      {box && <div className="composer view-box">{box}</div>}
     </div>
   );
 }

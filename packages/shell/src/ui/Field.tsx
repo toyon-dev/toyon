@@ -8,11 +8,10 @@ import "./field.css";
  * The face follows the size unless told otherwise: an identifier box (sm, md) holds a path, a
  * branch, a command, which are literals the person also types elsewhere, so it is mono; a prose
  * box (lg) holds what they write, so it is ui. A picker's filter says `font="mono"` because a filter
- * is an identifier, and the ask note says `font="ui"` on its small box. `lead` is the one question a
- * page asks, typed at the size its answer is read at afterwards: the new-project view's name.
+ * is an identifier, and the ask note says `font="ui"` on its small box.
  */
 export type FieldSize = "sm" | "md" | "lg";
-export type FieldFont = "mono" | "ui" | "lead";
+export type FieldFont = "mono" | "ui";
 
 const SIZE: Record<FieldSize, string> = {
   /** an identifier in a row: the auth key, the address strip */
@@ -29,7 +28,7 @@ type Shared = {
   /** no box of its own, because the region it sits in is the box: the composer, a picker's strip */
   bare?: boolean;
   /** a line under it instead of a box, for a form that has to read as a page rather than a form:
-   * the new-project view's name and email. `bare` is the same idea with nothing left at all. */
+   * git's name and email, a project's name. `bare` is the same idea with nothing left at all. */
   rule?: boolean;
   /** how the field sits in its parent (flex, width, margin). Never its box or its face. */
   className?: string;
@@ -37,15 +36,7 @@ type Shared = {
 
 function classes({ size = "sm", font, bare, rule, className }: Shared): string {
   const face = font ?? (size === "lg" ? "ui" : "mono");
-  return cx(
-    "field",
-    SIZE[size],
-    face === "ui" && "field-ui",
-    face === "lead" && "field-lead",
-    bare && "field-bare",
-    rule && "field-rule",
-    className,
-  );
+  return cx("field", SIZE[size], face === "ui" && "field-ui", bare && "field-bare", rule && "field-rule", className);
 }
 
 // forwardRef, because on React 18 a function component is handed no `ref` at all: it is not in

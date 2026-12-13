@@ -16,8 +16,8 @@ import { cssRules, shellCss } from "./cssRules.ts";
  */
 
 /** the box at the foot: the fourth reader of the measure, and the one ground */
-const FOOT = ".composer.view-foot";
-const COLUMN = new Set([".view", ".view-anchored", ".view-wide", FOOT]);
+const BOX = ".composer.view-box";
+const COLUMN = new Set([".view", ".view-anchored", ".view-wide", BOX]);
 const OWNED = /var\(--view-(inset|top|anchor|measure|measure-wide)\)/;
 
 /** every way a column gets pushed down the region it sits in, which a view that grows must never be */
@@ -89,7 +89,7 @@ describe("the view column", () => {
     const offenders: string[] = [];
     for (const rule of cssRules(await shellCss())) {
       for (const sel of rule.selectors) {
-        if (sel === FOOT || !isView(sel)) continue;
+        if (sel === BOX || !isView(sel)) continue;
         for (const p of GROUND) {
           const v = rule.decls.get(p);
           if (v && !REMOVED.has(v)) offenders.push(`${sel} draws ${p}: ${v}`);

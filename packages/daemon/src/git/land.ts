@@ -115,7 +115,7 @@ const NO_IDENTITY = /Please tell me who you are|unable to auto-detect email addr
 
 /** what that refusal says instead: where to set the two in Toyon */
 export const NO_IDENTITY_MESSAGE =
-  'git has no name and email on this Mac. Set them with "git: name and email" in the command palette.';
+  'git has no name and email on this Mac. Set them with "git name and email" in the command palette.';
 
 /** the message for a step git refused: where its output went, or its first words when no
  * transcript took them. A step killed at the ceiling says so, since its output ends mid-run. */

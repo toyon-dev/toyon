@@ -142,7 +142,65 @@ const FORGES: Record<string, (segs: string[]) => ForgeRead> = {
     const branch = kind === "src" && what === "branch" ? rest[0] : undefined;
     return { repo: segs.slice(0, 2), branch };
   },
+  "bitbucket.org": (segs) => {
+    if (segs.length < 2) return null;
+    // `branch/<name>` is the branch's own page and may carry slashes; `src/<ref>/<path>` names a
+    // branch or a commit first, and a commit is no branch to check out, so only the page is read
+    const [kind, ...rest] = segs.slice(2);
+    const branch = kind === "branch" ? rest.join("/") : undefined;
+    return { repo: segs.slice(0, 2), branch };
+  },
 };
+
+/**
+ * The clone source a box of free text names, or null. Stricter than `gitUrl`, which the project
+ * picker uses on a field that takes nothing but projects: here the same field takes a message,
+ * and a link to any page is a thing people paste into one. So only what can be nothing else
+ * reads as a repository: a page on a host that holds only repositories (with its owner and its
+ * name both there), an address ending in `.git`, and the forms only git uses. Words around it
+ * make it a message.
+ */
+export function repoAddress(text: string): GitSource | null {
+  const typed = text.trim();
+  if (!typed || /\s/.test(typed)) return null;
+  const source = gitUrl(typed);
+  if (!source) return null;
+  const url = BARE_HOST_FORM.test(typed) ? `https://${typed}` : typed;
+  if (SCP_FORM.test(url) || /^(?:ssh|git):\/\//i.test(url)) return source;
+  if (/\.git\/?$/i.test(url.split(/[?#]/)[0] ?? "")) return source;
+  return fromForgePage(url) ? source : null;
+}
+
+/** words that say nothing about what a thing is: the opening of a request, and the glue in it */
+const FILLER = new Set(
+  (
+    "a an the for my our your that this to with i we want need would like build make create me us please of and " +
+    "or which is it its can you some let lets simple small little new just really very so in on at as be have has"
+  ).split(" "),
+);
+
+/** the longest a single word is kept in a name: a pasted token is not a name */
+const WORD_MAX = 40;
+
+/**
+ * A folder name for a project that has only been described: the first two words of the message
+ * that say what it is, lowercased and joined by a hyphen ("a recipe app for my family" is
+ * `recipe-app`). Empty when the message has no such word. Letters and digits of any script count
+ * as a word; the filler list is English, so another language keeps its first two words.
+ */
+export function projectNameFrom(message: string): string {
+  const words = message.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  return words
+    .filter((w) => !FILLER.has(w))
+    .slice(0, 2)
+    .map((w) => w.slice(0, WORD_MAX))
+    .join("-");
+}
+
+/** the nth name to try for a project: the name itself, then `name-2`, `name-3` */
+export function candidateName(base: string, n: number): string {
+  return n <= 1 ? base : `${base}-${n}`;
+}
 
 /** an https URL on a known forge, read back to its repository and branch; null for anything else */
 function fromForgePage(url: string): { url: string; branch?: string } | null {

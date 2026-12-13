@@ -60,6 +60,7 @@ import { TextArea } from "../../ui/Field.tsx";
 import { STEP_HOLD_MS, useHeld, useOnChange, useSecondsSince } from "../../ui/hooks.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { InlinePicker } from "../../ui/InlinePicker.tsx";
+import { Kbd } from "../../ui/Kbd.tsx";
 import { openOut } from "../../ui/links.ts";
 import { ghostOf, useListNav } from "../../ui/listNav.ts";
 import { useContextMenu, useMenu } from "../../ui/menu.ts";
@@ -98,7 +99,7 @@ import {
   verdictLine,
 } from "../recap.ts";
 import { runLine, runOf, runTicking, useLastingRun } from "../runs.ts";
-import { ago, chord, commandSource, folderList, procTrouble } from "../util.ts";
+import { ago, chord, commandSource, folderList, procTrouble, RETURN_KEY } from "../util.ts";
 import { agentReadiness } from "./agentReady.ts";
 import { answerLines, answered as hasAnswer, stoppedAsk } from "./ask.ts";
 import { BoxChips } from "./BoxChips.tsx";
@@ -206,13 +207,22 @@ function queuedTitle(q: QueuedPiece, piece: string, all: readonly QueuedPiece[])
  * box and return makes the project instead of sending. What is typed and attached waits in
  * NEW_PROJECT_BOX and moves into the project's own box the moment it is listed. */
 export type ProjectBox = {
-  /** the name typed above the box, for its placeholder */
-  name: string;
+  /** the project is a clone of an address already given: the box is what to do in it */
+  clone: boolean;
   /** why return cannot make it yet, said under the box on the press; null when it can */
   why: string | null;
   /** the create is out, and the box waits on its answer */
   busy: boolean;
   create: () => void;
+  /** the other way in, pressed from the empty box's own line: a folder that is already there */
+  open: () => void;
+  /** text arriving whole in the empty box, before it is typed in: true when the view took it (a
+   * git address, which is the project to clone) */
+  pasted: (text: string) => boolean;
+  /** backspace in the empty box: true when the view had something of its own to take back */
+  back: () => boolean;
+  /** the project's name as the view draws it, standing at the head of the row's tools */
+  chip: ReactNode;
 };
 
 /** the empty states worth telling apart: nothing matched, nothing to match yet, nowhere to ask */
@@ -737,7 +747,8 @@ export function Composer({
   const { onPaste, onPasteKey, onPasteKeyUp } = useComposerPaste(
     boxId,
     id,
-    (pasted) => takeWorktreeName(pastedWorktree(pasted, worktreeNames)),
+    (pasted) =>
+      (!!project && text === "" && project.pasted(pasted)) || takeWorktreeName(pastedWorktree(pasted, worktreeNames)),
     intoCommand,
   );
   // a phone keyboard's clipboard key puts the name in without a paste
@@ -1090,9 +1101,8 @@ export function Composer({
         ? `held by ${found.lockReason ?? "another tool"}; Toyon takes it over once the lock goes`
         : `message agent on ${found.name}; sending takes it over first`;
     }
-    // return makes the project: the one thing this box does that no other does, said in its line.
-    // On a touch window return breaks the line, and the send at the box's end is what makes it.
-    if (project) return `describe ${project.name || "the app"}; ${touch ? "send" : "return"} makes it`;
+    // the box's own line is drawn for it (the standing ghost), since a word in it is pressed
+    if (project) return "";
     if (!active) return "no worktree selected";
     if (verb) return "";
     // a verdict only exists for work the PR is missing, so the check's word comes before the PR's
@@ -1887,12 +1897,12 @@ export function Composer({
               if (e.key === "Enter" && (touch ? e.metaKey || e.ctrlKey : !e.shiftKey)) {
                 e.preventDefault();
                 send();
-              } else if (e.key === "Backspace" && text === "" && removeLast()) {
+              } else if (e.key === "Backspace" && text === "" && (project?.back() || removeLast())) {
                 e.preventDefault();
               }
             }}
             // the ghost draws the placeholder itself when it has a line to put under it
-            placeholder={subline || verb || prLanding ? "" : placeholderText}
+            placeholder={subline || verb || prLanding || project ? "" : placeholderText}
             disabled={project ? project.busy : !active && !takes}
           />
           {ghost && (
@@ -1925,8 +1935,11 @@ export function Composer({
               close takes the row at once and brings it back, the reason on its chat, if the daemon
               refuses, the way any remove does. Not aria-hidden while it holds the word, which is a
               control. */}
-          {(subline || verb || prLanding) && (
-            <div className="composer-ghost composer-standing" aria-hidden={verb ? undefined : "true"}>
+          {(subline || verb || prLanding || (project && text === "" && !ghost)) && (
+            <div
+              className="composer-ghost composer-standing"
+              aria-hidden={verb || (project && !project.clone) ? undefined : "true"}
+            >
               <span className={cx("composer-placeholder", landingNow && "live-text")}>
                 {landingText ? (
                   // the word's own press is out, so the line is prose and not a control: "land:
@@ -2001,6 +2014,25 @@ export function Composer({
                   <>
                     {placeholderText} <span className="live-text">{capital(prStep)}</span>
                   </>
+                ) : project ? (
+                  // the new project's box says what it takes, and the one thing in that line
+                  // which is not typed is pressed where it is read
+                  project.clone ? (
+                    "say what to do in it"
+                  ) : (
+                    <>
+                      describe the app, paste a git URL, or{" "}
+                      <Button
+                        variant="inline"
+                        tone="strong"
+                        className="composer-verb"
+                        disabled={project.busy}
+                        onClick={project.open}
+                      >
+                        open a folder
+                      </Button>
+                    </>
+                  )
                 ) : (
                   placeholderText
                 )}
@@ -2177,6 +2209,7 @@ export function Composer({
             )}
           </span>
           <span className="spawn-tools">
+            {project?.chip}
             {/* the way in for a picture or a file where there is no paste or drop to bring it: a
               phone, above all. Only in a box that takes a message. */}
             {boxId && (active || takes || project) && (
@@ -2238,6 +2271,21 @@ export function Composer({
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={send}
               />
+            )}
+            {/* The new project's box says how it is sent, where another app would put a send
+              button: return here makes a project, and someone who has never used a chat like this
+              one has nothing else to tell them. It is drawn as the key and it presses, since a
+              key that did nothing read as a dead button. The chat's own box has none. */}
+            {project && !touch && (
+              <Button
+                className="composer-send"
+                disabled={refused || project.busy}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={send}
+                {...tip(`Use the ${RETURN_KEY} key to ${project.clone ? "clone the project" : "send your message"}`)}
+              >
+                <Kbd k={`${RETURN_KEY} \u23ce`} chip />
+              </Button>
             )}
           </span>
         </div>

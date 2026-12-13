@@ -37,10 +37,6 @@
   .field-ui {
     font: var(--type-ui);
   }
-  /* the lead face: the one thing a page is about, typed at the size it is read at afterwards */
-  .field-lead {
-    font: var(--type-ui-xl);
-  }
   /* a line instead of a box: a form on a page that should read as a page. The line is the border
      the box gave up, so focus still moves it the way a box's does. */
   .field-rule {

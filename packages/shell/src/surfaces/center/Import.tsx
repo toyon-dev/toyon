@@ -16,6 +16,8 @@ export function Import({ pending }: { pending: PendingRepo }) {
   const failed = !!pending.error;
   const cancel = () => {
     sock?.send({ t: "cancel-import", id: pending.id });
+    // before the view comes back, so a message typed for this clone is in its box when it does
+    dispatch({ a: "import-stopped", id: pending.id });
     dispatch({ a: "watch-import", id: null });
   };
 

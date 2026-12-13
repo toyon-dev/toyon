@@ -2,6 +2,24 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.32.0 (2026-12-13)
+
+Toyon has a Mac app, and a new project starts from one text box.
+
+### New
+- Toyon has a Mac app, for Apple silicon and Intel. The download is at toyon.dev. The app updates itself, and waits while a reply is running or you are at the window. In a browser tab on a Mac without the app, the top bar shows "get the Mac app".
+- The app puts the `toyon` command on your PATH the first time it starts, when that needs no password and no `toyon` is there already. "Install Command Line Tool" in the app's menu does the same on a press. `toyon uninstall` removes the link.
+- "connect GitHub" in the name and email panel signs this machine in to GitHub and fills your name and email from the account. The GitHub command in the command palette opens the same row. On a machine with no `gh`, Toyon downloads it first.
+- A first message sent before the agent is installed or signed in is kept. A wait page shows the download and then the ways to sign in, and the message sends once you are signed in.
+
+### Changed
+- The new project page is one text box. Describe the app to start a project, or paste a git address alone to clone it. Toyon names the project from what you typed.
+- When git has no name or email on a Mac, Toyon fills the missing one from your Mac account, so the first commit is not refused. To change them, use "git name and email" in the command palette.
+- With no agent installed or signed in, the composer shows Claude Code, Codex and OpenCode in place of the model chips. Picking one downloads it. At first start Toyon downloads only the agent new chats start on.
+
+### Fixed
+- In the rail, the word before a row's counts, such as plan, sat one column to the right on a row level with main.
+
 ## 0.31.0 (2026-12-12)
 
 The preview can show a game or an emulator through an adapter, and the agent can restart one of your run commands.

@@ -9,12 +9,10 @@ import {
 import { useEffect } from "react";
 import { CHECK_SETTLE_MS, versionRow } from "../../app/versionRow.ts";
 import { agentItems, notReady } from "../../state/actions/agent.ts";
-import { projectItems } from "../../state/actions/project.ts";
 import { appearanceLabel, keepAwakeLabel } from "../../state/actions/settings.ts";
 import { versionItems } from "../../state/actions/version.ts";
 import { useDarkNow, useDispatch, useSock, useStore } from "../../state/context.tsx";
 import { gitRow } from "../../state/github.ts";
-import { useActiveWorktreeRepo } from "../../state/selectors.ts";
 import type { Action } from "../../state/store.ts";
 import { Button } from "../../ui/Button.tsx";
 import { useOnChange } from "../../ui/hooks.ts";
@@ -32,12 +30,13 @@ const KEY_SECTIONS = CHORD_SECTIONS.map((title) => ({
 /** gear / ⌘,: settings card stacked over the shortcut card — the one non-worktree surface, so global
  * settings live here as well as in the palette; esc from a picker opened here comes back. The
  * settings card is the shortcut card's grid: sections in two columns, so the two read as one
- * shape, and a row means what its section says (a row under Agents is an agent, not a
- * preference). The project and its agents are the left column, appearance the right. */
+ * shape, and a row means what its section says (a row under Accounts is something this machine
+ * is signed in to, not a preference). Every row is the machine's: a project's own settings are
+ * its setup page, reached from the project. The accounts are the left column, appearance the
+ * right. */
 export function KeysHelp() {
   const dispatch = useDispatch();
   const sock = useSock();
-  const cm = useContextMenu("keys");
   const prefs = useStore((s) => s.themePrefs);
   const themes = useStore((s) => s.themes);
   const chatSide = useStore((s) => s.chatSide);
@@ -55,10 +54,6 @@ export function KeysHelp() {
     sock?.send({ t: "github-read" });
     sock?.send({ t: "read-git-identity" });
   });
-  // the worktree's project, not the rail's: a guest row's settings are its own project's
-  const repo = useActiveWorktreeRepo();
-  const rows = useStore((s) => s.rows);
-  const phone = useStore((s) => s.frame === "phone");
   const open = (a: Action) => {
     dispatch({ a: "palette-return", v: { mode: "keys", q: "" } });
     dispatch(a);
@@ -67,41 +62,18 @@ export function KeysHelp() {
     <Overlay bare boxClass="keys-stack" id="keys-help" onClose={() => dispatch({ a: "close" })}>
       <div className="keys-card">
         <div>
-          {/* the current project first, as its own section: how it installs and starts
-              (its settings file); the pane replaces the preview. Other projects are a switch away
-              (⌘O), not rows here. A long process list drops under its label, and truncates rather
-              than widening the column. */}
-          {repo && (
-            <>
-              <div className="section-title keys-h">{repo.name}</div>
-              <div className="keys-setting">
-                <span className="keys-d">processes</span>
-                <Button
-                  variant="field"
-                  mono
-                  className="keys-chip"
-                  data-tip={`edit the install + start commands in ${repo.configFile}`}
-                  onClick={() => dispatch({ a: "open", overlay: { kind: "setup", repoId: repo.id } })}
-                  {...cm.contextMenu(() => projectItems(repo, repo.id, { sock, dispatch }, rows, phone))}
-                >
-                  <span className="keys-v">{Object.keys(repo.config.run).join(" + ") || "not set up"}</span>
-                </Button>
-              </div>
-            </>
-          )}
-          {/* the agents under the project, in its column: one row each, who it is logged in as, so
-              a refused or stale credential is fixable here rather than only in the terminal that
-              wrote it. Spanning the card put the chips a column away from their names. No default
-              row: which agent, mode and model a new worktree gets is chosen in the box that starts
-              it, and the box remembers. */}
-          <div className="section-title keys-h">Agents</div>
+          {/* What this machine is signed in to, one row each: the agents, and who each is logged
+              in as, so a refused or stale credential is fixable here rather than only in the
+              terminal that wrote it; then GitHub, the account its work is pushed with. Spanning
+              the card put the chips a column away from their names. No default row: which agent,
+              mode and model a new worktree gets is chosen in the box that starts it, and the box
+              remembers. */}
+          <div className="section-title keys-h">Accounts</div>
           {agents.map((a) => (
             <AgentRow key={a.id} agent={a} />
           ))}
-          {/* Git under the agents, for the same reason they are here: what this machine signs its
-              work as, and the account it pushes with. One row, since one panel holds both; what
-              it names is worked out in gitRow. */}
-          <div className="section-title keys-h">Git</div>
+          {/* the last row opens the one panel that holds both the GitHub sign-in and git's name
+              and email, so it is one row; which of the two it names is worked out in gitRow */}
           <div className="keys-setting">
             <span className="keys-d">{git.label}</span>
             <Button

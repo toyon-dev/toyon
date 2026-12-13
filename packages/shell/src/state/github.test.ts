@@ -1,7 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { filled, fillTip, gitRow } from "./github.ts";
+import type { GithubAccount, GithubState } from "@toyon/shared";
+import { filled, fillTip, githubLabel, gitRow } from "./github.ts";
 
 const email = "583231+octocat@users.noreply.github.com";
+const octocat: GithubAccount = { host: "github.com", login: "octocat", name: null, email };
+const work: GithubAccount = { host: "github.acme.com", login: "ada", name: "Ada Lovelace", email: null };
+const none: GithubState = { accounts: [], signIn: null };
+const one: GithubState = { accounts: [octocat], signIn: null };
+const two: GithubState = { accounts: [octocat, work], signIn: null };
 
 describe("filled", () => {
   test("an account with a name gives both, over whatever the fields held", () => {
@@ -22,6 +28,11 @@ describe("filled", () => {
       name: "octocat",
       email,
     });
+  });
+
+  test("an account with no address to commit under leaves the email the field holds", () => {
+    expect(filled({ name: "", email: "ada@acme.com" }, work)).toEqual({ name: "Ada Lovelace", email: "ada@acme.com" });
+    expect(filled({ name: "", email: "" }, work)).toEqual({ name: "Ada Lovelace", email: "" });
   });
 });
 
@@ -57,39 +68,65 @@ describe("fillTip", () => {
     const fill = filled({ name: "Ada Lovelace", email: "code@example.com" }, { login: "octocat", name: null, email });
     expect(fillTip(fill).text).toBe(`Fills in Ada Lovelace and ${email}`);
   });
+
+  test("an account with no address to give fills the name alone, and says the email is left", () => {
+    const fill = filled({ name: "", email: "kept@example.com" }, work);
+    expect(fillTip(fill, work)).toEqual({
+      text: "Fills in Ada Lovelace",
+      detail: "This account shows no email address, so Email is left as it is.",
+    });
+    // one that shows an address is worded as any other
+    const shown = { ...work, email: "ada@acme.com" };
+    expect(fillTip(filled({ name: "", email: "" }, shown), shown)).toEqual({
+      text: "Fills in Ada Lovelace and ada@acme.com",
+    });
+  });
+});
+
+describe("githubLabel", () => {
+  test("nobody, one account, and how many more hosts beside the first", () => {
+    expect(githubLabel(none)).toBe("not connected");
+    expect(githubLabel(one)).toBe("octocat");
+    expect(githubLabel(two)).toBe("octocat +1");
+    expect(githubLabel({ accounts: [work], signIn: null })).toBe("ada");
+  });
 });
 
 describe("gitRow", () => {
   const held = { name: "Ada Lovelace", email: "ada@example.com" };
-  const account = { kind: "in", login: "octocat", name: null, email } as const;
 
   test("signed in to GitHub: the row is the account, and the tip is what saves are labelled with", () => {
-    expect(gitRow(account, held, true)).toEqual({
+    expect(gitRow(one, held, true)).toEqual({
       label: "GitHub",
       value: "octocat",
       tip: "saves are labelled Ada Lovelace <ada@example.com>",
     });
-    expect(gitRow(account, null, true).tip).toBe("the account this machine pushes with");
+    expect(gitRow(one, null, true).tip).toBe("the account this machine pushes with");
+    expect(gitRow(two, held, true).value).toBe("octocat +1");
   });
 
   test("not signed in: the row is the name git holds", () => {
-    expect(gitRow({ kind: "out" }, held, true)).toEqual({
+    expect(gitRow(none, held, true)).toEqual({
       label: "name and email",
       value: "Ada Lovelace",
       tip: "saves are labelled Ada Lovelace <ada@example.com>",
     });
     // a sign-in under way is not an account yet
-    expect(gitRow({ kind: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" }, held, true).label).toBe(
-      "name and email",
-    );
+    const code = {
+      kind: "code",
+      host: "github.com",
+      code: "WDJB-MJHT",
+      url: "https://github.com/login/device",
+    } as const;
+    expect(gitRow({ accounts: [], signIn: code }, held, true).label).toBe("name and email");
     // where the daemon offers no sign-in
     expect(gitRow(null, held, true).value).toBe("Ada Lovelace");
   });
 
   test("before the daemon has said what git holds, or where it holds no name: set or not set", () => {
-    expect(gitRow({ kind: "out" }, null, true).value).toBe("set");
-    expect(gitRow({ kind: "out" }, null, false).value).toBe("not set");
-    expect(gitRow({ kind: "out" }, { name: "", email: "" }, false)).toEqual({
+    expect(gitRow(none, null, true).value).toBe("set");
+    expect(gitRow(none, null, false).value).toBe("not set");
+    expect(gitRow(none, { name: "", email: "" }, false)).toEqual({
       label: "name and email",
       value: "not set",
       tip: "what your saves are labelled with",
@@ -97,6 +134,6 @@ describe("gitRow", () => {
   });
 
   test("a name with no email is labelled by the name alone", () => {
-    expect(gitRow({ kind: "out" }, { name: "Ada", email: "" }, false).tip).toBe("saves are labelled Ada");
+    expect(gitRow(none, { name: "Ada", email: "" }, false).tip).toBe("saves are labelled Ada");
   });
 });

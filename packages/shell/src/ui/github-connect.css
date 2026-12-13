@@ -20,6 +20,12 @@
   .github-quiet {
     margin: 0;
   }
+  /* an address is one long word: it breaks where the line ends rather than widening the panel */
+  .github-line,
+  .github-row > span {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
   /* What stands beside the row's own sentence: the words that take the sign-in back, and the
      lines that say what is downloading and what a new account has to do first. A tier down from
      the sentence and no further: on a panel's ground the hint tier is under 2:1, which is too
@@ -30,5 +36,17 @@
   /* the code is typed into another page: one press takes all of it and nothing beside it */
   .github-code {
     user-select: all;
+  }
+  /* a company's GitHub, by its address: the field takes the width its button leaves */
+  .github-host {
+    flex: 1 1 240px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    & > .field {
+      flex: 1;
+      min-width: 0;
+    }
   }
 }

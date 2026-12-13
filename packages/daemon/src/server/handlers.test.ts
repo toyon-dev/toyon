@@ -257,9 +257,15 @@ function make() {
     binDir: join(t.paths.home, "bin"),
     offered: true,
     which: () => "/opt/homebrew/bin/gh",
+    // every call gh would make is faked: `which` names a real path, and a call left to its
+    // default would run this machine's own gh
+    hosts: async () => ({ kind: "list", hosts: [] }),
     user: async () => ({ kind: "out" }),
-    login: ({ onCode, signal }) => {
-      onCode("WDJB-MJHT", "https://github.com/login/device");
+    setupGit: async () => ({ ok: true, out: "", err: "", exit: 0 }),
+    helperSet: async () => true,
+    logout: async () => ({ ok: true, out: "", err: "", exit: 0 }),
+    login: ({ host, onCode, signal }) => {
+      onCode("WDJB-MJHT", `https://${host}/login/device`);
       return new Promise((resolve) => {
         signal.addEventListener("abort", () => resolve({ ok: false, out: "", err: "", exit: "SIGTERM" }), {
           once: true,
@@ -2342,15 +2348,44 @@ describe("handlers", () => {
     let told = 0;
     services.hub.on("githubChanged", () => told++);
     await dispatch({ t: "github-connect" }, ctx, services);
-    await until(() => services.github.state()?.kind === "code");
+    await until(() => services.github.state()?.signIn?.kind === "code");
     expect(services.github.state()).toEqual({
-      kind: "code",
-      code: "WDJB-MJHT",
-      url: "https://github.com/login/device",
+      accounts: [],
+      signIn: { kind: "code", host: "github.com", code: "WDJB-MJHT", url: "https://github.com/login/device" },
     });
     expect(told).toBe(2);
     await dispatch({ t: "github-cancel" }, ctx, services);
-    expect(services.github.state()).toEqual({ kind: "out" });
+    expect(services.github.state()).toEqual({ accounts: [], signIn: null });
+  });
+
+  test("a company's GitHub is signed in to by its name, and only a host's name is taken", async () => {
+    const { services, ctx } = make();
+    await dispatch({ t: "github-connect", host: "github.acme.com" }, ctx, services);
+    await until(() => services.github.state()?.signIn?.kind === "code");
+    expect(services.github.state()?.signIn).toEqual({
+      kind: "code",
+      host: "github.acme.com",
+      code: "WDJB-MJHT",
+      url: "https://github.acme.com/login/device",
+    });
+    await dispatch({ t: "github-cancel" }, ctx, services);
+    // the name becomes gh's `--hostname`: the shell reduces what was typed, and anything it did
+    // not reduce is refused before a handler sees it
+    for (const host of [
+      "github.acme.com:8443",
+      "https://github.acme.com",
+      "GitHub.Acme.com",
+      "gist.github.com",
+      "-x",
+      "",
+    ]) {
+      expect(parseClientMsg({ t: "github-connect", host }).ok).toBe(false);
+      expect(parseClientMsg({ t: "github-signout", host }).ok).toBe(false);
+    }
+    expect(parseClientMsg({ t: "github-connect" }).ok).toBe(true);
+    expect(parseClientMsg({ t: "github-connect", host: "acme.ghe.com" }).ok).toBe(true);
+    expect(parseClientMsg({ t: "github-signout" }).ok).toBe(false);
+    expect(parseClientMsg({ t: "github-signout", host: "github.com" }).ok).toBe(true);
   });
 
   test("a clone becomes a pending project the daemon holds, then a real one", async () => {

@@ -755,16 +755,16 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
 
   // A sign-in waits on a person in a browser for up to a quarter of an hour, so it is a thing the
   // daemon holds and every shell watches (`github` frames), as a clone is: this answers at once.
-  "github-connect"(_msg, _ctx, s) {
-    fireAndForget("github", s.github.connect(), "github sign-in");
+  "github-connect"(msg, _ctx, s) {
+    fireAndForget("github", s.github.connect(msg.host), "github sign-in");
   },
 
   "github-cancel"(_msg, _ctx, s) {
     s.github.cancel();
   },
 
-  async "github-signout"(_msg, _ctx, s) {
-    await s.github.signOut();
+  async "github-signout"(msg, _ctx, s) {
+    await s.github.signOut(msg.host);
   },
 
   "github-read"(_msg, _ctx, s) {

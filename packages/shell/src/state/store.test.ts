@@ -7,6 +7,7 @@ import {
   type AttachmentInput,
   diskKey,
   type GitFileStatus,
+  type GithubState,
   indexKey,
   MANAGED_NONE,
   nextNumbers,
@@ -3345,8 +3346,11 @@ describe("new-project view", () => {
   test("where the machine stands with GitHub follows the daemon's frames", () => {
     const s = run([]);
     expect(s.github).toBeNull();
-    const code = { kind: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" } as const;
-    expect(reducer(s, server({ t: "github", github: code })).github).toEqual(code);
+    const github: GithubState = {
+      accounts: [{ host: "github.com", login: "octocat", name: null, email: "1+octocat@users.noreply.github.com" }],
+      signIn: { kind: "code", host: "github.acme.com", code: "WDJB-MJHT", url: "https://github.acme.com/login/device" },
+    };
+    expect(reducer(s, server({ t: "github", github })).github).toEqual(github);
   });
 
   test("what was described is sent once, by the composer of the row it moved to", () => {

@@ -19,7 +19,7 @@ describe("the settings menu", () => {
         blackGround: false,
         frame: "desk",
         keepAwake: null,
-        github: { kind: "out" },
+        github: { accounts: [], signIn: null },
       },
       { sock: null, dispatch: () => {} },
     );
@@ -99,12 +99,21 @@ describe("the settings menu", () => {
         .filter(isItem)
         .find((i) => i.id === "github");
     expect(row(null)).toBeUndefined();
-    expect(row({ kind: "out" })?.detail).toBe("not connected");
-    expect(row({ kind: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" })?.detail).toBe(
-      "not connected",
-    );
-    const signedIn = row({ kind: "in", login: "octocat", name: null, email: "1+octocat@users.noreply.github.com" });
+    const octocat = { host: "github.com", login: "octocat", name: null, email: "1+octocat@users.noreply.github.com" };
+    const work = { host: "github.acme.com", login: "ada", name: null, email: null };
+    expect(row({ accounts: [], signIn: null })?.detail).toBe("not connected");
+    // a sign-in under way is not an account yet
+    const code = {
+      kind: "code",
+      host: "github.com",
+      code: "WDJB-MJHT",
+      url: "https://github.com/login/device",
+    } as const;
+    expect(row({ accounts: [], signIn: code })?.detail).toBe("not connected");
+    const signedIn = row({ accounts: [octocat], signIn: null });
     expect(signedIn?.detail).toBe("octocat");
+    // a second host is counted, not named
+    expect(row({ accounts: [octocat, work], signIn: null })?.detail).toBe("octocat +1");
     // the sign-in is in the name and email panel, under the fields it fills
     signedIn?.onClick();
     expect(dispatched).toEqual([{ a: "open", overlay: { kind: "git-identity" } }]);

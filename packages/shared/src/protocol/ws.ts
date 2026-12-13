@@ -10,6 +10,7 @@ import { cachePathReason } from "../cache.ts";
 import { previewProc, runFrom, runPaths, runRemotes, runStill, runView } from "../config.ts";
 import type { PairedMachine, Remote, TailscaleReadiness } from "../daemon.ts";
 import { MAX_DURATION_MS, MAX_STOP_MS, MIN_DURATION_MS, MIN_STOP_MS, parseDuration } from "../duration.ts";
+import { githubHost } from "../gh.ts";
 import type { Knock } from "../knock.ts";
 import type { ManagedView } from "../managed.ts";
 import type {
@@ -436,6 +437,12 @@ const relPath = z.string().min(1).max(4096);
 const sha = z.string().regex(/^[0-9a-f]{4,40}$/);
 /** a request the shell pairs with its answer, which echoes it */
 const seq = z.number().int().min(0);
+/** A GitHub host by name, already in the form `githubHost` gives: the shell reduces what was
+ * typed before it sends. It becomes gh's `--hostname`, so nothing but a host name passes. */
+const ghHost = z
+  .string()
+  .max(253)
+  .refine((h) => githubHost(h) === h, { message: "not a GitHub host's name" });
 /** a chat message */
 const prose = z.string().max(MESSAGE_MAX_CHARS);
 /** what rides behind a message out of the transcript, paragraph by paragraph: the page under the
@@ -1031,11 +1038,11 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
   z.object({ t: z.literal("read-git-identity") }),
   /** Sign this machine in to GitHub through the GitHub CLI, which the daemon downloads when the
    * machine has none. Answered at once; every step after it is a `github` frame to every shell. */
-  z.object({ t: z.literal("github-connect") }),
+  z.object({ t: z.literal("github-connect"), host: ghHost.optional() }),
   /** stop a sign-in that is waiting on its code */
   z.object({ t: z.literal("github-cancel") }),
   /** sign the GitHub CLI out of the account it holds on this machine */
-  z.object({ t: z.literal("github-signout") }),
+  z.object({ t: z.literal("github-signout"), host: ghHost }),
   /** the panel that shows the account was opened: ask who is signed in, if that was not asked lately */
   z.object({ t: z.literal("github-read") }),
   /** take back a project toyon made (`RepoInfo.made`) that is still exactly as it was made: forget it

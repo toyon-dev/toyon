@@ -373,23 +373,42 @@ export interface PendingRepo {
   error?: string;
 }
 
+/** An account the GitHub CLI is signed in to on this machine: github.com's, or one on a
+ * company's own GitHub (an Enterprise server, a `ghe.com` tenant). One a host. */
+export interface GithubAccount {
+  /** the host as gh names it: `github.com`, `github.acme.com` */
+  host: string;
+  login: string;
+  /** null for an account that has set none, and for one the host could not be asked about */
+  name: string | null;
+  /** The address to commit under, where one can be told: the one the account shows on its
+   * profile, and for a github.com account that shows none, its private commit address
+   * (`noreplyEmail`). Null on any other host for an account that shows none: only github.com
+   * gives every account an address of its own. */
+  email: string | null;
+}
+
+/** A sign-in to one host, as far as it has got. Every step names its host, since the row shows
+ * it under the accounts of the others. */
+export type GithubSignIn =
+  /** this machine had no `gh`, and the daemon is downloading one; `mb` is its size, about */
+  | { kind: "fetching"; host: string; mb: number }
+  /** `gh` is asking the host for a code */
+  | { kind: "starting"; host: string }
+  /** the code to type at `url`, which is always the device page of `host` itself */
+  | { kind: "code"; host: string; code: string; url: string }
+  /** it did not finish, in words for the person */
+  | { kind: "failed"; host: string; why: string };
+
 /** Where this machine stands with GitHub, as the name and email panel shows it. The sign-in is
  * the GitHub CLI's own, held by the daemon so every shell sees one state and closing a panel
  * ends nothing. */
-export type GithubState =
-  /** nobody is signed in, or there is no `gh` here yet */
-  | { kind: "out" }
-  /** this machine had no `gh`, and the daemon is downloading one; `mb` is its size, about */
-  | { kind: "fetching"; mb: number }
-  /** `gh` is asking GitHub for a code */
-  | { kind: "starting" }
-  /** the code to type at `url`, which is always a page on github.com */
-  | { kind: "code"; code: string; url: string }
-  /** signed in. `email` is the address the account shows on its profile, or its private commit
-   * address (`noreplyEmail`) when it shows none; `name` is null for an account that has set none */
-  | { kind: "in"; login: string; name: string | null; email: string }
-  /** the last sign-in did not finish, in words for the person */
-  | { kind: "failed"; why: string };
+export interface GithubState {
+  /** github.com's first, then by host */
+  accounts: GithubAccount[];
+  /** the one sign-in under way, or the last one's failure; null between them */
+  signIn: GithubSignIn | null;
+}
 
 export type WorktreeKind = "main" | "worktree" | "spare";
 

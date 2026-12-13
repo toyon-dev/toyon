@@ -6,7 +6,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { APP_BUNDLE_ID, appBundleOf, DAEMON_FILES, GITHUB_HOST, LSREGISTER } from "@toyon/shared";
+import { APP_BUNDLE_ID, appBundleOf, DAEMON_FILES, LSREGISTER } from "@toyon/shared";
 import { bundleCommand, linkDirs, ownLinks, pathDirs } from "@toyon/shared/cli-link";
 import { gitBinary, isStub, stubbed } from "@toyon/shared/tool-path";
 import { alive, health, home, readPid } from "./daemon.ts";
@@ -56,23 +56,25 @@ async function gitOut(...args: string[]): Promise<string | null> {
   }
 }
 
-/** where git's global config names its way in to GitHub: the two keys `gh auth setup-git` writes */
-const GH_HELPER_KEYS = [`credential.https://${GITHUB_HOST}.helper`, `credential.https://gist.${GITHUB_HOST}.helper`];
+/** every credential helper in git's global config that is set for one address, as
+ * `git config -z --get-regexp` prints them */
+const GH_HELPERS = ["config", "--global", "-z", "--get-regexp", "^credential\\..*\\.helper$"];
 
 /** The global git settings that name the gh inside Toyon's home: what a sign-in from Toyon wrote
- * on a machine it fetched gh for. They go with the home, since a setting that names a program
- * no longer there fails every push to GitHub. A setting that names any other gh is the person's
- * own and is left. `read` answers what git holds for a key, or null. */
-export async function ghHelperKeys(
-  read: (key: string) => Promise<string | null>,
-  toyonHome: string = home,
-): Promise<string[]> {
+ * on a machine it fetched gh for, one for each GitHub host signed in to (and gists beside
+ * github.com). They go with the home, since a setting that names a program no longer there fails
+ * every push to that host. A setting that names any other gh is the person's own and is left.
+ *
+ * `listing` is git's `-z` output: records ending in a NUL, each a key, a newline and its value.
+ * gh writes a key twice, a blank value and then its own, so a key is answered once. */
+export function ghHelperKeys(listing: string | null, toyonHome: string = home): string[] {
   const fetched = join(toyonHome, "bin", "gh");
-  const keys: string[] = [];
-  for (const key of GH_HELPER_KEYS) {
-    if ((await read(key))?.includes(fetched)) keys.push(key);
+  const keys = new Set<string>();
+  for (const record of (listing ?? "").split("\0")) {
+    const at = record.indexOf("\n");
+    if (at !== -1 && record.slice(at + 1).includes(fetched)) keys.add(record.slice(0, at));
   }
-  return keys;
+  return [...keys];
 }
 
 export async function uninstall(opts: { yes: boolean }): Promise<number> {
@@ -84,7 +86,7 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
   const helper = join(home, DAEMON_FILES.helper);
   const links = commandLinks();
   const branches = worktrees.map((w) => w.branch).filter((b): b is string => !!b && b.startsWith("toyon/"));
-  const helperKeys = await ghHelperKeys((key) => gitOut("config", "--global", "--get-all", key));
+  const helperKeys = ghHelperKeys(await gitOut(...GH_HELPERS));
 
   console.log("toyon uninstall removes:");
   console.log(
@@ -97,8 +99,8 @@ export async function uninstall(opts: { yes: boolean }): Promise<number> {
   if (existsSync(helper)) console.log(`  ${helper}  (the hidden helper that starts Toyon from the Dock app)`);
   for (const path of links) console.log(`  ${path}  (the toyon command: a link into the app)`);
   if (helperKeys.length > 0) {
-    const count = helperKeys.length === 1 ? "one setting" : "two settings";
-    console.log(`  git's sign-in for github.com  (${count} in your global git config that point into ${home})`);
+    const count = helperKeys.length === 1 ? "1 setting" : `${helperKeys.length} settings`;
+    console.log(`  git's sign-in for GitHub  (${count} in your global git config that point into ${home})`);
   }
   console.log("and stops the daemon if it is running.");
   const kept = [

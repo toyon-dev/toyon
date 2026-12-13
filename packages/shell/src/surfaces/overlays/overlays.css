@@ -77,17 +77,6 @@
       padding: 12px 24px 12px;
     }
   }
-  /* a chip holding a list (the project's processes) gives way before its column does: on a line
-   of its own the chip shrinks and its label truncates, so a sixth process never widens the card */
-  .keys-chip {
-    min-width: 0;
-  }
-  .keys-v {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   /* every row on the list row height, with no vertical padding of its own: a row holding a chip and
    a row holding only text differ by the chip's box otherwise, and the cards read as unevenly spaced.
    A row is its name and its value, and neither breaks: the name is read as one word, and the

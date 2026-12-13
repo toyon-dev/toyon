@@ -115,7 +115,7 @@ export function githubLine(status: GhStatus, platform: NodeJS.Platform = process
     return line(
       true,
       "github",
-      `gh is not installed, so the pull request land route pushes and leaves the pull request to you; \`${install}\`, then \`gh auth login\``,
+      `gh is not installed, so the pull request land route pushes and leaves the pull request to you; connect GitHub from Toyon's command palette, or \`${install}\`, then \`gh auth login\``,
     );
   }
   if (status.kind === "signedOut") {

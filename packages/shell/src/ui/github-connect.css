@@ -1,0 +1,34 @@
+/* GithubConnect: the row under git's name and email that signs this machine in to GitHub. */
+@layer tokens, base, surfaces;
+@layer base {
+  .github-connect {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+  }
+  /* one line of the row: a sentence with the controls that answer it, which wraps as a sentence
+     does on a phone */
+  .github-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-width: 0;
+  }
+  .github-line,
+  .github-quiet {
+    margin: 0;
+  }
+  /* What stands beside the row's own sentence: the words that take the sign-in back, and the
+     lines that say what is downloading and what a new account has to do first. A tier down from
+     the sentence and no further: on a panel's ground the hint tier is under 2:1, which is too
+     faint for a word that is pressed or a line that has to be read to get in. */
+  .github-quiet {
+    color: var(--text1);
+  }
+  /* the code is typed into another page: one press takes all of it and nothing beside it */
+  .github-code {
+    user-select: all;
+  }
+}

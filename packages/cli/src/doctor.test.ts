@@ -88,6 +88,7 @@ describe("githubLine", () => {
     expect(mac.ok).toBe(true);
     expect(mac.label).toBe("github");
     expect(mac.detail).toContain("leaves the pull request to you");
+    expect(mac.detail).toContain("connect GitHub from Toyon's command palette");
     expect(mac.detail).toContain("`brew install gh`");
     expect(mac.detail).toContain("`gh auth login`");
     expect(githubLine({ kind: "missing" }, "linux").detail).toContain("`sudo apt install gh`");

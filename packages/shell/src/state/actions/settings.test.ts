@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentInfo, Theme } from "@toyon/shared";
+import type { AgentInfo, GithubState, Theme } from "@toyon/shared";
 import { isItem } from "../../ui/menu.ts";
 import { settingsItems } from "./settings.ts";
 
@@ -19,6 +19,7 @@ describe("the settings menu", () => {
         blackGround: false,
         frame: "desk",
         keepAwake: null,
+        github: { kind: "out" },
       },
       { sock: null, dispatch: () => {} },
     );
@@ -34,6 +35,7 @@ describe("the settings menu", () => {
       "chat side [left]",
       "|",
       "git name and email…",
+      "GitHub… [not connected]",
       "|",
       "theme: import a VS Code theme…",
       "theme: rescan editor themes",
@@ -46,7 +48,7 @@ describe("the settings menu", () => {
         .filter(isItem)
         .filter((i) => i.sub)
         .map((i) => i.id),
-    ).toEqual(["theme", "appearance", "agent", "git-identity", "theme-dark", "theme-light"]);
+    ).toEqual(["theme", "appearance", "agent", "git-identity", "github", "theme-dark", "theme-light"]);
   });
 
   test("the keep-awake line shows where the daemon has it, naming the current value", () => {
@@ -63,6 +65,7 @@ describe("the settings menu", () => {
           blackGround: false,
           frame: "desk",
           keepAwake,
+          github: null,
         },
         { sock: null, dispatch: () => {} },
       )
@@ -72,6 +75,39 @@ describe("the settings menu", () => {
     expect(row("use")?.detail).toBe("while in use");
     expect(row("always")?.detail).toBe("always");
     expect(row("off")?.detail).toBe("off");
+  });
+
+  test("the GitHub line names the account, and is not there where the daemon offers no sign-in", () => {
+    const dispatched: unknown[] = [];
+    const row = (github: GithubState | null) =>
+      settingsItems(
+        {
+          themePrefs: { mode: "system", dark: "t-dark", light: "t-light" },
+          themes: [],
+          systemDark: true,
+          daylight: null,
+          agents: [],
+          defaultAgent: "claude",
+          chatSide: "left",
+          blackGround: false,
+          frame: "desk",
+          keepAwake: null,
+          github,
+        },
+        { sock: null, dispatch: (a) => dispatched.push(a) },
+      )
+        .filter(isItem)
+        .find((i) => i.id === "github");
+    expect(row(null)).toBeUndefined();
+    expect(row({ kind: "out" })?.detail).toBe("not connected");
+    expect(row({ kind: "code", code: "WDJB-MJHT", url: "https://github.com/login/device" })?.detail).toBe(
+      "not connected",
+    );
+    const signedIn = row({ kind: "in", login: "octocat", name: null, email: "1+octocat@users.noreply.github.com" });
+    expect(signedIn?.detail).toBe("octocat");
+    // the sign-in is in the name and email panel, under the fields it fills
+    signedIn?.onClick();
+    expect(dispatched).toEqual([{ a: "open", overlay: { kind: "git-identity" } }]);
   });
 
   test("the OLED black line is the phone's alone, beside the chat side, and flips on press", () => {
@@ -89,6 +125,7 @@ describe("the settings menu", () => {
           blackGround,
           frame,
           keepAwake: null,
+          github: null,
         },
         { sock: null, dispatch: (a) => dispatched.push(a) },
       ).filter(isItem);

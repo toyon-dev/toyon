@@ -184,6 +184,7 @@ export type CommandState = Pick<
   | "chatSide"
   | "blackGround"
   | "keepAwake"
+  | "github"
   | "railOpen"
   | "themePrefs"
   | "themes"
@@ -224,6 +225,7 @@ export function useCommands(): Command[] {
   const chatSide = useStore((s) => s.chatSide);
   const blackGround = useStore((s) => s.blackGround);
   const keepAwake = useStore((s) => s.keepAwake);
+  const github = useStore((s) => s.github);
   const railOpen = useStore((s) => s.railOpen);
   const themePrefs = useStore((s) => s.themePrefs);
   const themes = useStore((s) => s.themes);
@@ -254,6 +256,7 @@ export function useCommands(): Command[] {
       chatSide,
       blackGround,
       keepAwake,
+      github,
       railOpen,
       themePrefs,
       themes,
@@ -304,6 +307,7 @@ export function useCommands(): Command[] {
     chatSide,
     blackGround,
     keepAwake,
+    github,
     railOpen,
     themePrefs,
     themes,

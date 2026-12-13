@@ -102,7 +102,7 @@ With `mergeWith`, one `land` press commits, pushes the branch, opens the pull re
 - The copy shows as landed once GitHub reports the pull request merged.
 - `method` is not used. The command decides how the commits arrive.
 
-The `pr` route needs the `gh` CLI, signed in. Without it, Toyon still pushes the branch and you open the pull request yourself. `toyon doctor` reports whether `gh` is installed and signed in.
+The `pr` route needs the `gh` CLI, signed in. To install it and sign in, use "GitHub…" in the command palette. Without it, Toyon still pushes the branch and you open the pull request yourself. `toyon doctor` reports whether `gh` is installed and signed in.
 
 With a merge queue, landing adds the pull request to the queue. The copy shows as landed once the queue merges it.
 

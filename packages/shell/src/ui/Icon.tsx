@@ -63,6 +63,7 @@ export type IconName =
   | "devices"
   | "cube"
   | "alert"
+  | "github"
   | "dot";
 
 const ICON_PATHS: Record<IconName, string> = {
@@ -223,6 +224,11 @@ const ICON_PATHS: Record<IconName, string> = {
   // and the point are each a sliver traced all the way round, which the stroke fills to 2px: the
   // mass of the lock and the swap beside it, with no stroke width of its own.
   alert: "M7.65 3.1v5.8h.7V3.1z M7.65 12.3h.7v.3h-.7z",
+  // GitHub's mark as an outline at the set's stroke: the head with its two ears, the neck down to
+  // the box's floor, and the tail off its left side. The mark itself is a filled silhouette, which
+  // beside these would be the one solid glyph in a row of line drawings.
+  github:
+    "M6.3 13.8v-2.9C4.2 10.5 3 9.3 3 7.4c0-1.1.3-2 .9-2.8-.3-.8-.3-1.5-.2-2.2 0 0 .9-.1 2.4.9a7.4 7.4 0 0 1 3.8 0c1.5-1 2.4-.9 2.4-.9.1.7.1 1.4-.2 2.2.6.8.9 1.7.9 2.8 0 1.9-1.2 3.1-3.3 3.5v2.9 M6.3 12.2c-1.5.4-2.1-.3-3-.9",
   // a step that happened under a name we cannot read: a marker, deliberately without a meaning
   dot: "M8 4.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 1 0 0-6.8z",
 };

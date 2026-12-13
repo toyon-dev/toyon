@@ -2,10 +2,9 @@ import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useState } 
 import { copyText } from "../../state/actions/deps.ts";
 import { useTouch } from "../../state/selectors.ts";
 import { IconButton } from "../../ui/Button.tsx";
+import { COPIED_MS } from "../../ui/hooks.ts";
 import { blockText } from "./codeBlock.ts";
 
-/** how long the control reads as done before it offers the copy again */
-const COPIED_MS = 1500;
 /** the control's distance from the block's top and right edges */
 const INSET = 4;
 /** a fenced block: rendered markdown's, or the one the ask's band holds when the band itself is

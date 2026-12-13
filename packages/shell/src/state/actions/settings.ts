@@ -41,6 +41,7 @@ export type SettingsState = Pick<
   | "blackGround"
   | "frame"
   | "keepAwake"
+  | "github"
 >;
 
 /** What the settings card holds, as a list: the gear's right-click and the palette's settings
@@ -134,6 +135,20 @@ export function settingsItems(s: SettingsState, { sock, dispatch }: Deps): MenuE
         sub: true,
         onClick: () => dispatch({ a: "open", overlay: { kind: "git-identity" } }),
       },
+      // The sign-in lives in that same panel, under the two fields it fills. It has a line of its
+      // own because someone looking for GitHub types "github", which the line above does not hold.
+      // Only where the daemon offers it.
+      ...(s.github
+        ? [
+            {
+              id: "github",
+              label: "GitHub…",
+              detail: s.github.kind === "in" ? s.github.login : "not connected",
+              sub: true,
+              onClick: () => dispatch({ a: "open", overlay: { kind: "git-identity" } }),
+            },
+          ]
+        : []),
     ],
     [
       {

@@ -494,6 +494,9 @@ export function useLiveHtml(ref: RefObject<HTMLElement | null>, html: string) {
   }, [ref, html]);
 }
 
+/** how long a copy control reads as done before it offers the copy again */
+export const COPIED_MS = 1500;
+
 /** Run `fn` when `deps` change (and once on mount), reading whatever is current at that moment.
  * An effect keyed on the signal it answers, which the exhaustive-dependencies rule cannot express:
  * listing everything the body reads would run it on updates it does not answer to. The commit box

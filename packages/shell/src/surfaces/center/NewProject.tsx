@@ -3,11 +3,13 @@ import { useEffect, useState } from "react";
 import { machineChoices, moveNewProject } from "../../state/actions/machine.ts";
 import { initProject, openProject } from "../../state/actions/project.ts";
 import { useDispatch, useMachine, useMachines, useOtherMachines, useSock, useStore } from "../../state/context.tsx";
+import { filled, useGithubRow } from "../../state/github.ts";
 import { useLocalField } from "../../state/selectors.ts";
 import { NEW_PROJECT_BOX, type NewProjectState } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { Field } from "../../ui/Field.tsx";
 import { Float } from "../../ui/Float.tsx";
+import { GithubConnect, type GithubConnectProps } from "../../ui/GithubConnect.tsx";
 import { useOnChange } from "../../ui/hooks.ts";
 import { IdentityFields } from "../../ui/IdentityFields.tsx";
 import { useContextMenu } from "../../ui/menu.ts";
@@ -67,6 +69,9 @@ export function NewProject({ project }: { project: NewProjectState }) {
   const attached = useLocalField(NEW_PROJECT_BOX, "attachments").length > 0;
   const [identity, setIdentity] = useState({ name: person ?? "", email: "" });
   const [panel, setPanel] = useState<"identity" | "name" | null>(null);
+  // held by the page and not by the panel: a sign-in ends in a browser, usually with the panel
+  // shut, and what it fills is what this page sends when the project is made
+  const github = useGithubRow(panel === "identity", (account) => setIdentity((was) => filled(was, account)));
   /** a folder picked as the location that is already a project */
   const [existing, setExisting] = useState<string | null>(null);
   /** what is known of the folders asked about so far, by path: the answer to one question is the
@@ -291,6 +296,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
                 <IdentityPanel
                   identity={identity}
                   disabled={!editing}
+                  github={github}
                   onChange={setIdentity}
                   onClose={close}
                   onKey={closeOn}
@@ -313,6 +319,7 @@ export function NewProject({ project }: { project: NewProjectState }) {
             <IdentityPanel
               identity={identity}
               disabled={!editing}
+              github={github}
               onChange={setIdentity}
               onClose={close}
               onKey={closeOn}
@@ -341,16 +348,20 @@ export function NewProject({ project }: { project: NewProjectState }) {
   );
 }
 
-/** git's name and email, behind the name the page greets by: both may stay blank */
+/** git's name and email, behind the name the page greets by: both may stay blank, and a GitHub
+ * account fills both */
 function IdentityPanel({
   identity,
   disabled,
+  github,
   onChange,
   onClose,
   onKey,
 }: {
   identity: { name: string; email: string };
   disabled: boolean;
+  /** the GitHub row; null where the daemon does not offer the sign-in */
+  github: GithubConnectProps | null;
   onChange: (v: { name: string; email: string }) => void;
   onClose: () => void;
   onKey: (e: KeyboardEvent) => void;
@@ -365,6 +376,7 @@ function IdentityPanel({
         onChange={onChange}
         onEnter={onClose}
       />
+      {github && <GithubConnect {...github} disabled={disabled} />}
     </Float>
   );
 }

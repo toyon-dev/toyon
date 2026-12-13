@@ -7,9 +7,11 @@
 // stays across processes until a full suite has run the other way, and this wrapper is also what
 // holds the machine slot.
 
-import { availableParallelism } from "node:os";
-import { resolve } from "node:path";
-import { holdMachineSlot } from "./slot.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { holdMachineSlot, MACHINE_DIR } from "./slot.ts";
+import { foldTimings, readTimings, writeTimings } from "./timings.ts";
 
 // One shard for every two cores, eight at most. The git fixtures are all spawns, and more test
 // processes than the machine can serve make every fixed wait in the suite miss: a three-core CI
@@ -25,8 +27,24 @@ if (!args.some((arg) => arg.startsWith("--timeout"))) args.unshift("--timeout", 
 // queued behind the machine's other runs; inside `check` the slot is already held
 await holdMachineSlot("test");
 
+// Bun deals the files to the shards by what each took on the last run, kept in one file for the
+// machine: every worktree's test paths are the same, so each learns from the others' runs. The
+// shards all read one copy, taken before any starts. Shards that read different times deal
+// differently, and a file can then fall to none of them; the kept file can change under a run,
+// since a second run on the machine saves when it ends. Each shard writes a file of its own,
+// which Bun fills with the files that shard ran.
+const TIMINGS = join(MACHINE_DIR, "timings.json");
+const scratch = mkdtempSync(join(tmpdir(), "toyon-test-"));
+process.on("exit", () => rmSync(scratch, { recursive: true, force: true }));
+const known = readTimings(TIMINGS);
+const copy = join(scratch, "known.json");
+if (known) writeTimings(copy, known);
+const ranFile = (i: number) => join(scratch, `shard-${i}.json`);
+
 const runs = Array.from({ length: SHARDS }, async (_, i) => {
-  const proc = Bun.spawn([process.execPath, "test", `--shard=${i + 1}/${SHARDS}`, ...args], {
+  // the update goes to the first file named, the shard's own
+  const timings = [`--timings=${ranFile(i)}`, ...(known ? [`--timings=${copy}`] : []), "--update-timings"];
+  const proc = Bun.spawn([process.execPath, "test", `--shard=${i + 1}/${SHARDS}`, ...timings, ...args], {
     cwd: root,
     stdout: "pipe",
     stderr: "pipe",
@@ -43,6 +61,12 @@ const runs = Array.from({ length: SHARDS }, async (_, i) => {
 });
 
 const failed = (await Promise.all(runs)).filter((code) => code !== 0).length;
+// laid over the kept file as it is now, not as it was read: a run that ended meanwhile keeps its times
+const next = foldTimings(
+  readTimings(TIMINGS),
+  runs.map((_, i) => readTimings(ranFile(i))),
+);
+if (next) writeTimings(TIMINGS, next);
 if (failed) console.error(`${failed} of ${SHARDS} test shards failed`);
 // an exit code, not process.exit: a write to a pipe is still draining when a shard's output is
 // large, and exit would cut it off right where a failure is printed

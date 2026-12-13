@@ -13,6 +13,9 @@ import { closeSync, mkdirSync, openSync, statSync, unlinkSync, utimesSync } from
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+/** what the gate keeps for the whole machine, whichever worktree or shell runs it */
+export const MACHINE_DIR = join(homedir(), ".cache", "toyon-check");
+
 const STALE_MS = 30_000;
 const POLL_MS = 1_000;
 /** the gate's steps start each other (`check` runs `test`): set in the env of a child of a run that
@@ -64,7 +67,7 @@ export async function holdMachineSlot(name: string): Promise<void> {
   }
   const max = Number(process.env.TOYON_CHECK_SLOTS) || 2;
   const release = await takeSlot({
-    dir: join(homedir(), ".cache", "toyon-check"),
+    dir: MACHINE_DIR,
     max,
     onWait: () => console.error(`${name}: waiting for a slot; this machine runs ${max} at a time`),
   });

@@ -2322,6 +2322,21 @@ describe("handlers", () => {
     });
   });
 
+  test("read-git-identity answers the asking shell with what git holds, empty where it holds none", async () => {
+    const { services, ctx, replies } = make();
+    await withGitConfig("[commit]\n\tgpgsign = false\n", async () => {
+      await dispatch({ t: "read-git-identity" }, ctx, services);
+      expect(lastOf(replies, "git-identity-held")).toEqual({ t: "git-identity-held", name: "", email: "" });
+      await dispatch({ t: "set-git-identity", name: "Ada", email: "ada@example.com" }, ctx, services);
+      await dispatch({ t: "read-git-identity" }, ctx, services);
+      expect(lastOf(replies, "git-identity-held")).toEqual({
+        t: "git-identity-held",
+        name: "Ada",
+        email: "ada@example.com",
+      });
+    });
+  });
+
   test("a GitHub sign-in is the daemon's to hold: the message is answered while it waits on its code", async () => {
     const { services, ctx } = make();
     let told = 0;

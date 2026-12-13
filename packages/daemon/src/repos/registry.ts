@@ -49,6 +49,7 @@ import {
   type Plan,
   planInPlace,
   planProject,
+  readGitIdentity,
   setGitIdentity,
   unmakeProject,
 } from "./create.ts";
@@ -194,6 +195,12 @@ export class RepoRegistry {
   gitIdentity(): Promise<boolean> {
     this.identity ??= hasGitIdentity(homedir());
     return this.identity;
+  }
+
+  /** The name and email git holds outside any project, which are the ones the shell's panel
+   * changes. Read each time: a terminal changes them too, and the panel is opened to see them. */
+  heldIdentity(): Promise<GitIdentity> {
+    return readGitIdentity(homedir());
   }
 
   /** the name the first-run page greets, when the account has one */

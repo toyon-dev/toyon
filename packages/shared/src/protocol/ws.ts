@@ -226,6 +226,10 @@ export type ServerMsg =
   | { t: "folder-chosen"; folder: ChosenFolder | null }
   /** git's name and email were set from a shell (`set-git-identity`): hello's `gitIdentity`, now */
   | { t: "git-identity"; known: boolean }
+  /** the answer to `read-git-identity`: the name and email git holds for every project, each
+   * empty when git has none. Sent to the shell that asked, when it opens the place they are
+   * changed: a shell that never opens it is never told them. */
+  | { t: "git-identity-held"; name: string; email: string }
   /** hello's `github`, now: a sign-in moved a step, finished, failed or was taken back */
   | { t: "github"; github: GithubState }
   /** One array, owned and found rows alike: take-over turns a row owned, and were the two kinds
@@ -1022,6 +1026,9 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
     name: z.string().trim().min(1).max(200),
     email: z.string().trim().min(1).max(254),
   }),
+  /** the panel that changes git's name and email was opened: what does git hold now. Answered
+   * with `git-identity-held`. */
+  z.object({ t: z.literal("read-git-identity") }),
   /** Sign this machine in to GitHub through the GitHub CLI, which the daemon downloads when the
    * machine has none. Answered at once; every step after it is a `github` frame to every shell. */
   z.object({ t: z.literal("github-connect") }),

@@ -1091,6 +1091,11 @@ export interface State {
   handed: PairedMachine[];
   /** hello's `gitIdentity`: git can commit without asking, so the new-project view need not */
   gitIdentity: boolean;
+  /** the name and email git holds for every project, as the daemon last answered
+   * `read-git-identity`: what the panel that changes them starts from, and what the settings
+   * card names. Null until asked, and again once they change, since the frame that says so
+   * carries no values: whatever shows them asks when it opens. */
+  gitHeld: { name: string; email: string } | null;
   /** hello's `person`: the name on the account the daemon runs as, which the first project's page
    * greets; null when the machine gave none */
   person: string | null;
@@ -1312,6 +1317,7 @@ export function initialState(opts: InitialOpts): State {
     handed: [],
     // the page never shows before hello, which is what says otherwise
     gitIdentity: true,
+    gitHeld: null,
     person: null,
     github: null,
     self: null,
@@ -4111,7 +4117,9 @@ function onServer(s: State, msg: StoreServerMsg): State {
       }));
     }
     case "git-identity":
-      return { ...s, gitIdentity: msg.known };
+      return { ...s, gitIdentity: msg.known, gitHeld: null };
+    case "git-identity-held":
+      return { ...s, gitHeld: { name: msg.name, email: msg.email } };
     case "github":
       return { ...s, github: msg.github };
     default: {

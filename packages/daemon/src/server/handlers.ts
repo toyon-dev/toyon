@@ -749,6 +749,10 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
     await s.repos.setIdentity({ name: msg.name, email: msg.email });
   },
 
+  async "read-git-identity"(_msg, ctx, s) {
+    ctx.reply({ t: "git-identity-held", ...(await s.repos.heldIdentity()) });
+  },
+
   // A sign-in waits on a person in a browser for up to a quarter of an hour, so it is a thing the
   // daemon holds and every shell watches (`github` frames), as a clone is: this answers at once.
   "github-connect"(_msg, _ctx, s) {

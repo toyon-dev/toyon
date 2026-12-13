@@ -3333,6 +3333,15 @@ describe("new-project view", () => {
     expect(localOf(s, NEW_PROJECT_BOX).draft).toBe("");
   });
 
+  test("what git holds is kept as the daemon answered, and dropped when it changes", () => {
+    let s = run([]);
+    expect(s.gitHeld).toBeNull();
+    s = reducer(s, server({ t: "git-identity-held", name: "Ada", email: "ada@example.com" }));
+    expect(s.gitHeld).toEqual({ name: "Ada", email: "ada@example.com" });
+    // the frame that says the pair changed carries no values: whatever shows them asks again
+    expect(reducer(s, server({ t: "git-identity", known: true })).gitHeld).toBeNull();
+  });
+
   test("where the machine stands with GitHub follows the daemon's frames", () => {
     const s = run([]);
     expect(s.github).toBeNull();

@@ -260,13 +260,20 @@ export async function unmakeProject(dir: string, made: "folder" | "git"): Promis
   }
 }
 
-/** which of the two git's config does not hold, from wherever its config puts them */
-export async function missingIdentity(cwd: string): Promise<{ name: boolean; email: boolean }> {
+/** the name and email git would commit with in `cwd`, from wherever its config puts them; each
+ * is empty where git holds none */
+export async function readGitIdentity(cwd: string): Promise<GitIdentity> {
   const [email, name] = await Promise.all([
     git(cwd, "config", "--get", "user.email"),
     git(cwd, "config", "--get", "user.name"),
   ]);
-  return { name: !name.out, email: !email.out };
+  return { name: name.out, email: email.out };
+}
+
+/** which of the two git's config does not hold, from wherever its config puts them */
+export async function missingIdentity(cwd: string): Promise<{ name: boolean; email: boolean }> {
+  const held = await readGitIdentity(cwd);
+  return { name: !held.name, email: !held.email };
 }
 
 /** git has a name and an email to commit with, from wherever its config puts them */

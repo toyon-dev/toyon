@@ -380,14 +380,14 @@ export class WorktreeProcs {
       mp.state.host = host;
       mp.state.status = "running";
       mp.state.detail =
-        `ignoring $PORT: listening on :${found.port}, not the :${port} Toyon assigned. The preview follows ` +
+        `Ignoring $PORT: listening on :${found.port}, not the :${port} Toyon assigned. The preview follows ` +
         `:${found.port} for now; add the tool's port flag (vite: --port $PORT --strictPort) to the command ` +
         "so two worktrees do not fight over one port.";
     } else {
       const waited = ((this.opts.pollAttempts ?? POLL_ATTEMPTS) * POLL_INTERVAL_MS) / 1000;
       mp.state.status = "unreachable";
       mp.state.detail =
-        `nothing listening on :${port} after ${waited}s, and the process bound no other port. ` +
+        `Nothing listening on :${port} after ${waited}s, and the process bound no other port. ` +
         "The command has to run in the foreground and listen on $PORT.";
     }
     this.onProc({ ...mp.state });

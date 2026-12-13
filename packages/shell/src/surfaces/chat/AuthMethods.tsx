@@ -96,8 +96,8 @@ export function AuthMethods({ item, worktreeId }: { item: Extract<ChatItem, { ki
       {!item.done && loginRunning && (
         <div className="hint auth-hint">
           {item.provider === "aws"
-            ? "the login tab below opens the browser to sign in. Your message sends once you are in."
-            : "paste the code into the login tab below and press Enter; it stays hidden as you paste. Your message sends once you are in."}
+            ? "The login tab below opens the browser to sign in. Your message sends once you are in."
+            : "Paste the code into the login tab below and press Enter; it stays hidden as you paste. Your message sends once you are in."}
         </div>
       )}
       {!item.done && item.refresh && (

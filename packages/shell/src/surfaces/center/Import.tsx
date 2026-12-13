@@ -44,7 +44,7 @@ export function Import({ pending }: { pending: PendingRepo }) {
       {failed ? (
         <p className="import-error">{pending.error}</p>
       ) : (
-        <p className="hint">the whole history is cloned, so worktrees, land and graft all work on it straight away.</p>
+        <p className="hint">The whole history is cloned, so worktrees, land and graft all work on it straight away.</p>
       )}
 
       <div className="status-tail" ref={tail}>

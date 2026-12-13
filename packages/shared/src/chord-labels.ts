@@ -40,12 +40,12 @@ export const CHORD_LABELS: Record<ChordId, ChordLabel> = {
   inspect: { label: "element to code", section: "Preview" },
   zen: { label: "full-bleed preview", section: "Preview" },
   routes: { label: "go to page", section: "Preview" },
-  reload: { label: "reload the preview", section: "Preview" },
+  reload: { label: "reload preview", section: "Preview" },
   // never on the card: they are the browser's own back and forward keys, and the hand already has
   // them; the bar's arrows carry the hint for anyone who wonders
   back: { label: "back in the preview", section: "Preview", hidden: true },
   forward: { label: "forward in the preview", section: "Preview", hidden: true },
-  composer: { label: "chat panel, with the editor's selection", section: "Panels" },
+  composer: { label: "chat panel", section: "Panels" },
   changes: { label: "changes panel", section: "Panels" },
   files: { label: "files panel", section: "Panels" },
   terminal: { label: "terminal", section: "Panels" },
@@ -62,16 +62,17 @@ export const CHORD_LABELS: Record<ChordId, ChordLabel> = {
   worktree: { label: "switch worktree", section: "Worktrees" },
   "wt-prev": { label: "previous worktree", section: "Worktrees", advertise: { key: "Tab", when: "pwa" } },
   "wt-next": { label: "next worktree", section: "Worktrees", advertise: { key: "Tab", when: "pwa" } },
-  // the walk by order above, the walk back through your own order here; forward is the same pair
-  // read the other way, as it is in every browser, and stays off the card like the panel's ⌥←
-  "wt-back": { label: "back to the last worktree viewed", section: "Worktrees" },
-  "wt-forward": { label: "forward through viewed worktrees", section: "Worktrees", hidden: true },
-  "wt-unseen-prev": { label: "previous worktree worth a look", section: "Worktrees", hidden: true },
-  "wt-unseen-next": { label: "next worktree worth a look", section: "Worktrees" },
+  // the walk by order above, the walk through your own order here, in the words Slack gives the
+  // same pair. Both halves are listed: forward is not a second direction of one walk, it only
+  // exists after a step back, so the row for back alone leaves the other key a guess.
+  "wt-back": { label: "back in history", section: "Worktrees" },
+  "wt-forward": { label: "forward in history", section: "Worktrees" },
+  "wt-unseen-prev": { label: "previous unread worktree", section: "Worktrees", hidden: true },
+  "wt-unseen-next": { label: "next unread worktree", section: "Worktrees" },
   "wt-archive": { label: "archive worktree", section: "Worktrees" },
   "mark-unread": { label: "mark worktree unread", section: "Worktrees" },
   project: { label: "open project", section: "Worktrees" },
-  refs: { label: "open a branch or PR", section: "Worktrees" },
+  refs: { label: "open branch or PR", section: "Worktrees" },
 };
 
 /** named keys as they are drawn: KeyboardEvent.key spells the arrows and ⌫ out, and Tab stays a word */

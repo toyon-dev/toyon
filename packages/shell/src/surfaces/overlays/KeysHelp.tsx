@@ -32,8 +32,9 @@ const KEY_SECTIONS = CHORD_SECTIONS.map((title) => ({
  * settings card is the shortcut card's grid: sections in two columns, so the two read as one
  * shape, and a row means what its section says (a row under Accounts is something this machine
  * is signed in to, not a preference). Every row is the machine's: a project's own settings are
- * its setup page, reached from the project. The accounts are the left column, appearance the
- * right. */
+ * its setup page, reached from the project. The preferences are the left column and the accounts
+ * the right: the accounts are the shorter list, and a short right column ends the card where a
+ * short left one leaves a hole under it. */
 export function KeysHelp() {
   const dispatch = useDispatch();
   const sock = useSock();
@@ -61,31 +62,6 @@ export function KeysHelp() {
   return (
     <Overlay bare boxClass="keys-stack" id="keys-help" onClose={() => dispatch({ a: "close" })}>
       <div className="keys-card">
-        <div>
-          {/* What this machine is signed in to, one row each: the agents, and who each is logged
-              in as, so a refused or stale credential is fixable here rather than only in the
-              terminal that wrote it; then GitHub, the account its work is pushed with. Spanning
-              the card put the chips a column away from their names. No default row: which agent,
-              mode and model a new worktree gets is chosen in the box that starts it, and the box
-              remembers. */}
-          <div className="section-title keys-h">Accounts</div>
-          {agents.map((a) => (
-            <AgentRow key={a.id} agent={a} />
-          ))}
-          {/* the last row opens the one panel that holds both the GitHub sign-in and git's name
-              and email, so it is one row; which of the two it names is worked out in gitRow */}
-          <div className="keys-setting">
-            <span className="keys-d">{git.label}</span>
-            <Button
-              variant="field"
-              mono
-              data-tip={git.tip}
-              onClick={() => open({ a: "open", overlay: { kind: "git-identity" } })}
-            >
-              {git.value}
-            </Button>
-          </div>
-        </div>
         <div>
           <div className="section-title keys-h">Appearance</div>
           {/* mode first: the theme row shows the theme resolved for the current mode, so mode is
@@ -124,6 +100,31 @@ export function KeysHelp() {
           )}
           <VersionRow />
           <ManagedHint />
+        </div>
+        <div>
+          {/* What this machine is signed in to, one row each: the agents, and who each is logged
+              in as, so a refused or stale credential is fixable here rather than only in the
+              terminal that wrote it; then GitHub, the account its work is pushed with. Spanning
+              the card put the chips a column away from their names. No default row: which agent,
+              mode and model a new worktree gets is chosen in the box that starts it, and the box
+              remembers. */}
+          <div className="section-title keys-h">Accounts</div>
+          {agents.map((a) => (
+            <AgentRow key={a.id} agent={a} />
+          ))}
+          {/* the last row opens the one panel that holds both the GitHub sign-in and git's name
+              and email, so it is one row; which of the two it names is worked out in gitRow */}
+          <div className="keys-setting">
+            <span className="keys-d">{git.label}</span>
+            <Button
+              variant="field"
+              mono
+              data-tip={git.tip}
+              onClick={() => open({ a: "open", overlay: { kind: "git-identity" } })}
+            >
+              {git.value}
+            </Button>
+          </div>
         </div>
       </div>
       <div className="keys-card">

@@ -10,6 +10,7 @@ Toyon has a Mac app, and a new project starts from one text box.
 - Toyon has a Mac app, for Apple silicon and Intel. The download is at toyon.dev. The app updates itself, and waits while a reply is running or you are at the window. In a browser tab on a Mac without the app, the top bar shows "get the Mac app".
 - The app puts the `toyon` command on your PATH the first time it starts, when that needs no password and no `toyon` is there already. "Install Command Line Tool" in the app's menu does the same on a press. `toyon uninstall` removes the link.
 - "connect GitHub" in the name and email panel signs this machine in to GitHub and fills your name and email from the account. The GitHub command in the command palette opens the same row, and so does the new Git section of the settings card. On a machine with no `gh`, Toyon downloads it first.
+- The same panel signs in to a GitHub Enterprise server by its address, next to a github.com account.
 - A first message sent before the agent is installed or signed in is kept. A wait page shows the download and then the ways to sign in, and the message sends once you are signed in.
 
 ### Changed

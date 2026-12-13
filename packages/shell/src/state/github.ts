@@ -20,6 +20,9 @@ export function filled(
   return { name: account.name ?? (identity.name.trim() ? identity.name : account.login), email: account.email };
 }
 
+/** the account in a word, for a line that names the current value: the login, or that there is none */
+export const githubLabel = (github: GithubState): string => (github.kind === "in" ? github.login : "not connected");
+
 /** What the row is drawn with, or null where the daemon does not offer the sign-in. `open` is
  * whether the panel holding the row is on screen: who is signed in is gh's to say and may have
  * changed in a terminal, so it is asked again each time the panel opens. `onAccount` fills the

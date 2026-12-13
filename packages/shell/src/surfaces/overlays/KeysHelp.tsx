@@ -13,9 +13,11 @@ import { projectItems } from "../../state/actions/project.ts";
 import { appearanceLabel, keepAwakeLabel } from "../../state/actions/settings.ts";
 import { versionItems } from "../../state/actions/version.ts";
 import { useDarkNow, useDispatch, useSock, useStore } from "../../state/context.tsx";
+import { githubLabel } from "../../state/github.ts";
 import { useActiveWorktreeRepo } from "../../state/selectors.ts";
 import type { Action } from "../../state/store.ts";
 import { Button } from "../../ui/Button.tsx";
+import { useOnChange } from "../../ui/hooks.ts";
 import { Kbd } from "../../ui/Kbd.tsx";
 import { useContextMenu } from "../../ui/menu.ts";
 import { Overlay } from "../../ui/Overlay.tsx";
@@ -42,6 +44,13 @@ export function KeysHelp() {
   const keepAwake = useStore((s) => s.keepAwake);
   const dark = useDarkNow();
   const agents = useStore((s) => s.agents);
+  const gitIdentity = useStore((s) => s.gitIdentity);
+  const github = useStore((s) => s.github);
+  // who is signed in to GitHub is gh's to say and may have changed in a terminal: asked again
+  // when the card that names the account opens
+  useOnChange([], () => {
+    sock?.send({ t: "github-read" });
+  });
   // the worktree's project, not the rail's: a guest row's settings are its own project's
   const repo = useActiveWorktreeRepo();
   const rows = useStore((s) => s.rows);
@@ -85,6 +94,40 @@ export function KeysHelp() {
           {agents.map((a) => (
             <AgentRow key={a.id} agent={a} />
           ))}
+          {/* Git under the agents, for the same reason they are here: what this machine signs its
+              work as, and the account it pushes with. Both rows open the one panel that holds
+              both. The shell is never told the name and email git holds, only whether it holds
+              a pair, so that is what the first chip can say. The GitHub row is the daemon's to
+              offer: a deploy that was given its GitHub access has none. */}
+          <div className="section-title keys-h">Git</div>
+          <div className="keys-setting">
+            <span className="keys-d">name and email</span>
+            <Button
+              variant="field"
+              mono
+              data-tip="what your saves are labelled with"
+              onClick={() => open({ a: "open", overlay: { kind: "git-identity" } })}
+            >
+              {gitIdentity ? "set" : "not set"}
+            </Button>
+          </div>
+          {github && (
+            <div className="keys-setting">
+              <span className="keys-d">GitHub</span>
+              <Button
+                variant="field"
+                mono
+                data-tip={
+                  github.kind === "in"
+                    ? "the account this machine pushes with; sign out, or use its name and email"
+                    : "sign this machine in to GitHub"
+                }
+                onClick={() => open({ a: "open", overlay: { kind: "git-identity" } })}
+              >
+                {githubLabel(github)}
+              </Button>
+            </div>
+          )}
         </div>
         <div>
           <div className="section-title keys-h">Appearance</div>

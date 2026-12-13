@@ -1,6 +1,7 @@
 import { type KeepAwakeMode, resolveTheme, type ThemePrefs } from "@toyon/shared";
 import { clipboardOfferState, setClipboardOffer } from "../../app/clipboardOffer.ts";
 import { grouped, type MenuEntry } from "../../ui/menu.ts";
+import { githubLabel } from "../github.ts";
 import { darkNow, type State } from "../store.ts";
 import type { Deps } from "./deps.ts";
 
@@ -143,7 +144,7 @@ export function settingsItems(s: SettingsState, { sock, dispatch }: Deps): MenuE
             {
               id: "github",
               label: "GitHub…",
-              detail: s.github.kind === "in" ? s.github.login : "not connected",
+              detail: githubLabel(s.github),
               sub: true,
               onClick: () => dispatch({ a: "open", overlay: { kind: "git-identity" } }),
             },

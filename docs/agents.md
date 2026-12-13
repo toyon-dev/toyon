@@ -8,7 +8,7 @@ Sign in to an agent from the chat, with that agent's account. MCP servers run th
 
 |  | Claude Code | Codex | OpenCode |
 |---|---|---|---|
-| Installed | on first start | on first start | from its row's menu; a larger download |
+| Downloaded | on first start if new chats start on it, otherwise when you first pick it | the same | the same |
 | Signs in with | a Claude plan or an Anthropic API key | a ChatGPT plan or an OpenAI API key | `opencode auth login`, any provider |
 | Reads | your user, project and local settings | its own config file | a config Toyon writes |
 | Shell sandbox | Claude Code's, built from settings Toyon writes | Codex's | Toyon's |
@@ -133,7 +133,7 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 
 ## Claude Code
 
-Claude Code installs on first start. It loads your user, project and local settings, so your permission rules, hooks, slash commands, plugins and MCP servers work as they do in the terminal.
+Claude Code loads your user, project and local settings, so your permission rules, hooks, slash commands, plugins and MCP servers work as they do in the terminal.
 
 Toyon connects to Claude Code through `@toyon-dev/claude-agent-acp`. This is Toyon's build of the official adapter, with changes that are waiting to be merged upstream. It is downloaded from npm.
 
@@ -175,7 +175,7 @@ A mod is a plugin whose hooks are functions. Mods work in Toyon, installed or lo
 
 ## Codex
 
-Codex installs on first start and reads its own config file.
+Codex reads its own config file.
 
 - Its sandbox does not accept a list of denied files, so its shell commands can read Toyon's token.
 - Only its instructions stop it from pushing.

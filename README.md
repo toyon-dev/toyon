@@ -31,7 +31,9 @@ How to use it is in [docs/using.md](https://github.com/toyon-dev/toyon/blob/main
 
 ## Install
 
-Try it in a project:
+On a Mac, download the app from [toyon.dev](https://toyon.dev/#install) and move it to Applications. Open it and describe a new project in a sentence. The app includes git and Bun. See [docs/quickstart.md](https://github.com/toyon-dev/toyon/blob/main/docs/quickstart.md).
+
+Or use npm, on macOS or Linux. Try it in a project:
 
 ```sh
 cd your-project
@@ -47,7 +49,7 @@ toyon ~/projects/app
 
 - `toyon .` opens the current folder, and `toyon --help` lists every command.
 - Toyon opens in a browser tab. To install it as an app, press the install button in the top bar. This works in Chrome, Arc, Brave and Edge. After that, `toyon .` opens the app.
-- A global install updates itself. To disable updates, use `TOYON_UPDATES=off`.
+- The Mac app and a global install update themselves. To disable updates, use `TOYON_UPDATES=off`.
 - If you started with npx, Toyon offers the global install above the chat box.
 - Run `toyon` outside a project to start a new one. Describe it in a sentence, or paste a git URL into the project picker to clone it.
 - `toyon https://github.com/you/app` opens Toyon ready to clone that repository into the current folder. Links to a branch, a file or a pull request on GitHub, GitLab or Codeberg work too.
@@ -56,11 +58,12 @@ toyon ~/projects/app
 You need:
 
 - macOS or Linux. Windows through WSL2 is not supported yet.
-- git and Node 18 or newer.
+- For the Mac app, macOS 13 or newer.
+- For npm, git and Node 18 or newer.
 - An active Claude Code, Codex or OpenCode account.
 - On Linux, bubblewrap and socat for the agents' sandbox: `sudo apt install bubblewrap socat`. `toyon doctor` checks both and prints the AppArmor profile that Ubuntu 24.04 and later need.
 
-Sign in to your agent from the chat. Claude Code and Codex install on first start. OpenCode is a larger download and has no subagents, effort levels or steering mid-turn. What each agent reads and can do is in [docs/agents.md](https://github.com/toyon-dev/toyon/blob/main/docs/agents.md). Requirements, updating and uninstalling are in [docs/install.md](https://github.com/toyon-dev/toyon/blob/main/docs/install.md). Every command is in [docs/commands.md](https://github.com/toyon-dev/toyon/blob/main/docs/commands.md).
+Sign in to your agent from the chat. Toyon downloads the agent new chats start on at first start, and another agent when you first pick it. OpenCode has no subagents, effort levels or steering mid-turn. What each agent reads and can do is in [docs/agents.md](https://github.com/toyon-dev/toyon/blob/main/docs/agents.md). The Mac app, requirements, updating and uninstalling are in [docs/install.md](https://github.com/toyon-dev/toyon/blob/main/docs/install.md). Every command is in [docs/commands.md](https://github.com/toyon-dev/toyon/blob/main/docs/commands.md).
 
 ## How is this different from what you use now?
 
@@ -137,6 +140,8 @@ The details are in [docs/trust.md](https://github.com/toyon-dev/toyon/blob/main/
 toyon uninstall
 npm uninstall -g toyon
 ```
+
+For the Mac app, run `toyon uninstall`, then move Toyon from Applications to the Trash.
 
 `toyon uninstall` asks before it removes anything, and keeps your projects and your `toyon/` branches. Delete a Fly machine first, with `toyon deploy fly destroy <name>`. See [docs/commands.md](https://github.com/toyon-dev/toyon/blob/main/docs/commands.md#toyon-uninstall).
 

@@ -12,12 +12,20 @@ Agents run in a sandbox and can write only inside their copy of the project. Thi
 ## Network
 
 - Toyon listens on loopback only. It refuses connections from other addresses, and requests with a non-loopback `Host` header.
-- Every request from the app and the CLI carries a per-machine token, stored in `~/.toyon/token`.
+- Every request from the Mac app, a browser tab and the CLI carries a per-machine token, stored in `~/.toyon/token`.
 - Nothing is exposed to your network.
 
 Remote access does not change where Toyon listens. A reverse proxy on the same machine (Caddy, `tailscale serve`, or Fly's proxy on a Fly machine) accepts one hostname, over https only. A preview reached through that hostname also needs a cookie that Toyon's page is given. The dev server behind the preview never receives the cookie. See [remote.md](remote.md).
 
 The log, `~/.toyon/daemon.log`, is readable only by your user and never contains the token. Past about 10 MB it is rotated at the next start, and one older file is kept.
+
+## Mac app
+
+- The app is signed with a Developer ID and notarised by Apple. It installs an update only if the same developer signed it.
+- The app includes Chromium, through Electron, and Bun, git and ripgrep.
+- The window shows Toyon only. A link to another site opens in your browser.
+- A release build refuses to start with a debugging port.
+- What a preview may use in the app is in [preview.md](preview.md#permissions).
 
 ## Sandbox
 
@@ -115,8 +123,10 @@ Toyon sends no telemetry. These are the requests Toyon makes:
 
 | Request | When |
 |---|---|
-| Update check, to your npm registry | Every six hours. To disable it, use `TOYON_UPDATES=off` or the policy file. |
-| Adapter download, from npm | On first start, for Claude Code and Codex. Again when you first pick OpenCode. |
+| Update check, to your npm registry | Every six hours, for an npm install. To disable it, use `TOYON_UPDATES=off` or the policy file. |
+| Update check, to github.com | Every six hours, for the Mac app. The same two settings disable it. |
+| Mac app download, from github.com | When a newer Mac app is out. |
+| Adapter download, from npm | On first start, for the agent new chats start on. Again when you first pick another agent. |
 | Fly | When you deploy there. |
 | GitHub CLI download, from github.com | When you press "connect GitHub" on a machine with no `gh`. Again when the version Toyon pins changes. |
 | GitHub, through `gh` | When you sign in. When a window connects, to read who is signed in. For pull requests. Toyon turns off `gh`'s own telemetry for these. |

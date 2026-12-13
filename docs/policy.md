@@ -22,7 +22,7 @@ Every key is optional. A missing key means the feature is allowed. Unknown keys 
 
 | Key | Type | What it turns off |
 |---|---|---|
-| `updates` | boolean | `false`: Toyon does not check for or install updates, `toyon update` is refused, and a Toyon started with npx does not offer the global install. A user can still run `npx toyon@latest`. Use your software allowlist to pin versions. |
+| `updates` | boolean | `false`: Toyon does not check for or install updates, the Mac app included, `toyon update` is refused, and a Toyon started with npx does not offer the global install. A user can still run `npx toyon@latest`. Use your software allowlist to pin versions. |
 | `deploy` | boolean | `false`: `toyon deploy` is refused. |
 | `remote` | `"any"`, `"tailscale"` or `"off"` | `"off"`: `toyon remote` is refused, and an existing `remote.json` is ignored. `"tailscale"`: only a `*.ts.net` hostname is accepted, so Toyon can be opened only over your tailnet. |
 | `agents` | list of agent ids | Only the listed agents are available. The others are not shown in the picker and are never installed. The built-in ids are `claude`, `codex` and `opencode`. |

@@ -2,6 +2,8 @@
 
 Every `toyon` command. `toyon --help` prints the same list.
 
+The Mac app puts `toyon` on your `PATH` the first time it starts. See [install.md](install.md#mac-app).
+
 | Command | What it does |
 |---|---|
 | `toyon [path]` | Open the project at `path`, or the current folder. A path to a file opens that file. |
@@ -31,12 +33,14 @@ A global install updates itself. Every six hours it checks npm, installs the new
 - `toyon version` prints the installed and the running version.
 - To disable updates, use `TOYON_UPDATES=off` in the environment.
 - With npx there is nothing to update. npx runs the version you name, so `npx toyon@latest` gets the newest.
+- The Mac app updates itself from GitHub, and `toyon update` does nothing there. To check now, choose "Check for Updates" in the Toyon menu. See [install.md](install.md#update).
 
 ## `toyon uninstall`
 
 It lists what it will remove from `~/.toyon`, asks you to confirm, and stops Toyon. `--yes` skips the confirmation. `npm uninstall -g toyon` then removes the command.
 
 - Removed: state, chat transcripts, the agent adapters and every copy's folder.
+- Removed for the Mac app: the `toyon` link on your `PATH`, and the app's data in `~/Library`. Then move Toyon from Applications to the Trash.
 - Kept: your projects, every `toyon/` branch, and each project's Toyon settings.
 
 It does not remove these. Run the command first:
@@ -45,6 +49,8 @@ It does not remove these. Run the command first:
 - `tailscale serve` entries set by `toyon remote --tailscale`: `toyon remote off`.
 
 ## Environment
+
+Toyon started from the Mac app reads these from your login shell, so set them in your shell profile.
 
 | Variable | What it does |
 |---|---|

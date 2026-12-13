@@ -4,7 +4,7 @@ Each chat works on its own copy of your project, with the app running in the pre
 
 ## Existing local project
 
-Run `toyon` in the project's folder.
+Run `toyon` in the project's folder. In the Mac app, press <kbd>⌘O</kbd> and choose the folder.
 
 The first time you open a project, Toyon guesses how to run it from the `dev` or `start` script in `package.json`. If the preview fails to load, Toyon offers to have the agent fix it. See [settings.md](settings.md) for more configuration options.
 
@@ -12,13 +12,13 @@ Your dev server must listen on `$PORT`, because Toyon sets a different port for 
 
 ## New project
 
-Run `toyon` outside a project. Describe a new project in a sentence, or paste a git URL into the project picker to clone it.
+Run `toyon` outside a project, or open the Mac app. Describe a new project in a sentence, or paste a git URL alone to clone it. The steps in the Mac app are in [quickstart.md](quickstart.md).
 
 `toyon https://github.com/you/app` opens Toyon ready to clone that repository into the current folder. Links to a branch, a file or a pull request on GitHub, GitLab or Codeberg work too.
 
 ## Start a chat
 
-Your first message starts a copy of the project: a branch and a git worktree, with your dependencies and `.env` files. Sign in to your agent from the chat. Claude Code and Codex install on first start; install OpenCode from its row's menu. See [agents.md](agents.md).
+Your first message starts a copy of the project: a branch and a git worktree, with your dependencies and `.env` files. Sign in to your agent from the chat. Toyon downloads the agent new chats start on at first start, and another agent when you first pick it. See [agents.md](agents.md).
 
 - Chats never work on main. Main changes only when you land.
 - Uncommitted changes on main can be moved into the copy.
@@ -44,7 +44,7 @@ The preview shows the copy's app. Your dev server reloads it as the agent writes
 - **Find what changed on the page.** Hover a file in the changes list to outline everything it draws on the current page. Hover a line in a diff to outline its element. If nothing is outlined, the change is on another page.
 - **Open the code.** Press <kbd>⌘I</kbd> and click an element to open its line in the editor. Hold <kbd>⌥</kbd> while clicking to swap <kbd>⌘E</kbd> and <kbd>⌘I</kbd>.
 - **Fix it yourself.** Browse the files, edit a file or a diff, and run a terminal.
-- **Debug the page.** Open your browser's devtools on the preview. They work in the installed app too.
+- **Debug the page.** Open your browser's devtools on the preview. They work in the installed app too. In the Mac app, choose "Developer Tools" in the View menu.
 - **Check it on a phone.** Pair your phone to open the chat and the preview there. See [phone.md](phone.md).
 - **Run your check.** If the settings have a `check` command, it runs after every finished turn and its output shows in the chat. `/check` runs it now.
 

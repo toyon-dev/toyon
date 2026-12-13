@@ -77,7 +77,7 @@ Allowed in the preview:
 - Fullscreen, gamepads, the keyboard layout, the screen wake lock, the motion sensors and WebXR.
 - Writing to the clipboard.
 - Protected video (Encrypted Media Extensions).
-- The share sheet, screen capture, passkeys and the Payment Request sheet. You confirm each use in the browser's dialog.
+- The share sheet, screen capture, passkeys and the Payment Request sheet. You confirm each use in the browser's dialog. The Mac app has no such dialog, so these four are not allowed there.
 
 Not allowed in the preview:
 
@@ -88,7 +88,7 @@ Not allowed in the preview:
 
 A browser saves your answer for these under Toyon's address. One "allow" would then apply to the preview of every project, and to every script those pages load.
 
-To use one of them, open the page in its own tab. Right-click the back, forward or reload button in the top bar and choose "open in a new tab". In the installed app the item is "open in the browser". On a phone, press the button beside the preview tab. The browser then asks about that page only.
+To use one of them, open the page in its own tab. Right-click the back, forward or reload button in the top bar and choose "open in a new tab". In the Mac app and the installed app the item is "open in the browser". On a phone, press the button beside the preview tab. The browser then asks about that page only.
 
 Sound plays after you click in the preview, as in a tab.
 

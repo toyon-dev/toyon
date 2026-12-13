@@ -98,5 +98,6 @@ Each feature with how to reach it. The short list and the automatic features are
 | Chat side | "chat side" under <kbd>⌘,</kbd> puts the chat on the left or the right. |
 | Keep the Mac awake | "keep awake" in settings. See [settings.md](settings.md#sleep). |
 | Release notes | After an update, a chip in the top bar opens them. |
-| Start from the installed app | If Toyon is not running, the installed app shows a page with a button that starts it. |
+| Start from the installed app | If Toyon is not running, the installed app shows a page with a button that starts it. The Mac app starts Toyon itself. |
+| Mac app menus | The Toyon menu has "Check for Updates", "Install Command Line Tool" and "Stop Toyon and Quit". The View menu has "Reload Toyon" and "Developer Tools". The Help menu has "Show Logs". |
 | On a phone | The last known chats are readable when Toyon cannot be reached. The installed app accepts files from the share sheet. "OLED black" in settings makes the dark theme black. |

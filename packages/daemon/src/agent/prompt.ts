@@ -644,6 +644,10 @@ export interface PreviewStanding {
   url?: string;
   /** the supervisor's diagnosis of a proc that is not answering */
   detail?: string;
+  /** Set while the preview is up with none of the few ports a front forwards to other devices,
+   * because other worktrees hold them all: those ports, as a range ("10001-10008"). The preview
+   * answers on this machine all the same. */
+  unforwarded?: string;
   /** set when the centre shows a terminal command and no page: the command, whether Toyon runs
    * it again when the files change, how its last run ended, whether it is running on older files
    * because a person typed into it, and the end of a failed run's output. No `url` beside it. */
@@ -792,13 +796,15 @@ export function previewContext(p: PreviewStanding | null): string | undefined {
         "The preview is off: Toyon has not started this worktree's dev servers, and starts them when you first write a file or when the user asks for them. Nothing answers until then.";
       break;
     case "starting":
-      line = `Toyon is starting the preview; it answers${at} once it is up.`;
+      line = `Toyon is starting the preview; it answers${at} once it is up.${unforwardedContext(p)}`;
       break;
     case "stopping":
       line = `Toyon is restarting the preview and the old run is still stopping; it answers${at} once it is back.`;
       break;
     case "running":
-      line = `The preview is running${at}, and the user sees it live beside this chat.`;
+      line = p.unforwarded
+        ? `The preview is running${at}.${unforwardedContext(p)}`
+        : `The preview is running${at}, and the user sees it live beside this chat.`;
       break;
     case "asleep":
       line = `The preview is asleep${p.detail ? ` (${p.detail})` : ""}; it answers${at} once the user opens this worktree again.`;
@@ -807,6 +813,14 @@ export function previewContext(p: PreviewStanding | null): string | undefined {
       line = `The preview is ${p.status}${p.detail ? `: ${p.detail}` : ""}; nothing answers${at} until it is back.`;
   }
   return line;
+}
+
+/** What an agent is told of a preview with no forwarded port, so it does not learn it from a
+ * picture that did not come: nothing it does is held up, and nobody is to be asked to stop
+ * another worktree for it. */
+function unforwardedContext(p: PreviewStanding): string {
+  if (!p.unforwarded) return "";
+  return ` Toyon forwards a few previews to the user's other devices at once, on ports ${p.unforwarded}, and other worktrees hold them all. The user sees this one live beside this chat on this machine, and on another device once they open this worktree there or a port comes free. Its commands run and your tools work on it all the same: a screenshot is drawn by a Toyon tab on this machine, or is the preview command's own still when it gives one. Nothing needs stopping for it.`;
 }
 
 /** The same paragraph when the centre shows a terminal command: there is no address to fetch, so

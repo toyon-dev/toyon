@@ -45,6 +45,7 @@ import {
   LEFT_APP,
   NO_FRAMES,
   NO_PAGE,
+  NO_PORT,
   NO_ROOM,
   NOT_RUNNING,
   OTHER_MACHINE,
@@ -112,10 +113,10 @@ import { DesignPane } from "../design/DesignPane.tsx";
 import { EditorPane } from "../editor/EditorPane.tsx";
 import { Overlays } from "../overlays/Overlays.tsx";
 import { TerminalPane } from "../terminal/TerminalPane.tsx";
-import { chord, pageErrorText, previewUrl, relFile } from "../util.ts";
+import { chord, pageErrorText, previewPorts, previewUrl, relFile } from "../util.ts";
 import { Boot } from "./Boot.tsx";
 import { FirstWait } from "./FirstWait.tsx";
-import { carriedFrame, FRAME_ALLOW, mountPath, seenFrame, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mountPath, NO_PORT_TEXT, seenFrame, shownFrame } from "./frames.ts";
 import { Greenfield } from "./Greenfield.tsx";
 import { Import } from "./Import.tsx";
 import { LostPage } from "./LostPage.tsx";
@@ -307,6 +308,8 @@ export function Center({
   const areaHiddenRef = useRef(false);
   const storeRef = useRef(store);
   storeRef.current = store;
+  const hostRef = useRef(host);
+  hostRef.current = host;
   const holds = useRef(
     createHolds({
       refuse: (id, ofItsOwn) => {
@@ -314,6 +317,8 @@ export function Center({
         const row = rowById(s, id);
         if (!row || !isOwned(row) || !rowHasPage(s, id)) return NO_PAGE;
         if (!row.procs.some((p) => p.status === "running")) return NOT_RUNNING;
+        // no address here to put a frame up at, and the wait for one would end with no reason
+        if (previewUrl(id, previewPorts(row), s.remote, hostRef.current) === null) return NO_PORT;
         // Nothing in such a frame hears the ask, and the wait for it would end with no reason.
         // A frame of its own opens the page it was asked for, wherever the worktree's has got to.
         const gone = ofItsOwn ? undefined : lostRef.current[id];
@@ -716,8 +721,10 @@ export function Center({
     () =>
       rows.filter(isOwned).flatMap((w) => {
         const m = mounted.find((f) => f.id === w.id);
-        const base = previewUrl(w.worktree.id, w.worktree.proxyPort, remote, host);
-        const frame = { port: w.worktree.proxyPort, title: w.worktree.title };
+        const base = previewUrl(w.worktree.id, previewPorts(w), remote, host);
+        // on another device with no forwarded port for it: no frame, and the centre says why
+        if (base === null) return [];
+        const frame = { title: w.worktree.title };
         return [
           // a remembered route that would leave the preview's origin opens the root instead
           ...(m ? [{ ...frame, id: w.worktree.id, url: routeUrl(m.path, base) ?? base, fresh: undefined }] : []),
@@ -796,7 +803,13 @@ export function Center({
   const frameDue = shownId !== null && !setupRepo && !watching && !notesPage && !bare && hasPage;
   // a frame the Mac app's window left blank is not shown: the line about its page is
   const lostShown = frameDue && shownId !== null ? (lost[shownId] ?? null) : null;
-  const frameShown = frameDue && !lostShown;
+  // the frame due is the selected row's own, and this device can open no address of it
+  const noPort =
+    frameDue &&
+    shownId === previewId &&
+    active !== null &&
+    previewUrl(active.id, previewPorts(active), remote, host) === null;
+  const frameShown = frameDue && !lostShown && !noPort;
   // the frames' box is the app's window: its size is read off it for the bar
   const [framesEl, setFramesEl] = useState<HTMLDivElement | null>(null);
   const mark = useMark(frameShown ? shownId : null, frameRefs);
@@ -1019,6 +1032,11 @@ export function Center({
                   />
                 )}
               {lostShown && shows && !greenfield && <LostPage lost={lostShown} />}
+              {noPort && shows && !greenfield && (
+                <View wide>
+                  <p className="status-line">{NO_PORT_TEXT}</p>
+                </View>
+              )}
               {/* a stale build is the same card wherever it is noticed: here, or a chunk that failed to load */}
               {!shows &&
                 !activeDiscovered &&

@@ -65,9 +65,13 @@ Toyon reads the machine's name from Tailscale and sets up `tailscale serve` on t
 | 10000 | rendered HTML pages |
 | 10001-10008 | previews |
 
-- Tailscale cannot issue a wildcard certificate, so each preview gets a port. Eight copies can have a preview at once.
+- Tailscale cannot issue a wildcard certificate, so a preview needs a port to be shown on another device. Eight copies can have one at once.
+- A copy with no port still runs its commands. Its preview is shown on this machine, and the agent's `restart`, `screenshot` and `press` work on it. If Toyon is open only on another device, `screenshot` gives the command's [still](adapters.md#a-still-for-the-agent) and `press` goes to its [input](adapters.md#input-from-the-agent), for a command that has them.
+- A copy you open takes a port. If all eight are in use, it takes the port of a copy that is not open in any tab: the one opened longest ago, and one with no agent working before one with an agent mid-turn. That copy keeps running.
+- If all eight copies are open in tabs, the copy you open on another device shows a line in place of its preview. It gets a port when one of those tabs closes or opens another chat.
+- A copy that sleeps gives up its port. A running copy with none gets it.
 - If one of those ports is already in use, the command stops before it changes anything.
-- The setting takes effect at once. Copies already running move to the forwarded ports.
+- The setting takes effect at once. Running copies get a port, up to eight. Their previews on this machine do not reload.
 - All copies share one set of cookies. Two copies of an app with a login sign each other out.
 - The phone button in Toyon's top bar does the same setup without a terminal.
 
@@ -99,6 +103,7 @@ Cost and limits:
 - Code you run on it can read the Anthropic key or the Claude login, as it can on your laptop.
 - The first message is delayed while the agents install.
 - flyctl warns that some preview ports have nothing listening. This is expected: a port gets a listener when a copy uses it.
+- Eight copies can show a preview at once. More can run. The ports are given out as they are [over Tailscale](#tailscale-with-no-domain).
 - The first deploy after an app is created can fail with "unauthorized". Run `up` again.
 
 ## Another host

@@ -20,6 +20,7 @@ import { type TabItem, Tabs } from "../../ui/Tabs.tsx";
 import { Tooltips } from "../../ui/Tooltip.tsx";
 import { View } from "../../ui/View.tsx";
 import { hasToken } from "../../ws.ts";
+import { NO_PORT_TEXT } from "../center/frames.ts";
 import { Greenfield } from "../center/Greenfield.tsx";
 import { Import } from "../center/Import.tsx";
 import { NewProject } from "../center/NewProject.tsx";
@@ -30,7 +31,7 @@ import { ChatPanel } from "../chat/ChatPanel.tsx";
 import { EditorPane } from "../editor/EditorPane.tsx";
 import { Overlays } from "../overlays/Overlays.tsx";
 import { Rail } from "../rail/Rail.tsx";
-import { chord, previewUrl } from "../util.ts";
+import { chord, previewPorts, previewUrl } from "../util.ts";
 import { FACES, sideOf, swipeTo } from "./faces.ts";
 import { PhoneBar } from "./PhoneBar.tsx";
 import { PhonePreview } from "./PhonePreview.tsx";
@@ -139,7 +140,7 @@ export function PhoneFrame() {
   const previewable = hasPage && !archivedPage ? active : null;
   const previewed = onWorktree || returning ? previewable : null;
   const { host } = useUrls();
-  const url = previewed ? previewUrl(previewed.worktree.id, previewed.worktree.proxyPort, remote, host) : null;
+  const url = previewed ? previewUrl(previewed.worktree.id, previewPorts(previewed), remote, host) : null;
   // the tab under the strip's mark: a preview the row has none of falls back to its chat
   const tab: Screen = screen === "preview" && !previewed ? "chat" : screen;
   const shown = phoneScreen({
@@ -241,21 +242,26 @@ export function PhoneFrame() {
 
   const tabs: TabItem<Screen>[] = [
     { id: "chat", label: "chat" },
-    ...(previewed && url
+    ...(previewed
       ? [
           {
             id: "preview" as const,
             label: "preview",
             // the one control beside the thing it opens: the app in the browser's own tab, for the
-            // address bar, a reload, or a keyboard the frame cannot have
-            trail: (
-              <IconButton
-                icon="external"
-                label="Open in browser"
-                tone="chrome"
-                onClick={() => openPreview(machine, url, previewsGated(machine, remote))}
-              />
-            ),
+            // address bar, a reload, or a keyboard the frame cannot have. None while the app has
+            // no address this phone can open.
+            ...(url
+              ? {
+                  trail: (
+                    <IconButton
+                      icon="external"
+                      label="Open in browser"
+                      tone="chrome"
+                      onClick={() => openPreview(machine, url, previewsGated(machine, remote))}
+                    />
+                  ),
+                }
+              : {}),
           },
         ]
       : []),
@@ -339,6 +345,11 @@ export function PhoneFrame() {
                             seen={current || beside}
                             onTouch={onFrameTouch}
                           />
+                        ) : previewed ? (
+                          // running, with no forwarded port for this phone to open it at
+                          <View wide>
+                            <p className="status-line">{NO_PORT_TEXT}</p>
+                          </View>
                         ) : null}
                       </div>
                     );

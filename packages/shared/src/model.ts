@@ -573,7 +573,8 @@ export interface WorktreeInfo {
   /** the lockfile a ready spare's deps were copied under, so a main that moved re-runs setup only
    * when the deps changed; spare only, like `phase` */
   lockfile?: string;
-  /** port of this worktree's reverse proxy (preview iframe target) */
+  /** port of this worktree's reverse proxy on loopback, its own for good: the preview iframe's
+   * target in a shell on the daemon's machine */
   proxyPort: number;
   /** what the rail calls it, in words a person would say: spaces and capitals and all. Nothing is
    * spelled from this; the branch takes its slug. */
@@ -1241,6 +1242,13 @@ export interface WorktreeStatus {
    * file when it has one). Read off the runtime, never persisted; absent until the row's run is
    * resolved, when the repo's settings are the answer. */
   preview?: { proc: string; view: ProcView };
+  /** The port a front forwards this row's preview on, where the front addresses previews by port
+   * and forwards a fixed few (Tailscale): what a shell opened under the public name frames, in
+   * place of `worktree.proxyPort`, which answers on the daemon's machine alone. Read off the
+   * runtime, never persisted. Absent with no such front, while the row's commands are down, and
+   * while other rows hold every such port: the preview then runs and is shown only on that
+   * machine. */
+  frontPort?: number;
   /** the shared-tier procs this row reaches on main rather than running, with main's state of
    * each; absent when none */
   borrowed?: Borrowed[];

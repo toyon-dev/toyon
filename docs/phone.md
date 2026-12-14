@@ -66,6 +66,6 @@ It turns remote access on if it is off, prints the address, and asks about each 
 
 ## Limits
 
-- Over Tailscale, eight copies can have a preview at once.
+- Over Tailscale, eight copies can show a preview on the phone at once. More can run. A copy you open on the phone takes a port from one that is not open in any tab. See [how the ports are given out](remote.md#tailscale-with-no-domain).
 - Over Tailscale, all copies share one set of cookies. Two copies of an app with a login sign each other out.
 - If your frontend builds another server's address into its bundle, as an `API_URL` variable does, the phone's browser is sent to `127.0.0.1` and cannot reach it. A project with one server works.

@@ -85,6 +85,12 @@ export function mountPath(pageUrl: string | undefined): string {
   }
 }
 
+/** What the centre says where a frame would be, on a device the row's preview has no port to
+ * reach: the front forwards a few previews at a time, and one that is on screen takes the port of
+ * one that is not, so every one of them is on screen somewhere when this stands. */
+export const NO_PORT_TEXT =
+  "no port is free to show this preview on this device.\nToyon forwards a few previews to other devices at a time, and each of them is on screen in a tab. this one is running, and shows here when one of those tabs closes or opens another chat";
+
 /** what is painted: the selected worktree's frame once it has drawn a page, else the frame being
  * carried while it is still mounted (it comes down on its own timer), else nothing */
 export function shownFrame(o: {

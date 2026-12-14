@@ -547,11 +547,16 @@ export function fakeFactories() {
   const agents = new Map<string, FakeAgent>();
   const procs = new Map<string, FakeProcs>();
   const proxies = new Map<string, FakeProxy>();
+  /** every listener opened on a forwarded port, in order */
+  const fronts: { port: number; stopped: boolean; stop: () => void }[] = [];
   /** every forwarder made, in order; the registry keeps them by worktree and proc name */
   const forwards: FakeForwarder[] = [];
   /** every terminal spawned per worktree, in order (a dead one is respawned on the next open) */
   const terminals = new Map<string, FakeTerminal[]>();
-  const factories: Pick<RuntimeDeps, "makeAgent" | "makeProcs" | "makeForward" | "makeProxy" | "makeTerminal"> = {
+  const factories: Pick<
+    RuntimeDeps,
+    "makeAgent" | "makeProcs" | "makeForward" | "makeProxy" | "makeFront" | "makeTerminal"
+  > = {
     makeForward: (opts) => {
       const f = new FakeForwarder(opts);
       forwards.push(f);
@@ -579,6 +584,17 @@ export function fakeFactories() {
       proxies.set(wt.id, p);
       return p;
     },
+    makeFront: (_proxy: WorktreeProxy, port: number) => {
+      const f = {
+        port,
+        stopped: false,
+        stop: () => {
+          f.stopped = true;
+        },
+      };
+      fronts.push(f);
+      return f;
+    },
   };
-  return { factories, agents, procs, proxies, forwards, terminals, rest };
+  return { factories, agents, procs, proxies, fronts, forwards, terminals, rest };
 }

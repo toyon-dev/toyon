@@ -223,6 +223,7 @@ A copy's servers start when you open it.
 - The servers restart when you open the copy or its preview.
 - The chat and the agent keep running. One exception: a question from the agent that nobody answered in that time expires. It is back in the chat box when you reopen the copy, and your answer is still sent to the agent.
 - To change the delay, set `TOYON_PROC_SLEEP_MS` in milliseconds. Set it to `off` to keep the servers running.
+- Over Tailscale, eight copies can show a preview on another device at once. A copy with no port for that still starts its servers and runs every command in `run`. Its preview is shown on your machine. See [how the ports are given out](remote.md#tailscale-with-no-domain).
 
 Toyon itself exits after 30 minutes with no window or preview open and nothing running. Run `toyon` or open the Mac app to start it again.
 

@@ -7,7 +7,7 @@ import { tmpRepo } from "../../test/helpers/tmp-repo.ts";
 import { UserError } from "../core/errors.ts";
 import { Hub } from "../core/hub.ts";
 import { StateStore } from "../core/state.ts";
-import { type PortLease, pickProxyPort } from "./ports.ts";
+import { type PortLease, pickFrontPort } from "./ports.ts";
 import { oldestViewed, procUrlEnv, RuntimeRegistry, terminalEnv, worktreeEnv } from "./registry.ts";
 import type { WorktreeProcs } from "./supervisor.ts";
 
@@ -35,20 +35,23 @@ const spare: WorktreeInfo = { ...wt, id: "s1", path: "/nowhere/s1", branch: "spa
 let cleanup = () => {};
 afterEach(() => cleanup());
 
-/** a fixed range of two preview ports, the way a front that forwards a handful pins them */
-function twoPorts(): PortLease & { held: Set<number> } {
-  const range = { from: 1, to: 2 };
+/** a fixed range of forwarded preview ports, two unless said, the way a front that forwards a
+ * handful pins them */
+function fewPorts(to = 2): PortLease & { held: Set<number> } {
+  const range = { from: 1, to };
   const held = new Set<number>();
   return {
     held,
-    lease(current) {
-      const port = pickProxyPort(current, range, held, () => true);
+    lease(last) {
+      const port = pickFrontPort(last, range, held, () => true);
       if (port !== null) held.add(port);
       return port;
     },
     release: (port) => held.delete(port),
     ranged: () => true,
-    label: () => "1-2",
+    label: () => `1-${to}`,
+    // a record that still names a range port gets one of its own, as the daemon's ports give it
+    own: (current) => (current >= 1 && current <= to ? 50000 + current : current),
     setRange: () => {},
   };
 }
@@ -59,7 +62,6 @@ function make(
     ports?: PortLease;
     /** the public name as it stands, for the range the proxies must sit in */
     remote?: () => Remote | null;
-    viewed?: (id: string) => boolean;
     shown?: (id: string) => boolean;
     mainLeads?: (repoId: string) => boolean;
     /** the repo on the record, for what the registry resolves on its own (a take-over reads it) */
@@ -68,6 +70,10 @@ function make(
     groupAlive?: (pgid: number) => boolean;
     /** the shell a terminal opens; the registry's own choice when absent */
     shell?: () => [file: string, args: string[]];
+    /** the listener on a forwarded port, for one that will not bind; the fake when absent */
+    makeFront?: () => never;
+    /** real listeners on real ports for the proxy and its forwarded port, in place of the fakes */
+    listen?: true;
   } = {},
 ) {
   const t = tmpRepo();
@@ -91,12 +97,13 @@ function make(
     bridgeScript: () => "",
     ports: opts.ports,
     remote: opts.remote,
-    viewed: opts.viewed,
     shown: opts.shown,
     mainLeads: opts.mainLeads,
     groupAlive: opts.groupAlive ?? (() => false),
     ...(opts.shell ? { shell: opts.shell } : {}),
     ...f.factories,
+    ...(opts.makeFront ? { makeFront: opts.makeFront } : {}),
+    ...(opts.listen ? { makeProxy: undefined, makeFront: undefined } : {}),
   });
   return { state, hub, registry, ...f };
 }
@@ -1034,137 +1041,383 @@ describe("RuntimeRegistry sleep and wake", () => {
     expect(registry.awake().map((a) => a.id)).toEqual([wt.id]);
   });
 
-  describe("in a fixed range of preview ports", () => {
-    const a: WorktreeInfo = { ...wt, id: "a", path: "/nowhere/a", proxyPort: 1, title: "a", viewedAt: 100 };
-    const b: WorktreeInfo = { ...wt, id: "b", path: "/nowhere/b", proxyPort: 2, title: "b", viewedAt: 200 };
-    const c: WorktreeInfo = { ...wt, id: "c", path: "/nowhere/c", proxyPort: 9, title: "c", viewedAt: 300 };
-    const s: WorktreeInfo = { ...spare, proxyPort: 9 };
+  describe("where a front forwards a fixed few preview ports", () => {
+    const a: WorktreeInfo = { ...wt, id: "a", path: "/nowhere/a", proxyPort: 50001, title: "a", viewedAt: 100 };
+    const b: WorktreeInfo = { ...wt, id: "b", path: "/nowhere/b", proxyPort: 50002, title: "b", viewedAt: 200 };
+    const c: WorktreeInfo = { ...wt, id: "c", path: "/nowhere/c", proxyPort: 50003, title: "c", viewedAt: 300 };
+    const s: WorktreeInfo = { ...spare, proxyPort: 50009 };
+    const awake = (procs: Map<string, { asleep: boolean }>, id: string) => procs.get(id)?.asleep === false;
 
-    test("sleep gives the port back and stops the proxy; wake takes one and opens a new proxy on it", async () => {
-      const ports = twoPorts();
-      const { registry, proxies, procs, state } = make({ worktrees: [a, { ...b, proxyPort: 1 }], ports });
+    test("a copy listens on its own port and on a forwarded one beside it", async () => {
+      const ports = fewPorts();
+      const { registry, proxies, fronts, state } = make({ worktrees: [a], ports });
       await registry.start(a, repo);
-      const first = proxies.get(a.id)!;
-      await registry.sleep(a.id, "nobody looked for 2 h");
-      expect(first.stopped).toBe(true);
-      expect(registry.get(a.id)?.proxy).toBeNull();
-      expect(ports.held.size).toBe(0);
-      expect(procs.get(a.id)?.asleep).toBe(true);
-      // another copy takes its port meanwhile, so it comes back on the other one
-      await registry.start(b, repo);
-      await registry.wake(a.id);
-      expect(procs.get(a.id)?.asleep).toBe(false);
-      expect(registry.get(a.id)?.proxy).not.toBe(first);
-      expect(state.worktree(a.id)?.proxyPort).toBe(2);
-      expect(state.worktree(b.id)?.proxyPort).toBe(1);
+      expect(proxies.get(a.id)?.port).toBe(50001);
+      expect(state.worktree(a.id)?.proxyPort).toBe(50001);
+      expect(fronts.map((f) => f.port)).toEqual([1]);
+      expect(registry.frontOf(a.id)).toBe(1);
+      expect([...registry.appPorts()]).toContain(1);
+      // forwarded, so there is nothing to tell its agent
+      expect(registry.previewStanding(a.id)).toEqual({ status: "running", url: "http://127.0.0.1:40002" });
     });
 
-    test("a public name turned on moves every running proxy onto a range port, and one left over sleeps", async () => {
-      // ephemeral until the name arrives, then the two-port range a front forwards
+    test("a record that names a range port gets a port of its own", async () => {
+      const ports = fewPorts();
+      const { registry, proxies, state } = make({ worktrees: [{ ...a, proxyPort: 2 }], ports });
+      await registry.start(a, repo);
+      expect(state.worktree(a.id)?.proxyPort).toBe(50002);
+      expect(proxies.get(a.id)?.port).toBe(50002);
+      expect(registry.frontOf(a.id)).toBe(1);
+    });
+
+    test("sleep gives the forwarded port back and keeps the proxy; wake takes one again", async () => {
+      const ports = fewPorts();
+      const { registry, proxies, fronts, procs } = make({ worktrees: [a, b], ports });
+      await registry.start(a, repo);
+      const proxy = proxies.get(a.id)!;
+      await registry.sleep(a.id, "nobody looked for 2 h");
+      expect(fronts[0]?.stopped).toBe(true);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      expect(ports.held.size).toBe(0);
+      expect(procs.get(a.id)?.asleep).toBe(true);
+      // the page on this machine is where it was, and a request there is what wakes it
+      expect(proxy.stopped).toBe(false);
+      expect(registry.get(a.id)?.proxy).toBe(proxy);
+      // another copy takes its port meanwhile, so it comes back on the other one
+      await registry.start(b, repo);
+      expect(registry.frontOf(b.id)).toBe(1);
+      await registry.wake(a.id);
+      expect(awake(procs, a.id)).toBe(true);
+      expect(registry.get(a.id)?.proxy).toBe(proxy);
+      expect(registry.frontOf(a.id)).toBe(2);
+    });
+
+    test("a copy keeps the forwarded port it held last while that is free", async () => {
+      const ports = fewPorts();
+      const { registry } = make({ worktrees: [a, b], ports });
+      await registry.start(b, repo);
+      await registry.start(a, repo);
+      expect(registry.frontOf(a.id)).toBe(2);
+      await registry.sleep(a.id, "nobody looked for 2 h");
+      await registry.sleep(b.id, "nobody looked for 2 h");
+      await registry.wake(a.id);
+      expect(registry.frontOf(a.id)).toBe(2);
+    });
+
+    test("a public name turned on moves no proxy: each copy gets a forwarded port as far as they go", async () => {
+      // none until the name arrives, then the two ports a front forwards
       let ranged = false;
       const held = new Set<number>();
       const ports: PortLease = {
-        lease(current) {
-          if (!ranged) return current;
-          const port = pickProxyPort(current, { from: 1, to: 2 }, held, () => true);
+        lease(last) {
+          const port = pickFrontPort(last, ranged ? { from: 1, to: 2 } : null, held, () => true);
           if (port !== null) held.add(port);
           return port;
         },
         release: (port) => held.delete(port),
         ranged: () => ranged,
         label: () => "1-2",
+        own: (current) => current,
         setRange: (r) => {
           ranged = r !== null;
           if (r === null) held.clear();
         },
       };
       let remote: Remote | null = null;
-      const x = { ...a, proxyPort: 50001 };
-      const y = { ...b, proxyPort: 50002 };
-      const z = { ...c, proxyPort: 50003 };
-      const { registry, proxies, procs, state } = make({ worktrees: [x, y, z], ports, remote: () => remote });
-      await registry.start(x, repo);
-      await registry.start(y, repo);
-      await registry.start(z, repo);
-      const before = [x, y, z].map((w) => proxies.get(w.id)!);
+      const { registry, proxies, fronts, procs } = make({ worktrees: [a, b, c], ports, remote: () => remote });
+      await registry.start(a, repo);
+      await registry.start(b, repo);
+      await registry.start(c, repo);
+      const before = [a, b, c].map((w) => proxies.get(w.id)!);
       expect(before.map((p) => p.port)).toEqual([50001, 50002, 50003]);
+      expect(fronts).toEqual([]);
 
       remote = { host: "mac.tail1234.ts.net", previews: "https://mac.tail1234.ts.net:{port}", front: "local" };
-      await registry.remoteChanged();
-      expect(before.every((p) => p.stopped)).toBe(true);
-      expect(state.worktree(x.id)?.proxyPort).toBe(1);
-      expect(state.worktree(y.id)?.proxyPort).toBe(2);
-      expect(proxies.get(x.id)?.port).toBe(1);
-      expect(proxies.get(y.id)?.port).toBe(2);
+      registry.remoteChanged();
+      expect(before.some((p) => p.stopped)).toBe(false);
+      expect([a, b, c].map((w) => registry.get(w.id)?.proxy)).toEqual(before);
+      // the two looked at last get the two ports, and the third runs on without one
+      expect(registry.frontOf(c.id)).toBe(1);
+      expect(registry.frontOf(b.id)).toBe(2);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      expect(awake(procs, a.id)).toBe(true);
       expect(held).toEqual(new Set([1, 2]));
-      // the dev servers behind them never stopped
-      expect(procs.get(x.id)?.asleep).toBe(false);
-      // the third had no port left and sleeps, as a start with none would
-      expect(registry.get(z.id)?.proxy).toBeNull();
-      expect(procs.get(z.id)?.asleep).toBe(true);
-      // the name gone: the range and the leases go, the proxies keep their ports
+      // the name gone: the forwarded listeners and the leases go, the proxies stay
       remote = null;
-      await registry.remoteChanged();
+      registry.remoteChanged();
       expect(ranged).toBe(false);
       expect(held.size).toBe(0);
-      expect(proxies.get(x.id)?.stopped).toBe(false);
+      expect(fronts.every((f) => f.stopped)).toBe(true);
+      expect(registry.frontOf(c.id)).toBeUndefined();
+      expect(before.some((p) => p.stopped)).toBe(false);
     });
 
-    test("with every port held, the copy viewed longest ago sleeps and its port goes to the one opening", async () => {
-      const ports = twoPorts();
-      const { registry, procs, state } = make({ worktrees: [a, b, c], ports });
+    test("with every forwarded port held, a copy coming up runs without one and its agent is told", async () => {
+      const ports = fewPorts();
+      const { registry, procs, proxies } = make({ worktrees: [a, b, c], ports });
       await registry.start(a, repo);
       await registry.start(b, repo);
       await registry.start(c, repo);
-      expect(procs.get(a.id)?.asleep).toBe(true);
-      // the boot line names who took it
-      expect(procs.get(a.id)?.states()[0]?.detail).toBe("its preview port went to c");
-      expect(procs.get(b.id)?.asleep).toBe(false);
-      expect(procs.get(c.id)?.asleep).toBe(false);
-      expect(state.worktree(c.id)?.proxyPort).toBe(1);
+      expect(procs.get(c.id)?.started.map((p) => p.name)).toEqual(["api", "web"]);
+      expect(proxies.get(c.id)?.port).toBe(50003);
+      expect(registry.frontOf(c.id)).toBeUndefined();
+      expect(registry.previewStanding(c.id)).toEqual({
+        status: "running",
+        url: "http://127.0.0.1:40002",
+        unforwarded: "1-2",
+      });
+      // nobody gave anything up for it
+      expect([a, b].map((w) => awake(procs, w.id))).toEqual([true, true]);
+      expect([a, b].map((w) => registry.frontOf(w.id))).toEqual([1, 2]);
     });
 
-    test("a copy being looked at or worked on keeps its port; with none to take, the start fails", async () => {
-      const ports = twoPorts();
-      const { registry, procs } = make({ worktrees: [a, b, c], ports, viewed: (id) => id === a.id });
+    test("nine copies over eight ports: the ninth's commands run, restart answers and its still is there", async () => {
+      const stills: RepoInfo = {
+        ...repo,
+        config: { run: { api: "true", web: { cmd: "true", still: "/still.png", input: "/input" } } },
+      };
+      const nine = Array.from({ length: 9 }, (_, i) => ({
+        ...wt,
+        id: `n${i + 1}`,
+        path: `/nowhere/n${i + 1}`,
+        proxyPort: 50001 + i,
+        title: `n${i + 1}`,
+      }));
+      const ports = fewPorts(8);
+      const { registry, procs } = make({ worktrees: nine, ports, repo: stills });
+      for (const w of nine) {
+        await registry.start(w, stills);
+        // each is mid-turn, as nine agents at work are
+        registry.hold(w.id, "turn");
+      }
+      const ninth = nine[8]!;
+      expect(nine.map((w) => awake(procs, w.id))).toEqual(Array(9).fill(true));
+      expect(nine.map((w) => registry.frontOf(w.id))).toEqual([1, 2, 3, 4, 5, 6, 7, 8, undefined]);
+      expect(await registry.restartProc(ninth.id, "web", "restarting: the agent asked (new build)")).toBe("restarted");
+      expect(procs.get(ninth.id)!.restarts).toEqual(["web"]);
+      const port = registry.previewTarget(ninth.id)!.port;
+      expect(registry.stillOf(ninth.id)).toEqual({
+        name: "web",
+        path: "/still.png",
+        url: `http://127.0.0.1:${port}/still.png`,
+        port,
+      });
+      expect(registry.inputOf(ninth.id)).toMatchObject({ name: "web", path: "/input", port });
+      // asleep, a restart wakes it whatever the ports
+      await registry.sleep(ninth.id, "short of memory");
+      expect(await registry.restartProc(ninth.id, "web", "why")).toBe("woke");
+      expect(awake(procs, ninth.id)).toBe(true);
+    });
+
+    test("a copy a tab shows takes the port of the one looked at longest ago, which keeps running", async () => {
+      const ports = fewPorts();
+      let shown: string | null = null;
+      const { registry, procs, fronts, hub } = make({ worktrees: [a, b, c], ports, shown: (id) => id === shown });
       await registry.start(a, repo);
       await registry.start(b, repo);
+      await registry.start(c, repo);
+      expect(registry.frontOf(c.id)).toBeUndefined();
+      // opening it is a wake of a copy that is already up
+      let changed = 0;
+      hub.on("worktreesChanged", () => changed++);
+      shown = c.id;
+      await registry.wake(c.id);
+      expect(registry.frontOf(c.id)).toBe(1);
+      expect(changed).toBe(1);
+      expect(fronts[0]?.stopped).toBe(true);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      expect(awake(procs, a.id)).toBe(true);
+      expect(procs.get(a.id)?.states()[0]?.detail).toBeUndefined();
+      expect(registry.frontOf(b.id)).toBe(2);
+      // a wake that changes nothing says nothing
+      await registry.wake(c.id);
+      expect(changed).toBe(1);
+    });
+
+    test("a copy on screen keeps its port, and one at rest gives its up before one mid-turn", async () => {
+      const ports = fewPorts(3);
+      const shown = new Set<string>([a.id]);
+      const d: WorktreeInfo = { ...wt, id: "d", path: "/nowhere/d", proxyPort: 50004, title: "d", viewedAt: 400 };
+      const e: WorktreeInfo = { ...wt, id: "e", path: "/nowhere/e", proxyPort: 50005, title: "e", viewedAt: 500 };
+      const { registry, procs } = make({ worktrees: [a, b, c, d, e], ports, shown: (id) => shown.has(id) });
+      await registry.start(a, repo);
+      await registry.start(b, repo);
+      await registry.start(c, repo);
       registry.hold(b.id, "turn");
-      await expect(registry.start(c, repo)).rejects.toThrow(UserError);
-      expect(procs.get(a.id)?.asleep).toBe(false);
-      expect(procs.get(b.id)?.asleep).toBe(false);
-      expect(registry.get(c.id)?.procs ?? null).toBeNull();
-      registry.release(b.id, "turn");
-      await registry.start(c, repo);
-      expect(procs.get(b.id)?.asleep).toBe(true);
+      shown.add(d.id);
+      await registry.start(d, repo);
+      // a is on screen and b is mid-turn, so c gives its up, though b was looked at longer ago
+      expect([a, b, c, d].map((w) => registry.frontOf(w.id))).toEqual([1, 2, undefined, 3]);
+      // with a and d on screen, the one mid-turn is all that is left to take from: it runs on
+      shown.add(e.id);
+      await registry.start(e, repo);
+      expect([a, b, d, e].map((w) => registry.frontOf(w.id))).toEqual([1, undefined, 3, 2]);
+      expect([a, b, c, d, e].map((w) => awake(procs, w.id))).toEqual(Array(5).fill(true));
     });
 
-    test("a spare nobody shows takes no port: it stays cold and says nothing", async () => {
-      const ports = twoPorts();
+    test("with every holder on screen, the one opening goes without and nothing is refused", async () => {
+      const ports = fewPorts();
+      const { registry, procs } = make({ worktrees: [a, b, c], ports, shown: () => true });
+      await registry.start(a, repo);
+      await registry.start(b, repo);
+      await registry.start(c, repo);
+      expect([a, b, c].map((w) => registry.frontOf(w.id))).toEqual([1, 2, undefined]);
+      expect(awake(procs, c.id)).toBe(true);
+    });
+
+    test("a forwarded port that comes free goes to a copy up without one: on screen first, then looked at last", async () => {
+      const ports = fewPorts();
+      const d: WorktreeInfo = { ...wt, id: "d", path: "/nowhere/d", proxyPort: 50004, title: "d", viewedAt: 50 };
+      let shown: string | null = null;
+      const { registry } = make({ worktrees: [a, b, c, d], ports, shown: (id) => id === shown });
+      await registry.start(a, repo);
+      await registry.start(b, repo);
+      await registry.start(c, repo);
+      await registry.start(d, repo);
+      await registry.sleep(a.id, "nobody looked for 2 h");
+      expect(registry.frontOf(c.id)).toBe(1);
+      expect(registry.frontOf(d.id)).toBeUndefined();
+      // a comes back with none to be had; b going leaves one, and the one on screen has it
+      await registry.wake(a.id);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      shown = d.id;
+      await registry.stopProcs(b.id);
+      expect(registry.frontOf(d.id)).toBe(2);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      await registry.stop(c.id);
+      expect(registry.frontOf(a.id)).toBe(1);
+    });
+
+    test("a copy on screen with none takes one when a row that held it against it leaves its screen", async () => {
+      const ports = fewPorts();
+      const shown = new Set<string>([a.id, b.id, c.id]);
+      const { registry, hub } = make({ worktrees: [a, b, c], ports, shown: (id) => shown.has(id) });
+      await registry.start(a, repo);
+      await registry.start(b, repo);
+      await registry.start(c, repo);
+      expect(registry.frontOf(c.id)).toBeUndefined();
+      let changed = 0;
+      hub.on("worktreesChanged", () => changed++);
+      // nothing left a screen that matters: nothing moves and nothing is said
+      registry.unshown();
+      expect(changed).toBe(0);
+      shown.delete(b.id);
+      registry.unshown();
+      expect(registry.frontOf(c.id)).toBe(2);
+      expect(registry.frontOf(b.id)).toBeUndefined();
+      expect(changed).toBe(1);
+    });
+
+    test("a spare nobody shows comes up warm and takes no one's port", async () => {
+      const ports = fewPorts();
       const { registry, procs } = make({ worktrees: [a, b, s], ports });
       await registry.start(a, repo);
       await registry.start(b, repo);
       await registry.start(s, repo);
-      expect(procs.get(s.id)).toBeUndefined();
-      expect(procs.get(a.id)?.asleep).toBe(false);
-      // and a spare, never shown, is the first to give its port up
-      await registry.sleep(a.id, "nobody looked for 2 h");
-      await registry.start(s, repo);
       expect(procs.get(s.id)?.started.length).toBe(2);
-      await registry.start(a, repo);
-      await registry.wake(a.id);
-      expect(procs.get(s.id)?.asleep).toBe(true);
-      expect(procs.get(a.id)?.asleep).toBe(false);
+      expect(registry.frontOf(s.id)).toBeUndefined();
+      expect([a, b].map((w) => registry.frontOf(w.id))).toEqual([1, 2]);
     });
 
-    test("a spare a tab shows is the plus: it leases like any shown row", async () => {
-      const ports = twoPorts();
-      const { registry, procs } = make({ worktrees: [a, b, s], ports, shown: (id) => id === s.id });
+    test("a spare a tab shows is the plus: it takes a port like any shown row, and gives its up first", async () => {
+      const ports = fewPorts();
+      let shown: string | null = s.id;
+      const { registry, procs } = make({ worktrees: [a, b, s], ports, shown: (id) => id === shown });
       await registry.start(a, repo);
       await registry.start(b, repo);
       await registry.start(s, repo);
-      expect(procs.get(s.id)?.started.length).toBe(2);
-      expect(procs.get(a.id)?.asleep).toBe(true);
+      expect(registry.frontOf(s.id)).toBe(1);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      expect(awake(procs, a.id)).toBe(true);
+      // a spare was never looked at, so it is ahead of b when a is opened again
+      shown = a.id;
+      await registry.wake(a.id);
+      expect(registry.frontOf(a.id)).toBe(1);
+      expect(registry.frontOf(s.id)).toBeUndefined();
+      expect(registry.frontOf(b.id)).toBe(2);
+    });
+
+    test("on real sockets: every copy answers on its own port, and a forwarded one answers the public name", async () => {
+      const free = () => {
+        const srv = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("") });
+        const port = srv.port ?? 0;
+        srv.stop(true);
+        return port;
+      };
+      const [own1, own2, forwarded] = [free(), free(), free()] as [number, number, number];
+      // one port forwarded, for two copies
+      const held = new Set<number>();
+      const ports: PortLease = {
+        lease() {
+          if (held.has(forwarded)) return null;
+          held.add(forwarded);
+          return forwarded;
+        },
+        release: (port) => held.delete(port),
+        ranged: () => true,
+        label: () => String(forwarded),
+        own: (current) => current,
+        setRange: () => {},
+      };
+      const remote: Remote = {
+        host: "mac.tail1234.ts.net",
+        previews: "https://mac.tail1234.ts.net:{port}",
+        front: "local",
+      };
+      const x = { ...a, proxyPort: own1 };
+      const y = { ...b, proxyPort: own2 };
+      const { registry } = make({ worktrees: [x, y], ports, remote: () => remote, listen: true });
+      const status = (port: number, headers: Record<string, string> = {}) =>
+        fetch(`http://127.0.0.1:${port}/`, { headers }).then(
+          (r) => r.status,
+          () => "refused",
+        );
+      const named = { host: `mac.tail1234.ts.net:${forwarded}`, "x-forwarded-proto": "https" };
+      try {
+        await registry.start(x, repo);
+        await registry.start(y, repo);
+        expect(registry.frontOf(x.id)).toBe(forwarded);
+        expect(registry.frontOf(y.id)).toBeUndefined();
+        // both answer the shell on this machine, whatever became of the one forwarded port
+        expect(await status(own1)).not.toBe("refused");
+        expect(await status(own2)).not.toBe("refused");
+        // the forwarded port is behind the door: the public name comes in, and with no grant goes no further
+        expect(await status(forwarded, named)).toBe(403);
+        // asleep, the forwarded port goes to the copy that is up, and the own port still answers
+        await registry.sleep(x.id, "nobody looked for 2 h");
+        expect(registry.frontOf(y.id)).toBe(forwarded);
+        expect(await status(forwarded, named)).toBe(403);
+        // a request on its own port is what wakes an asleep copy, with the forwarded port taken
+        expect(await status(own1)).not.toBe("refused");
+        expect(registry.isAsleep(x.id)).toBe(false);
+        expect(registry.frontOf(x.id)).toBeUndefined();
+        // the other going leaves the forwarded port to it
+        await registry.stop(y.id);
+        expect(await status(own2)).toBe("refused");
+        expect(registry.frontOf(x.id)).toBe(forwarded);
+        expect(await status(forwarded, named)).toBe(403);
+        await registry.stop(x.id);
+        expect(await status(forwarded, named)).toBe("refused");
+        expect(await status(own1)).toBe("refused");
+      } finally {
+        await registry.stop(x.id);
+        await registry.stop(y.id);
+      }
+    });
+
+    test("a forwarded port something else has bound is given back, and the copy runs on", async () => {
+      const ports = fewPorts();
+      const { registry, procs } = make({
+        worktrees: [a],
+        ports,
+        makeFront: () => {
+          throw new Error("EADDRINUSE");
+        },
+      });
+      await registry.start(a, repo);
+      expect(registry.frontOf(a.id)).toBeUndefined();
+      expect(ports.held.size).toBe(0);
+      expect(awake(procs, a.id)).toBe(true);
     });
   });
 

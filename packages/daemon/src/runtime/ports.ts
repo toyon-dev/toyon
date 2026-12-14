@@ -3,10 +3,11 @@
 // the same port out twice within one daemon lifetime.
 //
 // A front that addresses previews by port (TOYON_PROXY_PORTS=a-b, or a public name with port
-// previews) gives worktree proxies ports from a fixed range instead, because each one must be
-// declared to the front as its own TLS port. A range port is held only while its proxy runs: the
-// front forwards a handful of ports, a machine keeps more copies than that, and copies made before
-// the range was pinned carry ephemeral ports no front forwards.
+// previews) forwards a fixed few, each declared to it as its own TLS port, and a machine keeps
+// more copies than that. So a worktree's proxy listens on an ephemeral loopback port of its own
+// whatever the front, which is what its commands and the shell on this machine need, and a range
+// port is a second listener in front of the same proxy, leased only while the copy is up: the
+// view from another device is all that waits for one.
 
 import { cloud } from "../core/cloud.ts";
 
@@ -25,8 +26,7 @@ function tryBind(port: number, hostname: string): number | null {
   }
 }
 
-/** ephemeral loopback port for dev-server $PORT contracts */
-export async function allocatePort(): Promise<number> {
+function freshPort(): number {
   for (let attempt = 0; attempt < 20; attempt++) {
     const port = tryBind(0, "127.0.0.1");
     if (port && !allocated.has(port)) {
@@ -37,61 +37,65 @@ export async function allocatePort(): Promise<number> {
   throw new Error("could not allocate a free port");
 }
 
-/** port for a new worktree's preview proxy: ephemeral and held for good, or in a fixed range a first
- * guess that `leaseProxyPort` settles when the proxy starts */
+/** ephemeral loopback port for dev-server $PORT contracts */
+export async function allocatePort(): Promise<number> {
+  return freshPort();
+}
+
+/** port for a new worktree's preview proxy: ephemeral, its own, and held for good */
 export async function allocateProxyPort(): Promise<number> {
-  if (!range) return allocatePort();
-  for (let port = range.from; port <= range.to; port++) {
-    if (!allocated.has(port)) return port;
-  }
-  return range.from;
+  return freshPort();
 }
 
 const inRange = (port: number, r: Range | null) => r !== null && port >= r.from && port <= r.to;
 
-/** The port a proxy starting now listens on. With no range it is the one the worktree was made with.
- * In a range it keeps its own when that is still free, and otherwise takes the first free one; null
- * when running proxies hold them all. */
-export function pickProxyPort(
-  current: number,
+/** The range port a listener starting now takes: the one the copy held last when that is still
+ * free, so its page keeps its origin on another device while it can, and otherwise the first free
+ * one. Null with no range, and when listeners hold every port in it. */
+export function pickFrontPort(
+  last: number | null,
   r: Range | null,
   held: ReadonlySet<number>,
   canBind: (port: number) => boolean,
 ): number | null {
-  if (r === null) return current;
+  if (r === null) return null;
   const free = (p: number) => inRange(p, r) && !held.has(p) && canBind(p);
-  if (free(current)) return current;
+  if (last !== null && free(last)) return last;
   for (let p = r.from; p <= r.to; p++) if (free(p)) return p;
   return null;
 }
 
-/** the ports a worktree's proxy leases and returns; the registry takes one so tests can hand it a
- * small fixed range without pinning this module's */
+/** the few ports a front forwards, leased and returned; the registry takes one so tests can hand
+ * it a small fixed range without pinning this module's */
 export interface PortLease {
-  /** hold a port for a proxy about to start, its own when free; null when running proxies hold
-   * every port in the range */
-  lease(current: number): number | null;
+  /** hold a range port for a listener about to start, `last` when it is free; null with no range,
+   * and when listeners hold every port in it */
+  lease(last: number | null): number | null;
   release(port: number): void;
-  /** whether the ports are the fixed few a front forwards, each worth keeping free */
+  /** whether a front forwards a fixed few ports, each worth keeping free */
   ranged(): boolean;
   label(): string;
-  /** The fixed range a public name's front forwards, or null for ephemeral ports again. The
-   * environment's range, when it set one, is not a name's to change. Leases in a range that goes
-   * are forgotten: nothing forwards those ports any more, and a running proxy keeps its port. */
+  /** The port a worktree's own proxy listens on: the one on its record, or a fresh one when the
+   * range covers that, as it does on a record written when a copy's one port was its range port. */
+  own(current: number): number;
+  /** The fixed range a public name's front forwards, or null for none. The environment's range,
+   * when it set one, is not a name's to change. Leases in a range that goes are forgotten:
+   * nothing forwards those ports any more. */
   setRange(r: Range | null): void;
 }
 
 export const proxyPorts: PortLease = {
-  lease(current) {
-    const port = pickProxyPort(current, range, allocated, (p) => tryBind(p, cloud.bindHost) === p);
-    if (port !== null && range) allocated.add(port);
+  lease(last) {
+    const port = pickFrontPort(last, range, allocated, (p) => tryBind(p, cloud.bindHost) === p);
+    if (port !== null) allocated.add(port);
     return port;
   },
   release(port) {
-    if (range) allocated.delete(port);
+    if (inRange(port, range)) allocated.delete(port);
   },
   ranged: () => range !== null,
   label: () => (range ? `${range.from}-${range.to}` : ""),
+  own: (current) => (inRange(current, range) ? freshPort() : current),
   setRange(r) {
     if (cloud.proxyPorts !== null) return;
     if (range !== null && r === null) for (const p of allocated) if (inRange(p, range)) allocated.delete(p);
@@ -100,13 +104,14 @@ export const proxyPorts: PortLease = {
 };
 
 /** mark a persisted port as taken (worktrees restored at boot keep their port); a range port is
- * taken only by a running proxy */
+ * taken only by a running listener, and a record that names one gets a port of its own when its
+ * proxy starts */
 export function reservePort(port: number) {
   if (!inRange(port, range)) allocated.add(port);
 }
 
-/** A range port is left alone: the record being removed may name a port a running copy has since
- * leased, and only that copy's stop returns it. */
+/** A range port is left alone: a record that still names one may name a port a running copy has
+ * since leased, and only that copy's stop returns it. */
 export function releasePort(port: number) {
   if (!inRange(port, range)) allocated.delete(port);
 }

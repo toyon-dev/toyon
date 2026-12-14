@@ -798,6 +798,20 @@ describe("previewContext", () => {
       "The preview is running at http://127.0.0.1:40001, and the user sees it live beside this chat.",
     );
   });
+  test("one with no forwarded port says so, and that nothing is held up or needs stopping", () => {
+    const block = previewContext({ status: "running", url, unforwarded: "10001-10008" })!;
+    expect(block).toStartWith("The preview is running at http://127.0.0.1:40001. Toyon forwards a few previews");
+    expect(block).toContain("on ports 10001-10008, and other worktrees hold them all");
+    expect(block).toContain("Its commands run and your tools work on it all the same");
+    expect(block).toContain("Nothing needs stopping for it.");
+    // the one thing it must never be told again
+    expect(block).not.toContain("stop one");
+    expect(previewContext({ status: "starting", url, unforwarded: "10001-10008" })).toContain(
+      `it answers at ${url} once it is up. Toyon forwards a few previews`,
+    );
+    // asleep or down, the port is not what is in the way
+    expect(previewContext({ status: "asleep", url, unforwarded: "10001-10008" })).not.toContain("forwards");
+  });
   test("setup has no address yet and promises one with the next message", () => {
     const block = previewContext({ status: "setup" })!;
     expect(block).toContain("setting this worktree up");

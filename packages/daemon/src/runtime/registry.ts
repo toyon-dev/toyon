@@ -67,7 +67,7 @@ import { groupAlive, reclaimGroup } from "./kill.ts";
 import { bootId, type PsRow, psGroups } from "./memory.ts";
 import { type Orphan, orphansIn, strayAdapters, strayProcs } from "./orphans.ts";
 import { type PortLease, proxyPorts } from "./ports.ts";
-import { type ProxyTarget, startProxy, type WorktreeProxy } from "./proxy.ts";
+import { listenPreview, type PreviewListener, type ProxyTarget, startProxy, type WorktreeProxy } from "./proxy.ts";
 import { type PtyHandle, type PtyOpts, PtyStream } from "./pty.ts";
 import { EMPTY_RUN, type ResolvedRun, resolveRun, spawnsOf } from "./run.ts";
 import { answerTimes, WorktreeProcs } from "./supervisor.ts";
@@ -77,7 +77,16 @@ export interface Runtime {
   agent: AgentAdapter;
   /** null until start() has run (setup still in progress, or config unconfirmed) */
   procs: WorktreeProcs | null;
+  /** the preview on the worktree's own port, which the shell on this machine frames; kept
+   * through sleep, gone with the procs */
   proxy: WorktreeProxy | null;
+  /** A second listener on the same proxy, on one of the few ports a front forwards when it
+   * addresses previews by port: what another device frames. Held only while the procs are up,
+   * and null while other copies hold every such port. */
+  front: PreviewListener | null;
+  /** the forwarded port it held last, asked for again first so the page keeps its origin on
+   * another device while it can */
+  lastFront: number | null;
   previewName: string | undefined;
   /** the settings the procs came up under, and the run resolved from them: what a take-over
    * starts a proc with, so a file edited under running procs cannot give one a command its
@@ -165,10 +174,8 @@ export interface RuntimeDeps {
   gate?: () => PreviewGate | null;
   /** the preview ports; the daemon's own when absent */
   ports?: PortLease;
-  /** whether a tab shows the worktree; one shown never gives its preview port up. Absent in tests */
-  viewed?: (id: string) => boolean;
-  /** whether a tab shows this very row, a spare included: `viewed` counts a spare as shown when a
-   * sibling is, which is right for its sleep and wrong for a port it would take from that sibling */
+  /** whether a tab shows this very row, a spare included: one on screen takes a forwarded port
+   * when none is free and never gives its own up. Absent in tests */
   shown?: (id: string) => boolean;
   /** whether the repo's main checkout is the row new work starts from (no spare stands in for it):
    * main runs only then. One server per repo: the spare is main's running copy, and two of the
@@ -205,6 +212,8 @@ export interface RuntimeDeps {
     deps: RuntimeDeps,
     wake: ProxyWake,
   ) => WorktreeProxy;
+  /** the listener on a forwarded port, in front of a worktree's proxy */
+  makeFront?: (proxy: WorktreeProxy, port: number, deps: RuntimeDeps) => PreviewListener;
   makeTerminal?: (
     /** only the id is used, so a loose shell (no worktree record) can pass its discovered id */
     wt: { id: string },
@@ -493,7 +502,10 @@ function defaultProxy(
 ) {
   return startProxy({
     port: wt.proxyPort,
-    hostname: cloud.bindHost,
+    // Where a front forwards a fixed few ports, this one is none of them: it serves the shell on
+    // this machine and nothing else, and on an edge an unforwarded port open to the network would
+    // answer whoever found it.
+    hostname: (d.ports ?? proxyPorts).ranged() ? "127.0.0.1" : cloud.bindHost,
     remote: () => d.remote?.() ?? null,
     gate: () => d.gate?.() ?? null,
     bridgeScript: d.bridgeScript,
@@ -501,6 +513,15 @@ function defaultProxy(
     getTarget: () => previewTargetOf(procs, previewName),
     onRequest: wake.onRequest,
     ready: wake.ready,
+  });
+}
+
+function defaultFront(proxy: WorktreeProxy, port: number, d: RuntimeDeps): PreviewListener {
+  return listenPreview(proxy.handler, {
+    port,
+    hostname: cloud.bindHost,
+    remote: () => d.remote?.() ?? null,
+    gate: () => d.gate?.() ?? null,
   });
 }
 
@@ -600,10 +621,10 @@ export class RuntimeRegistry {
     // a proc came up or went (a crash, a restart, a wake); an exit while asleep or stopped says
     // nothing here, and the sleep and stop paths record after their kills instead
     deps.hub.on("proc", (id) => this.recordGroups(id));
-    // a front that addresses previews by port has each one declared to it, so they cannot be
-    // ephemeral: the range is pinned before any proxy starts, and follows the name while running
+    // a front that addresses previews by port has each one declared to it: the range is pinned
+    // before any proxy starts, and follows the name while running
     this.ports.setRange(this.rangeFor());
-    deps.hub.on("remoteChanged", () => fireAndForget("remote", this.remoteChanged(), "move the previews"));
+    deps.hub.on("remoteChanged", () => this.remoteChanged());
   }
 
   /** the fixed range the public name's front forwards, or null for none */
@@ -702,6 +723,7 @@ export class RuntimeRegistry {
     for (const wt of this.deps.state.worktrees) ports.add(wt.proxyPort);
     for (const rt of this.runtimes.values()) {
       if (rt.proxy) ports.add(rt.proxy.port);
+      if (rt.front) ports.add(rt.front.port);
       for (const f of rt.forwards.values()) ports.add(f.port);
       for (const st of rt.procs?.states() ?? []) {
         ports.add(st.port);
@@ -723,15 +745,14 @@ export class RuntimeRegistry {
     if (!wt || this.down) return;
     const rt = this.runtimes.get(id);
     if (rt?.procs) {
-      if (!rt.procs.asleep) return;
-      // a range port went back to sleep; a new one comes with the wake, and the rows frame carries it
-      if (!rt.proxy) {
-        const live = this.deps.state.requireWorktree(wt.id);
-        const port = this.leasePort(live);
-        if (port === null) return;
-        this.openProxy(rt, live, port);
+      if (!rt.procs.asleep) {
+        // up, and perhaps with no forwarded port: a tab opening it is when it takes one
+        if (this.seekFront(rt, wt)) this.deps.hub.emit("worktreesChanged");
+        return;
       }
       rt.procs.wake();
+      // its forwarded port went back when it slept; the rows frame carries the one it gets now
+      this.seekFront(rt, wt);
       log.info(id, "awake");
       this.deps.hub.emit("worktreesChanged");
       return;
@@ -746,21 +767,17 @@ export class RuntimeRegistry {
 
   /** Stop the worktree's procs and nothing else: the proxy, its port, the agent, the shell and
    * the login all stay, so its URL and its terminal are unchanged when it wakes. The one
-   * exception is a port from a fixed range: the front forwards a handful, so an asleep copy holding
-   * one would keep a copy someone opens from starting, and it gives the port back first. `why` is
-   * the reason in the person's words ("nobody looked for 2 h"); it lands on each proc for the
-   * boot line, and in the log. */
+   * exception is a port a front forwards: there are a handful, so an asleep copy gives its own
+   * back for one that is up. `why` is the reason in the person's words ("nobody looked for 2 h");
+   * it lands on each proc for the boot line, and in the log. */
   async sleep(id: string, why: string): Promise<void> {
     const rt = this.runtimes.get(id);
     if (!rt?.procs || rt.procs.asleep) return;
     log.info(id, `asleep: ${why}`);
-    if (this.ports.ranged()) {
-      rt.proxy?.stop();
-      rt.proxy = null;
-      this.returnLease(id);
-    }
+    this.closeFront(id, rt);
     await rt.procs.sleep(why);
     this.recordGroups(id);
+    this.fillFronts();
     this.deps.hub.emit("worktreesChanged");
   }
 
@@ -768,33 +785,15 @@ export class RuntimeRegistry {
     return this.deps.ports ?? proxyPorts;
   }
 
-  /** The public name changed while copies run. A front forwards a fixed few ports, so every
-   * running proxy moves onto one of them: stopped, its port returned, started again on a leased
-   * one. The dev servers behind the proxies are not touched; the rows frame carries each new port
-   * to the shell, whose frame loads it. A copy for which no port is left sleeps, as a start with
-   * none would. With the name gone the range goes and running proxies keep their ports; the new
-   * name and gate reach a proxy through its getters either way. */
-  async remoteChanged(): Promise<void> {
+  /** The public name changed while copies run. Every proxy stays on its own port, so nothing on
+   * this machine moves. A front that forwards a fixed few ports gets a listener on one for each
+   * copy that is up, as far as they go, and the rows frame carries each port to the shell; with
+   * the name gone those listeners go. The new name and gate reach a proxy through its getters
+   * either way. */
+  remoteChanged(): void {
     this.ports.setRange(this.rangeFor());
-    if (!this.ports.ranged()) {
-      for (const id of [...this.leased.keys()]) this.returnLease(id);
-      return;
-    }
-    for (const [id, rt] of this.runtimes) {
-      if (!rt.proxy) continue;
-      const live = this.deps.state.worktree(id);
-      if (!live) continue;
-      rt.proxy.stop();
-      rt.proxy = null;
-      this.returnLease(id);
-      const port = this.ports.lease(live.proxyPort);
-      if (port === null) {
-        await this.sleep(id, `no preview port in ${this.ports.label()} was free for it`);
-        continue;
-      }
-      this.leased.set(id, port);
-      this.openProxy(rt, live, port);
-    }
+    if (this.ports.ranged()) this.fillFronts();
+    else for (const [id, rt] of this.runtimes) this.closeFront(id, rt);
     this.deps.hub.emit("worktreesChanged");
   }
 
@@ -931,6 +930,8 @@ export class RuntimeRegistry {
       ),
       procs: null,
       proxy: null,
+      front: null,
+      lastFront: null,
       previewName: undefined,
       cfg: null,
       run: null,
@@ -978,15 +979,6 @@ export class RuntimeRegistry {
     if (!this.settingUp.has(wt.id))
       for (const line of settingsLines(cfg, repo)) this.deps.hub.emit("log", wt.id, "setup", line);
 
-    // before anything starts, so running out of preview ports leaves nothing half up. The record
-    // keeps the port it got, and the rows frame sent once the proxy is up carries it to the shell
-    const live = this.deps.state.requireWorktree(wt.id);
-    let port: number | null = null;
-    if (leads) {
-      port = this.leasePort(live);
-      if (port === null) return;
-    }
-
     const procs = (this.deps.makeProcs ?? defaultProcs)(wt, this.deps);
     rt.procs = procs;
     rt.cfg = cfg;
@@ -999,14 +991,14 @@ export class RuntimeRegistry {
     const spawn = leads ? spawnsOf(run) : run.shared;
     await this.bringUp(rt, wt, repo, run, spawn);
 
-    if (!this.deps.state.worktree(wt.id) || this.runtimes.get(wt.id) !== rt) {
+    const live = this.deps.state.worktree(wt.id);
+    if (!live || this.runtimes.get(wt.id) !== rt) {
       // removed while the procs were starting: don't leave them running
-      this.returnLease(wt.id);
       this.stopForwards(rt);
       await procs.stopAll();
       return;
     }
-    if (port !== null) this.openProxy(rt, live, port);
+    if (leads) this.openProxy(rt, live);
     this.deps.hub.emit("worktreesChanged");
     // armed once the start is whole, since a stop under a start in flight would leave it opening
     // a proxy on procs that are gone; a write during the spawns is caught by the look that follows
@@ -1028,9 +1020,6 @@ export class RuntimeRegistry {
   /** main's page beside the shared tier it already runs: the spare that stood in for it is gone */
   private async startPage(rt: Runtime, wt: WorktreeInfo, repo: RepoInfo, run: ResolvedRun): Promise<void> {
     const procs = rt.procs!;
-    const live = this.deps.state.requireWorktree(wt.id);
-    const port = this.leasePort(live);
-    if (port === null) return;
     rt.previewName = run.preview;
     const up = new Set(procs.states().map((p) => p.name));
     await this.bringUp(
@@ -1040,8 +1029,9 @@ export class RuntimeRegistry {
       run,
       spawnsOf(run).filter((n) => !up.has(n)),
     );
-    if (this.runtimes.get(wt.id) !== rt) return;
-    this.openProxy(rt, live, port);
+    const live = this.deps.state.worktree(wt.id);
+    if (!live || this.runtimes.get(wt.id) !== rt) return;
+    this.openProxy(rt, live);
     this.deps.hub.emit("worktreesChanged");
   }
 
@@ -1272,9 +1262,9 @@ export class RuntimeRegistry {
   async stopPage(id: string): Promise<void> {
     const rt = this.runtimes.get(id);
     if (!rt?.procs) return;
+    this.closeFront(id, rt);
     rt.proxy?.stop();
     rt.proxy = null;
-    this.returnLease(id);
     rt.previewName = undefined;
     for (const st of rt.procs.states()) {
       if (rt.shared.has(st.name)) continue;
@@ -1287,6 +1277,7 @@ export class RuntimeRegistry {
       await rt.procs.stopAll();
       rt.procs = null;
     }
+    this.fillFronts();
     this.deps.hub.emit("worktreesChanged");
   }
 
@@ -1347,9 +1338,12 @@ export class RuntimeRegistry {
     this.deps.hub.emit("worktreesChanged");
   }
 
-  /** the proxy on the port just leased; the record keeps the port, and the rows frame sent once
-   * the proxy is up carries it to the shell */
-  private openProxy(rt: Runtime, live: WorktreeInfo, port: number) {
+  /** The worktree's proxy on its own port, and a listener on a forwarded port beside it when a
+   * front forwards a fixed few and one is to be had. A record from when a copy's one port was its
+   * range port gets a port of its own here, and the rows frame sent once the proxy is up carries
+   * it to the shell. */
+  private openProxy(rt: Runtime, live: WorktreeInfo) {
+    const port = this.ports.own(live.proxyPort);
     if (port !== live.proxyPort) {
       live.proxyPort = port;
       this.deps.state.save();
@@ -1364,40 +1358,84 @@ export class RuntimeRegistry {
       },
       ready: () => this.awaitPreview(live.id, PREVIEW_WAKE_MS),
     });
+    this.seekFront(rt, live);
   }
 
-  /** the preview port each worktree holds while its proxy is up, returned when it stops */
+  /** the forwarded port each worktree holds while its listener there is up */
   private leased = new Map<string, number>();
 
-  /** A port for the copy coming up. When running copies hold every port in the range, the one
-   * looked at longest ago goes to sleep and its port comes here; opening it again takes one back
-   * the same way. Nothing being looked at or worked on gives its port up, and a spare nobody is
-   * looking at takes no one's: it stays cold, with nothing to tell. A spare a tab shows is the
-   * plus, and leases like any shown row, or a full range on a remote would leave the plus on a
-   * warming pane with no way out. Synchronous up to the lease, so two starts at once never pick
-   * the same copy or the same port. */
-  private leasePort(wt: WorktreeInfo): number | null {
-    let port = this.ports.lease(wt.proxyPort);
-    if (port === null && (wt.kind !== "spare" || this.deps.shown?.(wt.id))) {
-      const holders = [...this.leased.keys()].filter(
-        (id) => id !== wt.id && !this.starting.has(id) && !this.busy(id) && !this.deps.viewed?.(id),
-      );
-      const victim = oldestViewed(holders, this.deps.state);
-      if (victim) {
-        // the proxy and the lease go before the first await inside, which is all the port needs
-        fireAndForget(
-          victim.id,
-          this.sleep(victim.id, `its preview port went to ${wt.title || wt.branch}`),
-          "sleep for a preview port",
-        );
-        port = this.ports.lease(wt.proxyPort);
-      }
-      if (port === null) {
-        throw new UserError(`all preview ports ${this.ports.label()} are in use by running copies; stop one first`);
+  /** A forwarded port for a copy that is up without one, when there is one to be had. Whether a
+   * rows frame is owed is the caller's to say: true when the copy got one. */
+  private seekFront(rt: Runtime, wt: WorktreeInfo): boolean {
+    if (!rt.proxy || rt.front || !rt.procs || rt.procs.asleep) return false;
+    const port = this.leaseFront(wt, rt.lastFront);
+    return port !== null && this.openFront(rt, wt.id, port);
+  }
+
+  /** One of the few ports a front forwards, or null: with no such front, and when other copies
+   * hold them all and this one is on no screen. A copy with none still runs: its commands, its
+   * proxy on its own port and its agent's tools need no forwarded port, and only the view from
+   * another device waits. A copy a tab shows is being waited for, so it takes the port of one
+   * that no tab shows: one whose agent is at rest before one mid-turn, and among those the one
+   * looked at longest ago, a spare first. The copy it is taken from keeps running. Synchronous,
+   * so two copies coming up at once never take the same port. */
+  private leaseFront(wt: WorktreeInfo, last: number | null): number | null {
+    if (!this.ports.ranged()) return null;
+    let port = this.ports.lease(last);
+    if (port === null && this.deps.shown?.(wt.id)) {
+      const holders = [...this.leased.keys()].filter((id) => id !== wt.id && !this.deps.shown?.(id));
+      const resting = holders.filter((id) => !this.busy(id));
+      const from = oldestViewed(resting.length > 0 ? resting : holders, this.deps.state);
+      const rt = from && this.runtimes.get(from.id);
+      if (from && rt) {
+        log.info(from.id, `its forwarded preview port went to ${wt.title || wt.branch}`);
+        this.closeFront(from.id, rt);
+        port = this.ports.lease(last);
       }
     }
     if (port !== null) this.leased.set(wt.id, port);
     return port;
+  }
+
+  /** the listener on a port just leased. A port something else bound since the lease is given
+   * back, and the copy goes on without one: nothing it runs depends on it. */
+  private openFront(rt: Runtime, id: string, port: number): boolean {
+    try {
+      rt.front = (this.deps.makeFront ?? defaultFront)(rt.proxy!, port, this.deps);
+      rt.lastFront = port;
+      return true;
+    } catch (e) {
+      log.warn(id, `could not listen on forwarded preview port ${port}`, e);
+      this.returnLease(id);
+      return false;
+    }
+  }
+
+  private closeFront(id: string, rt: Runtime) {
+    rt.front?.stop();
+    rt.front = null;
+    this.returnLease(id);
+  }
+
+  /** Forwarded ports that came free go to the copies that are up without one: one a tab shows
+   * first, then the one looked at last. Sends the rows frame itself when any got one. */
+  private fillFronts(): void {
+    if (!this.ports.ranged()) return;
+    const waiting = [...this.runtimes]
+      .filter(([, rt]) => rt.proxy && !rt.front && rt.procs && !rt.procs.asleep)
+      .flatMap(([id, rt]) => {
+        const wt = this.deps.state.worktree(id);
+        return wt ? [{ wt, rt, shown: this.deps.shown?.(id) ?? false }] : [];
+      })
+      .sort((a, b) => Number(b.shown) - Number(a.shown) || (b.wt.viewedAt ?? 0) - (a.wt.viewedAt ?? 0));
+    let opened = false;
+    for (const { wt, rt } of waiting) {
+      const port = this.ports.lease(rt.lastFront);
+      if (port === null) break;
+      this.leased.set(wt.id, port);
+      if (this.openFront(rt, wt.id, port)) opened = true;
+    }
+    if (opened) this.deps.hub.emit("worktreesChanged");
   }
 
   private returnLease(id: string) {
@@ -1407,11 +1445,30 @@ export class RuntimeRegistry {
     this.ports.release(port);
   }
 
+  /** A row left a screen. A copy a tab shows that is up without a forwarded port takes one if it
+   * now can: the row that held the last one against it is on no screen any more. */
+  unshown(): void {
+    if (!this.ports.ranged()) return;
+    let got = false;
+    for (const [id, rt] of this.runtimes) {
+      if (rt.front || !this.deps.shown?.(id)) continue;
+      const wt = this.deps.state.worktree(id);
+      if (wt && this.seekFront(rt, wt)) got = true;
+    }
+    if (got) this.deps.hub.emit("worktreesChanged");
+  }
+
+  /** the port a front forwards the worktree's preview on, while it holds one */
+  frontOf(id: string): number | undefined {
+    return this.runtimes.get(id)?.front?.port;
+  }
+
   /** stop procs and proxy but keep the agent (config confirmed → restart under the new config) */
   async stopProcs(id: string): Promise<void> {
     const rt = this.runtimes.get(id);
     if (!rt) return;
     const { procs, proxy } = rt;
+    this.closeFront(id, rt);
     rt.procs = null;
     rt.proxy = null;
     rt.cfg = null;
@@ -1422,7 +1479,7 @@ export class RuntimeRegistry {
     rt.remoteBehind.clear();
     proxy?.stop();
     this.stopForwards(rt);
-    this.returnLease(id);
+    this.fillFronts();
     if (procs) {
       const halt = procs.stopAll().finally(() => {
         if (rt.halt === halt) rt.halt = null;
@@ -1481,14 +1538,7 @@ export class RuntimeRegistry {
     if (!configFor(wt, repo).reason && this.runChanged(wt, repo)) {
       return whole("resettled", () => this.stopProcs(id).then(() => this.wake(id)));
     }
-    if (rt.procs.asleep) {
-      const procs = rt.procs;
-      return whole("woke", async () => {
-        await this.wake(id);
-        // no preview port was free for it: still asleep, and nothing came up
-        if (procs.asleep) throw new UserError("this worktree is asleep and no preview port is free to wake it");
-      });
-    }
+    if (rt.procs.asleep) return whole("woke", () => this.wake(id));
     const st = rt.procs.states().find((p) => p.name === name);
     if (!st) return "absent";
     if (st.status === "preparing") return "preparing";
@@ -1513,9 +1563,10 @@ export class RuntimeRegistry {
     this.stopping.set(id, rt);
     rt.configWatch?.();
     rt.configWatch = null;
+    this.closeFront(id, rt);
     rt.proxy?.stop();
     this.stopForwards(rt);
-    this.returnLease(id);
+    this.fillFronts();
     const login = rt.login;
     rt.login = null;
     try {
@@ -1772,7 +1823,15 @@ export class RuntimeRegistry {
     // a proc that ignored $PORT answers where it bound; a server on ::1 alone needs the brackets
     const host = st.host ?? "127.0.0.1";
     const url = `http://${host.includes(":") ? `[${host}]` : host}:${st.boundPort ?? st.port}`;
-    return { status: st.status, url, ...(st.detail ? { detail: st.detail } : {}) };
+    // up with no forwarded port while a front forwards a fixed few: the agent is told before a
+    // picture a tab on another device could not draw tells it
+    const unforwarded = this.ports.ranged() && rt.proxy && !rt.front && !rt.procs.asleep;
+    return {
+      status: st.status,
+      url,
+      ...(st.detail ? { detail: st.detail } : {}),
+      ...(unforwarded ? { unforwarded: this.ports.label() } : {}),
+    };
   }
 
   /** The ledger entry for a worktree, rebuilt from what is live: each proc's pty, the adapter,

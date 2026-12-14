@@ -1,4 +1,5 @@
 import {
+  addressedByPort,
   type ChordId,
   chordLabel,
   isLead,
@@ -16,9 +17,9 @@ import {
 import { inMacApp } from "../app/macApp.ts";
 import { hhmm } from "./chips/baseNote.ts";
 
-/** Preview iframes hit the worktree's proxy port. Locally that is always loopback (the daemon
- * binds 127.0.0.1); in cloud mode the same port is a public TLS port on the host that served this
- * page, so follow the page's origin.
+/** Preview iframes hit the worktree's proxy. Locally that is always loopback (the daemon binds
+ * 127.0.0.1); under a public name it is where the front puts previews, so follow the page's
+ * origin.
  *
  * The host matters as much as the port. "Same site" is scheme + registrable domain and ignores
  * the port, so a preview served from `<id>.toyon.localhost` lands on the shell's own site and its
@@ -39,15 +40,34 @@ import { hhmm } from "./chips/baseNote.ts";
  *
  * `host` is the daemon's, not the page's: a shell that lists several machines frames another
  * machine's previews under that machine's name, and a name that is not loopback is reached over
- * https, since the daemon itself never listens off loopback. */
-export function previewUrl(worktreeId: string, proxyPort: number, remote: RemoteView | null, host: string): string {
-  if (remote !== null && host === remote.host) return `${previewOrigin(remote.previews, worktreeId, proxyPort)}/`;
-  if (host.endsWith(".localhost")) return `http://w${worktreeId}.${host}:${proxyPort}/`;
+ * https, since the daemon itself never listens off loopback.
+ *
+ * A row's preview answers on two ports. `own` is its proxy on the daemon's machine, which a shell
+ * on that machine frames. `front` is the one a front forwards, where it addresses previews by
+ * port: there are a few, a row holds one only some of the time, and a shell under the public name
+ * can frame no other. Null when that shell's row holds none. */
+export function previewUrl(
+  worktreeId: string,
+  ports: { own: number; front?: number },
+  remote: RemoteView | null,
+  host: string,
+): string | null {
+  if (remote !== null && host === remote.host) {
+    const port = addressedByPort(remote.previews) ? ports.front : ports.own;
+    return port === undefined ? null : `${previewOrigin(remote.previews, worktreeId, port)}/`;
+  }
+  if (host.endsWith(".localhost")) return `http://w${worktreeId}.${host}:${ports.own}/`;
   // a loopback proxy speaks plain http; `localhost` is read as the address so the frame and the
   // page agree on a name whatever the resolver says
-  if (isLoopbackHost(host)) return `http://${host === "localhost" ? "127.0.0.1" : host}:${proxyPort}/`;
-  return `https://${host}:${proxyPort}/`;
+  if (isLoopbackHost(host)) return `http://${host === "localhost" ? "127.0.0.1" : host}:${ports.own}/`;
+  return `https://${host}:${ports.front ?? ports.own}/`;
 }
+
+/** the two ports a row's preview answers on, as `previewUrl` takes them */
+export const previewPorts = (row: { worktree: { proxyPort: number }; frontPort?: number }) => ({
+  own: row.worktree.proxyPort,
+  front: row.frontPort,
+});
 
 /** fiber lineNumbers may be preamble-shifted (daemon derives the offset per file) */
 export function shiftRanges(cr: { ranges: Array<[number, number]>; offset: number }): Array<[number, number]> {

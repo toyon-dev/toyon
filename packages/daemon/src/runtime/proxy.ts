@@ -8,7 +8,9 @@
 //
 // The handler does all of that and owns no listener. Each worktree's own port wraps it
 // (`startProxy`), and in remote mode the daemon's listener routes `w<id>.<remote host>` to the same
-// handler, so a TLS front forwards one port and holds one wildcard certificate.
+// handler, so a TLS front forwards one port and holds one wildcard certificate. A front with no
+// wildcard certificate forwards a few ports instead, and a worktree holding one has a second
+// listener there on the same handler (`listenPreview`).
 
 import { brotliDecompressSync, gunzipSync, inflateSync, zstdDecompressSync } from "node:zlib";
 import type { Remote } from "@toyon/shared";
@@ -289,22 +291,29 @@ export function previewHandler(opts: PreviewOpts): PreviewHandler {
   };
 }
 
-export function startProxy(
-  opts: PreviewOpts & {
-    port: number;
-    /** loopback, or every interface behind an edge where each preview port is a public TLS port */
-    hostname: string;
-    /** the public name, whose front may forward this port (core/remote.ts), as it stands at each
-     * request: the name can be turned on while this proxy runs */
-    remote: () => Remote | null;
-    /** what a preview reached through the public name is checked against; null with no public name,
-     * when the door never answers "preview" */
-    gate: () => PreviewGate | null;
-    /** message from the injected bridge script (element picker etc.) */
-    onBridgeMessage?: (msg: unknown) => void;
-  },
-): WorktreeProxy {
-  const handler = previewHandler(opts);
+/** where a preview listener binds and what it admits */
+export interface ListenOpts {
+  port: number;
+  /** loopback, or every interface behind an edge where each preview port is a public TLS port */
+  hostname: string;
+  /** the public name, whose front may forward this port (core/remote.ts), as it stands at each
+   * request: the name can be turned on while this listener runs */
+  remote: () => Remote | null;
+  /** what a preview reached through the public name is checked against; null with no public name,
+   * when the door never answers "preview" */
+  gate: () => PreviewGate | null;
+}
+
+/** one port a worktree's preview answers on */
+export interface PreviewListener {
+  port: number;
+  stop: () => void;
+}
+
+/** A listener in front of a preview handler. A worktree has one on its own port, and a second on
+ * a port the front forwards while it holds one: both reach the one handler, so the page is the
+ * same page at either address. */
+export function listenPreview(handler: PreviewHandler, opts: ListenOpts): PreviewListener {
   const server = Bun.serve<PreviewData, string>({
     port: opts.port,
     hostname: opts.hostname,
@@ -330,11 +339,22 @@ export function startProxy(
       close: (ws) => handler.close(ws.data),
     },
   });
+  return { port: opts.port, stop: () => server.stop(true) };
+}
 
+export function startProxy(
+  opts: PreviewOpts &
+    ListenOpts & {
+      /** message from the injected bridge script (element picker etc.) */
+      onBridgeMessage?: (msg: unknown) => void;
+    },
+): WorktreeProxy {
+  const handler = previewHandler(opts);
+  const listener = listenPreview(handler, opts);
   return {
     port: opts.port,
     handler,
-    stop: () => server.stop(true),
+    stop: listener.stop,
     setTarget: () => {},
   };
 }

@@ -3,7 +3,7 @@ import { brotliCompressSync, zstdCompressSync } from "node:zlib";
 import type { Remote } from "@toyon/shared";
 import { GrantCodes } from "../core/grants.ts";
 import { previewGrant } from "../core/remote.ts";
-import { startProxy } from "./proxy.ts";
+import { listenPreview, startProxy } from "./proxy.ts";
 
 // A real upstream that compresses, because the bug only appears when fetch() decodes a body and
 // the upstream's content-encoding survives onto the response the browser gets.
@@ -637,6 +637,38 @@ describe("preview port behind a port-addressed front", () => {
       });
       expect(stale.status).toBe(403);
     } finally {
+      proxy.stop();
+      up.stop(true);
+    }
+  });
+
+  test("a second listener on a forwarded port is the same page, each port under its own rule", async () => {
+    const up = cookieEcho();
+    // the worktree's own port, and the one the front forwards beside it
+    const proxy = proxyTo(up.port ?? 0, remote);
+    const front = listenPreview(proxy.handler, {
+      port: freePort(),
+      hostname: "127.0.0.1",
+      remote: () => remote,
+      gate: () => ({ grant, host: remote.host, redeem: (code) => codes.redeem(code) }),
+    });
+    try {
+      // the shell on this machine frames the own port by its loopback name, with no grant
+      const here = await fetch(`http://127.0.0.1:${proxy.port}/`);
+      expect(here.status).toBe(200);
+      expect(await here.text()).toBe("cookie=null");
+      // another device comes in under the public name on the forwarded port, and needs the grant
+      expect((await fetch(`http://127.0.0.1:${front.port}/`, { headers: through(front.port) })).status).toBe(403);
+      const there = await fetch(`http://127.0.0.1:${front.port}/`, {
+        headers: through(front.port, { cookie: `sid=1; toyon_preview=${grant}` }),
+      });
+      expect(there.status).toBe(200);
+      expect(await there.text()).toBe("cookie=sid=1");
+      // the forwarded listener going leaves the own port answering
+      front.stop();
+      expect((await fetch(`http://127.0.0.1:${proxy.port}/`)).status).toBe(200);
+    } finally {
+      front.stop();
       proxy.stop();
       up.stop(true);
     }

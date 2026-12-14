@@ -23,6 +23,9 @@ export interface IdleDeps {
   wake: (id: string) => void;
   /** see that the repo has a spare being made or brought back; once per daemon run is enough */
   warmSpare: (repoId: string) => void;
+  /** a row left a screen: what it held against the rows still on one (a forwarded preview port)
+   * is theirs to take. Absent in tests */
+  unshown?: () => void;
   /** how long an unviewed worktree runs before it sleeps; null never sleeps on the clock */
   sleepMs?: number | null;
   memory?: () => Promise<MemorySignal | null>;
@@ -126,7 +129,10 @@ export class IdlePolicy {
       this.record(prev);
       this.stamp(prev);
     }
-    if (id === null) return;
+    if (id === null) {
+      this.d.unshown?.();
+      return;
+    }
     this.viewing.set(key, id);
     this.entry(id).viewers.add(key);
     const wt = this.record(id);
@@ -148,6 +154,8 @@ export class IdlePolicy {
         if (spare) this.d.wake(spare.id);
       });
     }
+    // after the wake above, so the row just opened has had its turn first
+    if (prev !== null) this.d.unshown?.();
   }
 
   /** the socket went away: whatever it showed is no longer shown by it */

@@ -25,6 +25,9 @@ export const NO_FRAMES = "this tab cannot draw that preview";
 export const OTHER_MACHINE = "this tab has another machine open";
 export const NO_PAGE = "this worktree has no page to draw";
 export const NOT_RUNNING = "this worktree's preview is not running";
+/** the tab is on another device, and the front forwards this preview no port it could open */
+export const NO_PORT =
+  "this tab is on another device, and other worktrees hold every preview port Toyon forwards to it";
 export const NO_ROOM = "a pane has the whole centre of the tab, so the page has no room to be drawn in";
 export const NOT_LOADED = "the page did not load in the tab";
 /** the frame's last page came without Toyon's script in it, which is what draws a picture */

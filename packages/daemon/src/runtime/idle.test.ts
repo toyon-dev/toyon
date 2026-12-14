@@ -175,6 +175,19 @@ describe("IdlePolicy clock", () => {
     expect(runtime.why.get("a")).toBe("nobody looked for 10 s");
   });
 
+  test("a row leaving a screen is said, after the row the tab went to has been woken", () => {
+    const said: string[] = [];
+    const { policy, woken } = make({ worktrees: [row("a"), row("b")], unshown: () => said.push(woken.join(",")) });
+    policy.view("tab", "a");
+    // nothing left a screen yet
+    expect(said).toEqual([]);
+    policy.view("tab", "b");
+    expect(said).toEqual(["a,b"]);
+    policy.view("tab", null);
+    policy.drop("tab");
+    expect(said).toEqual(["a,b", "a,b"]);
+  });
+
   test("a hidden tab's worktree sleeps like an unviewed one; a second tab keeps it awake", () => {
     const { policy, runtime, advance } = make();
     policy.view("t1", "a");

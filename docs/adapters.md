@@ -261,7 +261,7 @@ Measured on a Bevy game, with the build folder copied the way the cache copies i
 
 - One command is shown per copy: the [`preview`](settings.md#keys) command.
 - A copy that is not opened for two hours stops its commands. See [sleep](settings.md#sleep). A program on your machine starts again from nothing when the copy wakes.
-- Over Tailscale, eight copies can have a preview at once. A copy that gives up its preview to another stops its commands.
+- Over Tailscale, eight copies can show a preview on another device at once. A copy with no port still runs its commands, and its preview is shown on your machine. The agent's `restart` works on it. If no tab on your machine can draw it, `screenshot` gives its [still](#a-still-for-the-agent) and `press` goes to its [input](#input-from-the-agent). See [how the ports are given out](remote.md#tailscale-with-no-domain).
 - Sound from a program on your machine plays on that machine. It does not reach a phone or another computer.
 - A stream of JPEG frames was measured at 2 to 7 MB a second at the size of the preview. Use it on the same machine or the same network.
 - A running phone emulator takes about 3 GB of memory. Measured: 3 GB for the Android emulator, 3.4 GB for the iOS Simulator.

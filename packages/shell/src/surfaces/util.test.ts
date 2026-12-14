@@ -6,6 +6,7 @@ import {
   elapsed,
   folderList,
   pageErrorText,
+  previewPorts,
   previewUrl,
   procLabel,
   procTrouble,
@@ -301,18 +302,34 @@ describe("commandSource", () => {
 });
 
 describe("previewUrl", () => {
+  const own = { own: 5173 };
   test("the host is the daemon's, not the page's: loopback names, a branded name, a public name", () => {
-    expect(previewUrl("w1", 5173, null, "127.0.0.1")).toBe("http://127.0.0.1:5173/");
-    expect(previewUrl("w1", 5173, null, "localhost")).toBe("http://127.0.0.1:5173/");
-    expect(previewUrl("w1", 5173, null, "[::1]")).toBe("http://[::1]:5173/");
-    expect(previewUrl("w1", 5173, null, "toyon.localhost")).toBe("http://ww1.toyon.localhost:5173/");
-    const remote = { host: "work.tail1234.ts.net", previews: "https://work.tail1234.ts.net:{port}" };
-    expect(previewUrl("w1", 10001, remote, "work.tail1234.ts.net")).toBe("https://work.tail1234.ts.net:10001/");
+    expect(previewUrl("w1", own, null, "127.0.0.1")).toBe("http://127.0.0.1:5173/");
+    expect(previewUrl("w1", own, null, "localhost")).toBe("http://127.0.0.1:5173/");
+    expect(previewUrl("w1", own, null, "[::1]")).toBe("http://[::1]:5173/");
+    expect(previewUrl("w1", own, null, "toyon.localhost")).toBe("http://ww1.toyon.localhost:5173/");
     expect(
-      previewUrl("w1", 10001, { host: "work.example", previews: "https://w{id}.work.example" }, "work.example"),
+      previewUrl("w1", own, { host: "work.example", previews: "https://w{id}.work.example" }, "work.example"),
     ).toBe("https://ww1.work.example/");
   });
-  test("another machine's host is never loopback, so it is reached over https on the proxy port", () => {
-    expect(previewUrl("w1", 10001, null, "work.tail1234.ts.net")).toBe("https://work.tail1234.ts.net:10001/");
+  test("under a name that addresses previews by port, the port is the one the front forwards", () => {
+    const remote = { host: "work.tail1234.ts.net", previews: "https://work.tail1234.ts.net:{port}" };
+    const forwarded = { own: 50123, front: 10001 };
+    expect(previewUrl("w1", forwarded, remote, "work.tail1234.ts.net")).toBe("https://work.tail1234.ts.net:10001/");
+    // the shell on the daemon's own machine frames the row's own port, forwarded or not
+    expect(previewUrl("w1", forwarded, remote, "127.0.0.1")).toBe("http://127.0.0.1:50123/");
+    expect(previewUrl("w1", { own: 50123 }, remote, "localhost")).toBe("http://127.0.0.1:50123/");
+  });
+  test("a row with no forwarded port has no address under such a name", () => {
+    const remote = { host: "work.tail1234.ts.net", previews: "https://work.tail1234.ts.net:{port}" };
+    expect(previewUrl("w1", { own: 50123 }, remote, "work.tail1234.ts.net")).toBeNull();
+    expect(previewPorts({ worktree: { proxyPort: 50123 } })).toEqual({ own: 50123, front: undefined });
+    expect(previewPorts({ worktree: { proxyPort: 50123 }, frontPort: 10002 })).toEqual({ own: 50123, front: 10002 });
+  });
+  test("another machine's host is never loopback, so it is reached over https, on the forwarded port when it has one", () => {
+    expect(previewUrl("w1", { own: 50123, front: 10001 }, null, "work.tail1234.ts.net")).toBe(
+      "https://work.tail1234.ts.net:10001/",
+    );
+    expect(previewUrl("w1", { own: 10001 }, null, "work.tail1234.ts.net")).toBe("https://work.tail1234.ts.net:10001/");
   });
 });

@@ -271,7 +271,6 @@ const runtime: RuntimeRegistry = new RuntimeRegistry({
   remote: () => setting.get(),
   gate: previewGate,
   // asked only once the policy exists: the first view comes from a socket, after boot
-  viewed: (id): boolean => idle.isViewed(id),
   shown: (id): boolean => idle.isShown(id),
   // asked only when a start is, after the service below exists
   mainLeads: (repoId): boolean => worktrees.spare.current(repoId) === null,
@@ -473,6 +472,7 @@ const idle = new IdlePolicy({
   hub,
   wake: (id) => repos.touch(id),
   warmSpare: (repoId) => repos.warm(repoId),
+  unshown: () => runtime.unshown(),
 });
 // a picture of a worktree's preview for its agent, drawn by a tab that has Toyon open
 const views = new Views();

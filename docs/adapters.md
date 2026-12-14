@@ -50,6 +50,19 @@ These were tried in the preview, on a Mac with Apple silicon:
 | The Android emulator running an Expo app | on your machine |
 | The iOS Simulator running an Expo app | on your machine |
 
+## The preview kit
+
+[`@toyon-dev/preview-kit`](https://www.npmjs.com/package/@toyon-dev/preview-kit) is a library for an adapter whose program runs on your machine. It needs bun 1.4 or newer.
+
+```sh
+bun add @toyon-dev/preview-kit
+```
+
+- The kit listens on `$PORT`, serves the page, sends the frames, gives the still and stops on SIGTERM.
+- It passes keys and the pointer from the page to your code.
+- You write the part that starts the program and reads its screen.
+- The options are in the package's README.
+
 ## What an adapter must do
 
 - Stay in the foreground and listen on `$PORT`. See [command requirements](settings.md#command-requirements).
@@ -66,6 +79,22 @@ These were tried in the preview, on a Mac with Apple silicon:
 - Put build output in a folder git ignores. Each copy has its own.
 - Put a large download in one folder for the machine, outside the project. Every copy shares it. See [emulators and simulators](#emulators-and-simulators).
 - Ask before a large download, and before accepting a licence for you.
+
+## Check an adapter
+
+The [kit](#the-preview-kit)'s `probe` command checks an adapter with no browser. The adapter can be built on the kit, written by hand or written in another language.
+
+```sh
+bunx @toyon-dev/preview-kit probe -- bun preview/server.ts
+```
+
+- The probe starts the command after `--` as Toyon does, with `$PORT` set.
+- It checks `$PORT`, the page, the still and SIGTERM. It checks that frames stop for a slow page and for a hidden one.
+- It posts a touch to `/input`. For an adapter with no such path, add `--no-input`.
+- The exit code is 1 when a check fails.
+- For a program that runs in the page, add `--in-page`.
+- For an adapter that gives no still, add `--no-still`.
+- `bunx @toyon-dev/preview-kit help` lists every option.
 
 ## What Toyon gives it
 

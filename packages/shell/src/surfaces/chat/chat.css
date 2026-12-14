@@ -1867,10 +1867,12 @@
     }
   }
   /* the name column is a measure of its words ("Fable week" on one line), so it is in em and grows
-   with the type tier where a thumb reads it */
+   with the type tier where a thumb reads it. A longer name is an agent's own (a model's, off its
+   limit) and has no room to be one word: it turns inside the column, broken anywhere. */
   .usage-name {
     width: 5.5em;
     flex: none;
+    overflow-wrap: anywhere;
   }
   .usage-fig {
     width: 36px;

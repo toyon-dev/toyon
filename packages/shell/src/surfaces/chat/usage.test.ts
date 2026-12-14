@@ -49,15 +49,10 @@ describe("compactNudge", () => {
 
 const NOW = 1_700_000_000_000;
 const HOUR = 3_600_000;
-const both: AgentLimits = {
-  status: "allowed",
-  binding: "five_hour",
-  windows: {
-    five_hour: { used: 0.75, resetsAt: NOW + HOUR },
-    seven_day: { used: 0.09, resetsAt: NOW + 5 * 24 * HOUR },
-  },
-  at: NOW,
-};
+const DAY = 24 * HOUR;
+const five = { id: "plan/five_hour", span: 5 * HOUR, used: 0.75, resetsAt: NOW + HOUR };
+const week = { id: "plan/seven_day", span: 7 * DAY, used: 0.09, resetsAt: NOW + 5 * DAY };
+const both: AgentLimits = { windows: [five, week], at: NOW };
 const clock = (ms: number) => `t+${(ms - NOW) / HOUR}h`;
 
 describe("accountLine", () => {
@@ -76,11 +71,15 @@ describe("limitLevel", () => {
   test("draws the window nearest its cap, and nothing once every window has reset", () => {
     expect(limitLevel(both, NOW)).toBe(0.75);
     expect(limitLevel(both, NOW + 2 * HOUR)).toBe(0.09);
-    expect(limitLevel(both, NOW + 6 * 24 * HOUR)).toBe(0);
+    expect(limitLevel(both, NOW + 6 * DAY)).toBe(0);
   });
 
   test("an overrun window is full, not more than full", () => {
-    expect(limitLevel({ ...both, windows: { five_hour: { used: 1.2, resetsAt: NOW + HOUR } } }, NOW)).toBe(1);
+    expect(limitLevel({ ...both, windows: [{ ...five, used: 1.2 }] }, NOW)).toBe(1);
+  });
+
+  test("a window with no reset time is running as far as anyone knows", () => {
+    expect(limitLevel({ windows: [{ id: "codex/primary", span: 5 * HOUR, used: 0.4 }], at: NOW }, NOW + DAY)).toBe(0.4);
   });
 });
 
@@ -88,57 +87,93 @@ describe("limitSummary", () => {
   test("every running window in one glance, and a word for none", () => {
     expect(limitSummary(both, NOW)).toBe("75% of the 5-hour window, 9% of the week");
     expect(limitSummary(both, NOW + 2 * HOUR)).toBe("9% of the week");
-    expect(limitSummary(both, NOW + 6 * 24 * HOUR)).toBe("plan windows reset");
+    expect(limitSummary(both, NOW + 6 * DAY)).toBe("plan windows reset");
+  });
+
+  test("a window is worded from its length, whatever the agent calls it", () => {
+    const window = (span: number, of?: string) => ({ id: `${of}/${span}`, span, used: 0.24, ...(of ? { of } : {}) });
+    const limits: AgentLimits = {
+      windows: [
+        window(30 * DAY),
+        window(90 * 60_000),
+        window(DAY),
+        window(5 * HOUR, "Spark"),
+        window(7 * DAY, "Spark"),
+      ],
+      at: NOW,
+    };
+    expect(limitSummary(limits, NOW)).toBe(
+      "24% of the 30-day window, 24% of the 90-minute window, 24% of the 1-day window, " +
+        "24% of the Spark 5-hour window, 24% of the Spark week",
+    );
+    expect(limitRows(limits, NOW, clock).map((r) => r.name)).toEqual([
+      "30-day",
+      "90-minute",
+      "1-day",
+      "Spark 5-hour",
+      "Spark week",
+    ]);
   });
 });
 
 describe("limitRows", () => {
-  test("a row per window, in the order the agent's own usage screen lists them", () => {
+  test("a row per window, in the agent's own order", () => {
     expect(limitRows(both, NOW, clock)).toEqual([
-      { key: "five_hour", name: "5-hour", used: 0.75, sub: "resets t+1h" },
-      { key: "seven_day", name: "this week", used: 0.09, sub: "resets t+120h" },
+      { key: "plan/five_hour", name: "5-hour", used: 0.75, sub: "resets t+1h" },
+      { key: "plan/seven_day", name: "this week", used: 0.09, sub: "resets t+120h" },
     ]);
   });
 
-  test("the per-model week is a third row, draws the ring when it is the fullest, and takes the warning", () => {
+  test("a model's own week is a row under its name, draws the ring when it is the fullest, and takes the warning", () => {
     const fable: AgentLimits = {
-      status: "rejected",
-      binding: "seven_day_overage_included",
-      windows: {
-        five_hour: { used: 0.13, resetsAt: NOW + HOUR },
-        seven_day: { used: 0.02, resetsAt: NOW + 5 * 24 * HOUR },
-        seven_day_overage_included: { used: 1, resetsAt: NOW + 5 * 24 * HOUR },
-      },
+      windows: [
+        { ...five, used: 0.13 },
+        { ...week, used: 0.02 },
+        { id: "seven_day_fable/seven_day", span: 7 * DAY, of: "Fable", used: 1, resetsAt: NOW + 5 * DAY, out: true },
+      ],
       at: NOW,
     };
     expect(limitLevel(fable, NOW)).toBe(1);
     expect(limitSummary(fable, NOW)).toBe("13% of the 5-hour window, 2% of the week, 100% of the Fable week");
     expect(limitRows(fable, NOW, clock)).toEqual([
-      { key: "five_hour", name: "5-hour", used: 0.13, sub: "resets t+1h" },
-      { key: "seven_day", name: "this week", used: 0.02, sub: "resets t+120h" },
-      { key: "seven_day_overage_included", name: "Fable week", used: 1, sub: "resets t+120h, out until then" },
+      { key: "plan/five_hour", name: "5-hour", used: 0.13, sub: "resets t+1h" },
+      { key: "plan/seven_day", name: "this week", used: 0.02, sub: "resets t+120h" },
+      { key: "seven_day_fable/seven_day", name: "Fable week", used: 1, sub: "resets t+120h, out until then" },
     ]);
   });
 
-  test("the agent's warning lands on the window it is about", () => {
-    expect(limitRows({ ...both, status: "allowed_warning" }, NOW, clock)[0]?.sub).toBe("resets t+1h");
-    expect(limitRows({ ...both, status: "rejected" }, NOW, clock).map((r) => r.sub)).toEqual([
+  test("the agent's refusal lands on each window it refuses on", () => {
+    expect(limitRows({ windows: [{ ...five, out: true }, week], at: NOW }, NOW, clock).map((r) => r.sub)).toEqual([
       "resets t+1h, out until then",
       "resets t+120h",
     ]);
-    expect(limitRows({ ...both, binding: "seven_day_opus", status: "rejected" }, NOW, clock)[0]?.sub).toBe(
-      "resets t+1h",
-    );
+  });
+
+  test("a second window of one length reads by the agent's own name for it", () => {
+    const named = { ...week, id: "plan/seven_day_overage_included", label: "Weekly limit (overage included)" };
+    const limits: AgentLimits = { windows: [week, named], at: NOW };
+    expect(limitRows(limits, NOW, clock).map((r) => r.name)).toEqual(["this week", "Weekly limit (overage included)"]);
+    expect(limitSummary(limits, NOW)).toBe("9% of the week, 9% of Weekly limit (overage included)");
   });
 
   test("a window past its reset says so rather than showing a figure nobody has read since", () => {
     expect(limitRows(both, NOW + 2 * HOUR, clock)[0]).toEqual({
-      key: "five_hour",
+      key: "plan/five_hour",
       name: "5-hour",
       used: 0,
       sub: "reset t+1h, read again on the next reply",
     });
-    expect(limitRows({ ...both, windows: { seven_day: both.windows.seven_day } }, NOW, clock)).toHaveLength(1);
+    expect(limitRows({ ...both, windows: [week] }, NOW, clock)).toHaveLength(1);
+  });
+
+  test("a window with no reset time has no line under its bar, unless the agent refuses on it", () => {
+    const open = { id: "codex/primary", span: 5 * HOUR, used: 0.4 };
+    expect(limitRows({ windows: [open], at: NOW }, NOW, clock)).toEqual([
+      { key: "codex/primary", name: "5-hour", used: 0.4 },
+    ]);
+    expect(limitRows({ windows: [{ ...open, used: 1, out: true }], at: NOW }, NOW, clock)[0]?.sub).toBe(
+      "out, no reset time given",
+    );
   });
 });
 

@@ -158,6 +158,8 @@ function fakeAgent(
     /** take a model id as another, as Claude's adapter resolves one onto a row its list spells
      * differently */
     alias?: Record<string, string>;
+    /** advertise `quota` and answer `quota/status` with this snapshot */
+    quota?: acp.QuotaStatusResponse;
   } = {},
 ): FakeAgent {
   const f: FakeAgent = {
@@ -256,6 +258,7 @@ function fakeAgent(
           promptCapabilities: { image: opts.images ?? false },
           ...(opts.mcpHttp ? { mcpCapabilities: { http: true, sse: true } } : {}),
           ...(opts.logout ? { auth: { logout: {} } } : {}),
+          ...(opts.quota ? { quota: {} } : {}),
           sessionCapabilities: {
             ...(f.resumeSession ? { resume: {} } : {}),
             ...(opts.caps?.close ? { close: {} } : {}),
@@ -288,6 +291,10 @@ function fakeAgent(
         return { outcome: f.steerOutcome };
       },
     )
+    .onRequest(acp.methods.agent.quota.status, () => {
+      if (!opts.quota) throw new acp.RequestError(-32601, "no quota here");
+      return opts.quota;
+    })
     .onRequest(acp.methods.agent.session.new, async (c) => {
       f.newSessions.push(c.params);
       if (opts.slowNew) await Bun.sleep(opts.slowNew);
@@ -2530,40 +2537,55 @@ describe("AcpSession", () => {
     await w.session.close();
   });
 
-  test("the plan figures riding a usage update go to the agent's record, and the figures still reach the chat", async () => {
-    const fake = fakeAgent(async (p, client) => {
-      const usage = { sessionUpdate: "usage_update" as const, used: 42_300, size: 200_000 };
-      await client.notify(acp.methods.client.session.update, { sessionId: p.sessionId, update: usage });
-      await client.notify(acp.methods.client.session.update, {
-        sessionId: p.sessionId,
-        update: {
-          ...usage,
-          _meta: {
-            "_claude/rateLimit": {
-              status: "allowed",
-              rateLimitType: "five_hour",
-              unifiedWindows: { five_hour: { utilization: 0.75, resetsAt: 1_700_010_000 } },
-            },
-          },
-        },
+  test("the plan figures an agent pushes go to the agent's record, each push the whole of them", async () => {
+    const week = { meterId: "seven_day", usedPercent: 25, window: "P7D", resetsAt: "2026-12-17T01:00:00.000Z" };
+    const fake = fakeAgent(async (_p, client) => {
+      await client.notify(acp.methods.client.quota.statusUpdate, {
+        pools: [
+          { poolId: "plan", label: "Plan usage", meters: [week] },
+          { poolId: "seven_day_fable", label: "Fable weekly", meters: [{ ...week, usedPercent: 50 }] },
+        ],
       });
+      await client.notify(acp.methods.client.quota.statusUpdate, { pools: [] });
       return { stopReason: "end_turn" };
     });
     const w = world(fake);
     w.session.send("a");
     await w.idle();
-    expect(w.events.filter((e) => e.type === "usage")).toHaveLength(2);
-    expect(w.limits.map(([agent, l]) => [agent, { ...l, at: 0 }])).toEqual([
+    const resetsAt = Date.parse(week.resetsAt);
+    expect(w.limits.map(([agent, l]) => [agent, l.windows])).toEqual([
       [
         "claude",
-        {
-          status: "allowed",
-          binding: "five_hour",
-          windows: { five_hour: { used: 0.75, resetsAt: 1_700_010_000_000 } },
-          at: 0,
-        },
+        [
+          { id: "plan/seven_day", span: 7 * 24 * 3_600_000, used: 0.25, resetsAt },
+          { id: "seven_day_fable/seven_day", span: 7 * 24 * 3_600_000, of: "Fable", used: 0.5, resetsAt },
+        ],
       ],
+      ["claude", []],
     ]);
+    await w.session.close();
+  });
+
+  test("an agent that answers for its plan is asked as the session opens, before any reply", async () => {
+    const fake = fakeAgent(say("ok"), {
+      quota: { pools: [{ poolId: "codex", meters: [{ meterId: "primary", usedPercent: 24, window: "P30D" }] }] },
+    });
+    const w = world(fake);
+    await w.session.warm();
+    for (let i = 0; i < 100 && w.limits.length === 0; i++) await Bun.sleep(5);
+    expect(fake.prompts).toHaveLength(0);
+    expect(w.limits.map(([agent, l]) => [agent, l.windows])).toEqual([
+      ["claude", [{ id: "codex/primary", span: 30 * 24 * 3_600_000, used: 0.24 }]],
+    ]);
+    await w.session.close();
+  });
+
+  test("an agent that does not advertise its plan is not asked for it", async () => {
+    const fake = fakeAgent(say("ok"));
+    const w = world(fake);
+    w.session.send("a");
+    await w.idle();
+    expect(w.limits).toEqual([]);
     await w.session.close();
   });
 

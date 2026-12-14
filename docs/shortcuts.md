@@ -19,7 +19,7 @@ Each feature with how to reach it. The short list and the automatic features are
 | Answer a question | A question from the agent opens as a card. A digit picks an option, `n` adds a note, `s` skips. <kbd>Esc</kbd> sets the card aside; "answer" above the chat box reopens it. |
 | Edit a plan | Plans are saved in `.toyon/plans/`. If you edit the file before you approve, the agent builds your version. |
 | Continue | After a stop or an error, the chat box offers continue. |
-| Usage | The ring in the chat box shows how full the context is and your Claude plan usage. |
+| Usage | The ring in the chat box shows how full the context is and how much of your Claude or Codex plan is used. |
 | Agent, model and effort | Chips in the chat box. In a new chat the model chip lists every agent's models, and picking one picks its agent. "default agent" in the command palette sets the agent new chats start with. |
 | Background commands | A command the agent runs in the background shows its live output at the bottom of the chat. |
 | Split off work | `/handoff`. The task can wait for another branch to land before it starts. See [agents.md](agents.md#handoff). |

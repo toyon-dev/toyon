@@ -238,18 +238,25 @@ const CLAUDE: AdapterWire = {
     },
     rateLimitMeta: {
       gap:
-        'The account\'s rate-limit windows ride `usage_update._meta["_claude/rateLimit"]`, a private key. At ' +
-        "0.117.1 they are also ACP's own: `quota/status_update` pushes pools of meters (the plan's five-hour " +
-        "and weekly windows, each model's weekly window, extra usage) to every client unasked, " +
-        "`quota/status` answers them, and `agentCapabilities.quota` advertises both. A turn the limit " +
-        "rejects fails with -32003, Quota exceeded, whose `data` names the pool, the meter and its reset " +
-        "and keeps the `errorKind` and `rateLimit` the internal error carried since 0.107.0.",
+        "The account's limits are ACP's own since 0.117.1: `quota/status_update` pushes pools of meters " +
+        "(the plan's five-hour and weekly windows, each model's weekly window, extra usage) to every client " +
+        "unasked, `quota/status` answers them, and `agentCapabilities.quota` advertises both. What the wire " +
+        "still lacks is a field for which pool is the plan's own: a model's pool is told from it by its id " +
+        "and named by its label, which says the window as well (`Fable weekly`). A push comes only when a " +
+        "reply moves a figure, so a session nobody has written in pushes none. A turn the limit rejects " +
+        "fails with -32003, Quota exceeded, whose message is Claude Code's own words and whose `data` names " +
+        "the pool, the meter and its reset.",
       here:
-        "ratelimit.ts reads the update's private key. The push meets no handler and is dropped; the error's " +
-        "data goes unread, and the chat shows its words. No flag: a key that moves is a parse that returns null.",
+        "quota.ts reads the snapshot: every meter with a length and a percentage is a window, pool `plan` " +
+        "is the plan itself, and any other pool's label, less a trailing `weekly`, is the name in front of " +
+        "its windows. session.ts takes each push and asks `quota/status` once as a session opens. Meters " +
+        "of money (extra usage) are not drawn. The refused turn's row shows the error's words and its " +
+        "`data` goes unread: the push ahead of the error marks the window out, with its reset, in the " +
+        "usage panel. No flag: a pool id or a label that moves changes a row's name and nothing else. The " +
+        'private `usage_update._meta["_claude/rateLimit"]` is no longer read.',
       upstream:
-        "Shipped as `quota/status`, which the daemon's SDK carries. Reading it is daemon work, and one reader " +
-        "would serve Codex too (its rateLimitPrivate). The private key stays for clients that read it.",
+        "Shipped as `quota/status`. Not asked yet: a mark on the pool that is the plan's own, and a model's " +
+        "name on its pool apart from the window's.",
       open: true,
     },
     authStatusMeta: {
@@ -480,15 +487,18 @@ const CODEX: AdapterWire = {
       gap:
         "No rate-limit figures on `usage_update`. Since 2.14.0 the account's limits come as ACP's own " +
         "`quota/status_update`, pushed to every client unasked, and on request as `quota/status` " +
-        "(`agentCapabilities.quota`): pools of meters, each with `usedPercent`, a `window` (`PT5H`, `P7D`), " +
-        "a label by the window's length since 2.15.0 (`5h limit`, `Weekly limit`) and `resetsAt`. A turn " +
-        "the limit refuses fails with -32003 and `data` naming the pool, the meter and its reset.",
+        "(`agentCapabilities.quota`): a pool per limit Codex lists, each with a `primary` and a `secondary` " +
+        "meter carrying `usedPercent`, a `window` as long as the plan's own (`PT5H`, `P7D`, `P30D`), a " +
+        "label by that length since 2.15.0 and `resetsAt`, then a `Credits` pool of money. Codex's own pool " +
+        "has no label; a limit with a name of its own (a model's) carries it. A turn the limit refuses " +
+        "fails with -32003, Codex's words as its message and `data` naming the pool, the meter and its reset.",
       here:
-        "Nothing reads it: the push meets no handler and is dropped, and the failed turn shows the error's " +
-        "words. No flag.",
-      upstream:
-        "Shipped. Daemon work to read: a handler for `quota/status_update`, mapped onto the windows the rail " +
-        "tip draws for Claude (its rateLimitMeta).",
+        "quota.ts reads the snapshot, the same reader as Claude's rateLimitMeta: every meter with a length " +
+        "and a percentage is a window, a pool with no label is the plan itself, and a labelled pool's label " +
+        "is the name in front of its windows. session.ts takes each push and asks `quota/status` once as a " +
+        "session opens. The credits pool is not drawn. The refused turn's row shows the error's words; its " +
+        "`data` goes unread. No flag.",
+      upstream: "Shipped. Not asked yet: a mark on the pool that is the plan's own, in place of the missing label.",
       open: true,
     },
     steeringMeta: {
@@ -689,7 +699,8 @@ export const PROTOCOL: AdapterWire = {
         "`auth/status_update` and `quota/status_update`, which an agent pushes with nothing declared.",
       here:
         "session.ts initialize declares form elicitation, `session.notices`, terminal-auth and " +
-        "`terminal_output_delta` only, and registers no handler for either push, so the SDK drops them. " +
+        "`terminal_output_delta` only. It takes the quota push (quota.ts) and registers no handler for " +
+        "`auth/status_update`, so the SDK drops that one: the identity is read off `_auth/status_update`. " +
         "No flag.",
       upstream: "Toyon's choice per capability; URL elicitation is the one worth revisiting.",
       open: true,

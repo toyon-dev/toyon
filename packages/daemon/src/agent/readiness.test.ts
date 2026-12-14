@@ -164,13 +164,16 @@ describe("AgentReadiness: what sessions report", () => {
     expect(w.changes()).toBe(2);
   });
 
-  test("the plan figures a reply reported sit on the agent's row, and the latest word wins", () => {
+  test("the plan figures an agent reported sit on its row, and the latest word wins", () => {
     const w = world();
-    const first: AgentLimits = { status: "allowed", windows: { five_hour: { used: 0.2, resetsAt: 9_000 } }, at: 1 };
+    const first: AgentLimits = {
+      windows: [{ id: "plan/five_hour", span: 18_000_000, used: 0.2, resetsAt: 9_000 }],
+      at: 1,
+    };
     w.readiness.observeLimits("claude", first);
     expect(w.readiness.describe()[0]!.limits).toEqual(first);
     expect(w.readiness.describe()[1]!.limits).toBeUndefined();
-    const later: AgentLimits = { ...first, windows: { five_hour: { used: 0.3, resetsAt: 9_000 } }, at: 2 };
+    const later: AgentLimits = { windows: [{ ...first.windows[0]!, used: 0.3 }], at: 2 };
     w.readiness.observeLimits("claude", later);
     expect(w.readiness.describe()[0]!.limits).toEqual(later);
     expect(w.changes()).toBe(2);
@@ -179,18 +182,31 @@ describe("AgentReadiness: what sessions report", () => {
     expect(w.readiness.describe()[0]).toMatchObject({ auth: max, limits: later });
   });
 
-  test("the same figures read off another reply are not a change the shell has to hear about", () => {
+  test("the same figures heard again are not a change the shell has to hear about", () => {
     const w = world();
     const read: AgentLimits = {
-      status: "allowed",
-      binding: "five_hour",
-      windows: { five_hour: { used: 0.2, resetsAt: 9_000 }, seven_day: { used: 0.1, resetsAt: 90_000 } },
+      windows: [
+        { id: "plan/five_hour", span: 18_000_000, used: 0.2, resetsAt: 9_000 },
+        { id: "plan/seven_day", span: 604_800_000, used: 0.1, resetsAt: 90_000 },
+      ],
       at: 1,
     };
     w.readiness.observeLimits("claude", read);
     w.readiness.observeLimits("claude", { ...read, at: 2 });
     expect(w.changes()).toBe(1);
-    w.readiness.observeLimits("claude", { ...read, status: "allowed_warning", at: 3 });
+    w.readiness.observeLimits("claude", { windows: [{ ...read.windows[0]!, out: true }, read.windows[1]!], at: 3 });
+    expect(w.changes()).toBe(2);
+    w.readiness.observeLimits("claude", { windows: [read.windows[1]!], at: 4 });
+    expect(w.changes()).toBe(3);
+  });
+
+  test("a word with no window in it clears the row: the account has no plan to meter", () => {
+    const w = world();
+    w.readiness.observeLimits("claude", { windows: [], at: 1 });
+    expect(w.changes()).toBe(0);
+    w.readiness.observeLimits("claude", { windows: [{ id: "plan/seven_day", span: 604_800_000, used: 0.1 }], at: 2 });
+    w.readiness.observeLimits("claude", { windows: [], at: 3 });
+    expect(w.readiness.describe()[0]!.limits).toBeUndefined();
     expect(w.changes()).toBe(2);
   });
 

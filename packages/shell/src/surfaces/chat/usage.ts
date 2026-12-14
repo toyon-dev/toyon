@@ -2,7 +2,7 @@
 // reports cumulative figures (the session's spend so far, the context as of the last reply), so
 // the per-turn number is a difference the store already took; this only formats.
 
-import type { AgentLimits, AuthStatus } from "@toyon/shared";
+import type { AgentLimits, AuthStatus, LimitWindow } from "@toyon/shared";
 
 /** who the plan windows belong to, as the agent reported it: the email, then the plan's name
  * ("claude@example.com · Claude Max"). Nothing for a key or a gateway, which have no plan window,
@@ -43,33 +43,41 @@ export function compactNudge(fraction: number): string | undefined {
 
 // ---- the plan's windows, the account's rather than this worktree's ----
 
-type WindowKey = keyof AgentLimits["windows"];
-/** in the order Claude Code's own usage screen lists them: the per-model week is Fable's, which
- * is the one model billed to a bucket of its own, and the window comes only to an account that
- * has it */
-const WINDOW_KEYS: WindowKey[] = ["five_hour", "seven_day", "seven_day_overage_included"];
-/** the window in a phrase ("43% of the 5-hour window") and at the head of its panel row */
-const WINDOW_PHRASE: Record<WindowKey, string> = {
-  five_hour: "the 5-hour window",
-  seven_day: "the week",
-  seven_day_overage_included: "the Fable week",
-};
-const WINDOW_NAME: Record<WindowKey, string> = {
-  five_hour: "5-hour",
-  seven_day: "this week",
-  seven_day_overage_included: "Fable week",
-};
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const WEEK = 7 * DAY;
 
-/** a window still running: one past its reset has emptied, and nothing has read it since */
-function running(limits: AgentLimits, now: number): Array<{ key: WindowKey; used: number; resetsAt: number }> {
-  return WINDOW_KEYS.flatMap((key) => {
-    const w = limits.windows[key];
-    return w && w.resetsAt > now ? [{ key, used: w.used, resetsAt: w.resetsAt }] : [];
-  });
+/** a window's length as a word: "5-hour", "30-day" */
+function spanWord(ms: number): string {
+  if (ms % DAY === 0) return `${ms / DAY}-day`;
+  if (ms % HOUR === 0) return `${ms / HOUR}-hour`;
+  return `${Math.round(ms / 60_000)}-minute`;
+}
+
+/** the window at the head of its panel row, worded from its length: "5-hour", "this week",
+ * "30-day", and under a model's name when it is that model's alone ("Fable week"). The agent's own
+ * name for it only where the length would not tell it from another. */
+function windowName(w: LimitWindow): string {
+  if (w.label) return w.label;
+  if (w.span === WEEK) return w.of ? `${w.of} week` : "this week";
+  return w.of ? `${w.of} ${spanWord(w.span)}` : spanWord(w.span);
+}
+
+/** the window in a phrase: "43% of the 5-hour window", "19% of the week" */
+function windowPhrase(w: LimitWindow): string {
+  if (w.label) return w.label;
+  const of = w.of ? `${w.of} ` : "";
+  return w.span === WEEK ? `the ${of}week` : `the ${of}${spanWord(w.span)} window`;
+}
+
+/** a window still running: one past its reset has emptied, and nothing has read it since. One the
+ * agent gave no reset for is running as far as anyone knows. */
+function running(limits: AgentLimits, now: number): LimitWindow[] {
+  return limits.windows.filter((w) => w.resetsAt === undefined || w.resetsAt > now);
 }
 
 /** the window nearest its cap, as the fraction the ring's level draws: empty once every window
- * has reset, until the next reply reads them again */
+ * has reset, until the agent reads them again */
 export function limitLevel(limits: AgentLimits, now: number): number {
   return Math.min(1, Math.max(0, ...running(limits, now).map((w) => w.used)));
 }
@@ -78,7 +86,7 @@ const pct = (used: number) => `${Math.round(100 * used)}%`;
 
 /** the windows in one glance, for the hover: "43% of the 5-hour window, 19% of the week" */
 export function limitSummary(limits: AgentLimits, now: number): string {
-  const parts = running(limits, now).map((w) => `${pct(w.used)} of ${WINDOW_PHRASE[w.key]}`);
+  const parts = running(limits, now).map((w) => `${pct(w.used)} of ${windowPhrase(w)}`);
   return parts.length ? parts.join(", ") : "plan windows reset";
 }
 
@@ -95,25 +103,24 @@ export function resetWord(resetsAt: number, now: number, locale?: string): strin
 }
 
 export interface LimitRow {
-  key: WindowKey;
+  key: string;
   name: string;
   /** the fraction spent, as reported: past 1 when the window is overrun */
   used: number;
-  /** the line under the bar: when it resets, and that it is out until then when the agent has
-   * refused on this window; or that it has reset and nothing has read it since */
-  sub: string;
+  /** the line under the bar: when it resets, and that it is out until then when the agent
+   * refuses on this window; or that it has reset and nothing has read it since. None for a
+   * window the agent gave no reset for, unless it is out. */
+  sub?: string;
 }
 
-/** a row per window for the panel, in the order Claude Code's own usage screen lists them.
- * `when` words a reset time; the default reads the clock in the person's locale. */
+/** a row per window for the panel, in the agent's own order. `when` words a reset time; the
+ * default reads the clock in the person's locale. */
 export function limitRows(limits: AgentLimits, now: number, when = (ms: number) => resetWord(ms, now)): LimitRow[] {
-  return WINDOW_KEYS.flatMap((key) => {
-    const w = limits.windows[key];
-    if (!w) return [];
-    const name = WINDOW_NAME[key];
-    if (w.resetsAt <= now)
-      return [{ key, name, used: 0, sub: `reset ${when(w.resetsAt)}, read again on the next reply` }];
-    const warn = limits.binding === key && limits.status === "rejected" ? ", out until then" : "";
-    return [{ key, name, used: w.used, sub: `resets ${when(w.resetsAt)}${warn}` }];
+  return limits.windows.map((w) => {
+    const row = { key: w.id, name: windowName(w) };
+    if (w.resetsAt === undefined)
+      return { ...row, used: w.used, ...(w.out ? { sub: "out, no reset time given" } : {}) };
+    if (w.resetsAt <= now) return { ...row, used: 0, sub: `reset ${when(w.resetsAt)}, read again on the next reply` };
+    return { ...row, used: w.used, sub: `resets ${when(w.resetsAt)}${w.out ? ", out until then" : ""}` };
   });
 }

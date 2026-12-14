@@ -925,30 +925,34 @@ export interface AuthStatus {
   account?: { email?: string; organization?: string; plan?: string };
 }
 
-/** one window of a subscription's rate limit, as the agent last read it off a reply: the fraction
- * spent (past 1 when a window is overrun) and when the window empties, in ms */
+/** one window of a plan's limit, as the agent last reported it */
 export interface LimitWindow {
+  /** which window it is, the same from one reading to the next: the agent's own ids for the pool
+   * and the meter in it */
+  id: string;
+  /** how long the window runs, in ms: five hours, a week, thirty days */
+  span: number;
+  /** what the window meters when that is narrower than the whole plan, in the agent's words: a
+   * model's name ("Fable"). Absent on the plan's own windows. */
+  of?: string;
+  /** the agent's own name for the window, carried only when its length is already another's in
+   * its pool, so the length alone would not tell the two apart */
+  label?: string;
+  /** the fraction spent, past 1 when the window is overrun */
   used: number;
-  resetsAt: number;
+  /** when the window empties, in ms; absent when the agent gave no time */
+  resetsAt?: number;
+  /** the agent refuses on this window until it resets */
+  out?: true;
 }
 
 /** How much of its plan an agent's account has used. Per account, not per worktree: every session
- * of the agent reads the same figures off its replies, and the latest to speak is kept. Absent on
- * an API key or a gateway, where no plan window applies. */
+ * of the agent hears the same figures, and the latest to speak is kept. Absent on an API key or a
+ * gateway, where no plan window applies. */
 export interface AgentLimits {
-  /** the agent's own word on the window nearest its cap: whether the next reply goes through */
-  status: "allowed" | "allowed_warning" | "rejected";
-  /** which window that word is about (`five_hour`, `seven_day`, a per-model week) */
-  binding?: string;
-  windows: {
-    five_hour?: LimitWindow;
-    seven_day?: LimitWindow;
-    /** the week of the one model billed to its own bucket (Fable, on the plans that offer it):
-     * the server carries it on every reply for an account that has it, and not at all for one
-     * that does not, so its presence alone says whether there is such a model to spend */
-    seven_day_overage_included?: LimitWindow;
-  };
-  /** when the agent said so, in ms: the figures stand still between replies */
+  /** in the agent's own order */
+  windows: LimitWindow[];
+  /** when the agent said so, in ms: the figures stand still until it speaks again */
   at: number;
 }
 
@@ -990,7 +994,7 @@ export interface AgentInfo {
   quick?: true;
   /** the identity it last reported, from any connection; absent until one has run */
   auth?: AuthStatus;
-  /** how much of its plan the account has used, from the last reply any of its sessions heard */
+  /** how much of its plan the account has used, as any of its sessions last heard */
   limits?: AgentLimits;
   /** it advertised ACP's logout method, so settings can offer to sign it out */
   canLogout?: boolean;

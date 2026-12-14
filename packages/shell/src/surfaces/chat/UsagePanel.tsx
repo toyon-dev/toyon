@@ -74,7 +74,7 @@ export function UsagePanel({ onClose, ...figures }: Figures & { onClose: () => v
   );
 }
 
-function Meter({ name, used, sub }: { name: string; used: number; sub: string }) {
+function Meter({ name, used, sub }: { name: string; used: number; sub?: string }) {
   const fill = Math.max(0, Math.min(1, used));
   return (
     <>
@@ -85,7 +85,7 @@ function Meter({ name, used, sub }: { name: string; used: number; sub: string })
         </span>
         <span className="usage-fig">{Math.round(100 * used)}%</span>
       </div>
-      <div className="usage-sub hint">{sub}</div>
+      {sub && <div className="usage-sub hint">{sub}</div>}
     </>
   );
 }

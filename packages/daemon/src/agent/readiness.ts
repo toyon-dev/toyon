@@ -94,15 +94,17 @@ export class AgentReadiness {
     }
   }
 
-  /** a reply reporting how much of the account's plan is spent. The latest word wins whichever
-   * worktree heard it: the windows are the account's, and every session reads the same ones. */
+  /** an agent's word on how much of the account's plan is spent. The latest wins whichever
+   * worktree heard it: the windows are the account's, and every session hears the same ones. A
+   * word with no window in it is the agent saying there is no plan to meter, and clears the row. */
   observeLimits(agentId: string, limits: AgentLimits): void {
     const e = this.entry(agentId);
     const before = e.limits;
-    e.limits = limits;
-    // the same figures again (the SDK repeats them when only the reset time's rounding moves)
-    // are not news; `at` alone moving is left out of the comparison for that reason
-    if (!sameLimits(before, limits)) this.onChange?.();
+    if (limits.windows.length > 0) e.limits = limits;
+    else delete e.limits;
+    // the same figures again (the answer a session asked for repeats the last push) are not
+    // news; `at` alone moving is left out of the comparison for that reason
+    if (!sameLimits(before, e.limits)) this.onChange?.();
   }
 
   /** every agent as the shell sees it: the registry's row plus everything learned by running it */
@@ -301,9 +303,8 @@ function firstLine(e: unknown): string {
 
 function sameLimits(a: AgentLimits | undefined, b: AgentLimits | undefined): boolean {
   if (!a || !b) return a === b;
-  const win = (x: LimitWindow | undefined) => (x ? `${x.used}@${x.resetsAt}` : "");
-  const keys: Array<keyof AgentLimits["windows"]> = ["five_hour", "seven_day", "seven_day_overage_included"];
-  return a.status === b.status && a.binding === b.binding && keys.every((k) => win(a.windows[k]) === win(b.windows[k]));
+  const win = (w: LimitWindow) => [w.id, w.span, w.of, w.label, w.used, w.resetsAt, w.out].join("|");
+  return a.windows.length === b.windows.length && a.windows.every((w, i) => win(w) === win(b.windows[i]!));
 }
 
 function same(a: AuthStatus | undefined, b: AuthStatus | undefined): boolean {

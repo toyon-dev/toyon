@@ -98,7 +98,7 @@ import {
   readModeOption,
   readOptions,
 } from "./options.ts";
-import { parseRateLimit } from "./ratelimit.ts";
+import { readQuota } from "./quota.ts";
 import { STEER_METHOD, type SteerOutcome, steerOutcome, supportsSteering } from "./steering.ts";
 import type { AcpLink } from "./transport.ts";
 import { Wakeups } from "./wakeup.ts";
@@ -141,8 +141,8 @@ export interface AcpSessionDeps {
   onHolding?: () => void;
   /** whatever this connection learns about the agent's credentials, for the per-agent cache */
   onAuth?: (agentId: string, o: AuthObservation) => void;
-  /** how much of its plan the account has used, as a reply reported it: per agent, like the
-   * credentials, since every worktree on the agent spends the same windows */
+  /** how much of its plan the account has used, as the agent pushed it or answered when asked:
+   * per agent, like the credentials, since every worktree on the agent spends the same windows */
   onLimits?: (agentId: string, limits: AgentLimits) => void;
   /** what the `/` menu shows before this worktree's own agent has advertised anything */
   seedCommands?: () => AgentCommand[];
@@ -350,6 +350,8 @@ interface Conn {
   closeSupported: boolean;
   /** session/delete: a side session is removed once its answer is in */
   deleteSupported: boolean;
+  /** `quota` from initialize: it answers `quota/status` with the account's plan */
+  quota: boolean;
   /** promptCapabilities.image from initialize: whether image blocks may go in a prompt */
   acceptsImages: boolean;
   /** `_meta.steering` from initialize: whether a message may join the turn already running */
@@ -1562,6 +1564,10 @@ export class AcpSession implements AgentAdapter {
         // the agent pushes its identity unasked, here and whenever it changes; settings shows the last one
         .onNotification(AUTH_STATUS_UPDATE_METHOD, parseAuthStatus, (c) => {
           if (c.params) this.d.onAuth?.(spec.id, { status: c.params });
+        })
+        // and the account's plan, whenever a reply moves a figure: each push is the whole snapshot
+        .onNotification(acp.methods.client.quota.statusUpdate, (c) => {
+          this.d.onLimits?.(spec.id, readQuota(c.params, Date.now()));
         });
       const link = this.d.connect(app, spec, prepared);
       start.link = link;
@@ -1611,6 +1617,7 @@ export class AcpSession implements AgentAdapter {
         resumeSession: !!init.agentCapabilities?.sessionCapabilities?.resume,
         closeSupported: !!init.agentCapabilities?.sessionCapabilities?.close,
         deleteSupported: !!init.agentCapabilities?.sessionCapabilities?.delete,
+        quota: !!init.agentCapabilities?.quota,
         acceptsImages: init.agentCapabilities?.promptCapabilities?.image === true,
         steering: supportsSteering(init),
         // the SDK types the capability as an object; both bundled adapters send `true`
@@ -1649,6 +1656,17 @@ export class AcpSession implements AgentAdapter {
     });
     this.opening = { conn, live };
     return live;
+  }
+
+  /** `quota/status`: the snapshot a push would carry, asked for. An account with no plan answers
+   * with no pools or, on Codex with no login, with the error the first prompt will meet anyway. */
+  private async askQuota(conn: Conn): Promise<void> {
+    try {
+      const snapshot = await conn.ctx.request(acp.methods.agent.quota.status, {});
+      this.d.onLimits?.(conn.spec.id, readQuota(snapshot, Date.now()));
+    } catch (e) {
+      log.debug(this.d.worktreeId, `quota/status failed: ${errorWords(e)}`);
+    }
   }
 
   /** resumed when the agent remembers the session, else new */
@@ -1711,6 +1729,10 @@ export class AcpSession implements AgentAdapter {
       asking: new Map(),
     };
     this.live = live;
+    // the plan's figures before the first reply: an agent pushes them when a reply moves one, and
+    // a chat nobody has written in yet would show none. Not waited for; the Claude adapter reads
+    // them through the session just opened, which takes up to five seconds.
+    if (conn.quota) fireAndForget(this.d.worktreeId, this.askQuota(conn), "read the plan's usage");
     // the worktree's mode, model and effort, applied now so a resumed session does not answer its
     // first prompt with whatever the agent remembered. Effort last: its choices depend on the model
     await this.applyMode(live);
@@ -1855,12 +1877,6 @@ export class AcpSession implements AgentAdapter {
     const live = this.live;
     if (!live || params.sessionId !== live.sessionId) {
       return log.debug(this.d.worktreeId, `acp: update for another session ${params.sessionId} dropped`);
-    }
-    // the plan figures ride the context figures, but they are the account's and not this
-    // worktree's: they go to the agent's record, not into the transcript with the rest
-    if (params.update.sessionUpdate === "usage_update" && this.conn) {
-      const limits = parseRateLimit(params.update._meta, Date.now());
-      if (limits) this.d.onLimits?.(this.conn.spec.id, limits);
     }
     // an empty context is the adapter's word that the fresh conversation is up and the turn is
     // on it: what waited for the swap joins the turn there

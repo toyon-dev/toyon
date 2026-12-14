@@ -2,6 +2,23 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.33.0 (2026-12-14)
+
+The agent can click and type in the preview, and the Mac app replaces the browser's install button on a desktop.
+
+### New
+- The agent has a `press` tool that clicks, types, presses a key, scrolls or drags in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it and a ring where a drag was let go. In ask mode every press needs your approval. To turn the tool off, set `press` to `false` in the settings.
+- In the Mac app, a preview page that a signed-out site refuses shows a notice with an "open in a window" button. Sign in there, and every copy that points at that site works afterward. The app keeps its own cookies, so a site you are signed in to in your browser starts signed out in the app.
+
+### Changed
+- The install button is gone from the top bar on a desktop, and so is the Dock app it installed. Use the Mac app there. A browser tab still works, and on a phone you can still add Toyon to the home screen.
+- `toyon` opens the Mac app when it is installed. Otherwise it opens a browser tab.
+- A land no longer opens the pull request in a browser tab. The view button, the composer word and the landed row still link to it. The compare page still opens when `gh` is not set up.
+- The shortcuts card lists back and forward for the history keys, and names the unread key "next unread worktree".
+
+### Fixed
+- A git lock file left on main made land report that the branch had diverged. Land now reports the lock, and reports a diverged branch only when the histories differ.
+
 ## 0.32.0 (2026-12-14)
 
 Toyon has a Mac app, and a new project starts from one text box.

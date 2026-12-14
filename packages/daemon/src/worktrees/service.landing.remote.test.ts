@@ -947,7 +947,8 @@ describe("landing", () => {
     const { result } = await w.worktrees.land(wt.id, "add more");
     expect(result.ok).toBe(true);
     expect(result.message).toBe("committed and pushed; PR #7 has the new commits");
-    expect(result.url).toBe("https://x/pull/7");
+    // the PR's page is a press on the row, never a tab the land opens
+    expect(result.url).toBeUndefined();
     const pushed = (await git(origin, "log", "--format=%s", "-n", "3", wt.branch)).out.split("\n");
     expect(pushed).toEqual(["add more", "by hand", "add feature"]);
     expect(w.state.worktree(wt.id)?.pr).toMatchObject({ number: 7, state: "open" });
@@ -1005,7 +1006,7 @@ describe("landing", () => {
       w.state.worktree(wt.id)!.promptedAt = 1;
       const { result } = await w.worktrees.land(wt.id, "add feature");
       expect(result.ok).toBe(true);
-      expect(result.url).toBe("https://x/pull/9");
+      expect(result.url).toBeUndefined();
       expect(w.state.worktree(wt.id)).toMatchObject({ pr: { number: 9, state: "open" } });
       expect(w.state.worktree(wt.id)?.landed).toBeUndefined();
       expect(w.state.worktree(wt.id)?.promptedAt).toBeGreaterThan(1);
@@ -1046,7 +1047,8 @@ describe("landing", () => {
       // checks still running: nothing the command waits on
       w.worktrees.setPr(wt.id, { number: 7, url: "https://x/pull/7", state: "open", checks: "pending", at: 1 });
       const { result } = await w.worktrees.land(wt.id);
-      expect(result).toMatchObject({ ok: true, url: "https://x/pull/7", message: `${tool} ran on PR #7` });
+      expect(result).toMatchObject({ ok: true, message: `${tool} ran on PR #7` });
+      expect(result.url).toBeUndefined();
       expect(readFileSync(ran, "utf8").trim()).toBe(`7 https://x/pull/7 ${wt.path}`);
       // the merge is GitHub's to report: the landing is the poll's, and the row is still open
       expect(w.state.worktree(wt.id)?.landed).toBeUndefined();
@@ -1088,7 +1090,8 @@ describe("landing", () => {
       const wt = await w.worktrees.create(repoId, "feature");
       writeFileSync(join(wt.path, "feature.txt"), "x\n");
       const { result } = await w.worktrees.land(wt.id, "add feature");
-      expect(result).toMatchObject({ ok: true, url: "https://x/pull/9", message: `PR #9 opened; ${tool} ran on it` });
+      expect(result).toMatchObject({ ok: true, message: `PR #9 opened; ${tool} ran on it` });
+      expect(result.url).toBeUndefined();
       expect(readFileSync(ran, "utf8").trim()).toBe(`9 https://x/pull/9 ${wt.path}`);
       expect(w.state.worktree(wt.id)).toMatchObject({ pr: { number: 9, state: "open" } });
     } finally {

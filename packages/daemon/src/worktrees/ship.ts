@@ -685,12 +685,11 @@ export class Ship {
         return {
           result: {
             ok: true,
-            url: wt.pr.url,
             message: `${did}; PR #${wt.pr.number} has the new commits and left the merge queue: land it again once it is ready`,
           },
         };
       }
-      return { result: { ok: true, url: wt.pr.url, message: `${did}; PR #${wt.pr.number} has the new commits` } };
+      return { result: { ok: true, message: `${did}; PR #${wt.pr.number} has the new commits` } };
     }
     const committed = await this.commitIfDirty(wt, message);
     if (committed && !committed.ok) return { result: committed };

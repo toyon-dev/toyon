@@ -328,7 +328,8 @@ export function App() {
   // browser's own answer to a stray file drop is to navigate the tab to it, session and all
   useFileDrop();
 
-  // the page a land opened (its PR), once: the ref keeps a re-run of the effect from opening it twice
+  // the page a land left for the person to finish on (the compare page, where no `gh` could open
+  // the PR), once: the ref keeps a re-run of the effect from opening it twice
   const openedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!openUrl || openedRef.current === openUrl) return;

@@ -22,6 +22,9 @@ import { aheadBehind, behindUpstream, reaches, statusFiles } from "./status.ts";
 
 export interface ShipResult {
   ok: boolean;
+  /** a page the press could not finish without, which the shell opens: the compare page of a
+   * branch pushed where no `gh` could open its PR. A PR the route opened or found is `pr`, and
+   * its page is the person's to open from the row, since a land is often pressed and left. */
   url?: string;
   message: string;
   /** the rebase or merge hit conflicts and was aborted, or the branch holds a merge a landing by
@@ -816,7 +819,6 @@ export async function openPr(o: OpenPr, w: LandWatch = UNWATCHED): Promise<ShipR
   }
   return {
     ok: true,
-    url,
     message: `PR #${number} opened${note}`,
     pr: {
       number,
@@ -874,13 +876,13 @@ export async function mergePrWith(
 ): Promise<ShipResult> {
   w.step(`running ${command}`);
   const r = await w.sh(worktreePath, command, { TOYON_PR: String(pr.number), TOYON_PR_URL: pr.url });
-  if (r.ok) return { ok: true, url: pr.url, message: `${command} ran on PR #${pr.number}` };
+  if (r.ok) return { ok: true, message: `${command} ran on PR #${pr.number}` };
   if (r.exit === "timeout") {
     const after = describeDuration(r.ceilingMs ?? STEP_TIMEOUT_MS);
-    return { ok: false, url: pr.url, message: `${command} gave up after ${after}` };
+    return { ok: false, message: `${command} gave up after ${after}` };
   }
   const said = r.shown ? "what it printed is on the chat" : r.text.trim().slice(-300) || `exit ${r.exit}`;
-  return { ok: false, url: pr.url, message: `${command} failed: ${said}` };
+  return { ok: false, message: `${command} failed: ${said}` };
 }
 
 function compareUrl(remoteUrl: string, base: string, branch: string): string | null {

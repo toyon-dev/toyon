@@ -952,7 +952,8 @@ export interface State {
   local: Record<string, WorktreeLocal>;
   /** the file the editor pane has open; null when the pane is closed */
   editor: EditorFile | null;
-  /** a page the daemon's last answer opened, the PR a land made: the tab opens it once (App.tsx) */
+  /** a page the daemon's last answer left to finish on, the compare page of a branch no `gh`
+   * could open a PR for: the tab opens it once (App.tsx) */
   openUrl: string | null;
   /** bumped to request a preview reload for a worktree (the edit/HMR decision lives in this reducer) */
   reloadReq: { id: string; n: number } | null;

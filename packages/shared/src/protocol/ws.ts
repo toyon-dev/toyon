@@ -346,6 +346,8 @@ export type ServerMsg =
       t: "shipped";
       worktreeId: string;
       ok: boolean;
+      /** a page the shell opens, because the op could not finish without it: the compare page of
+       * a branch pushed where no `gh` could open its PR. Never the PR a land opened. */
       url?: string;
       message: string;
       /** a failure the agent was sent a turn to fix: the transcript has it as Toyon's own row, so

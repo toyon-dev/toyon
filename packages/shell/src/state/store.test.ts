@@ -2681,7 +2681,7 @@ describe("streams and notices", () => {
     expect(run([{ a: "new-project-set", v: { phase: "editing" } }], s).newProject?.error).toBe("x already exists");
     expect(run([{ a: "new-project-set", v: { name: "y" } }], s).newProject?.error).toBeUndefined();
   });
-  test("a merged land is a row on the chat with the siblings to clean up; a PR only opens its page", () => {
+  test("a merged land is a row on the chat with the siblings to clean up; a page the land sends is opened once", () => {
     const base = [hello(wt("a"), wt("b"))];
     // the row is the daemon's transcript event, so it reads back after a reload; the frame that
     // ends the op adds nothing to the chat
@@ -2699,10 +2699,14 @@ describe("streams and notices", () => {
     // and the pull request it went through, for the row to link once the foot no longer offers it
     const byPr = run([...base, agent("a", { type: "landed", message: "m", mark, url: "https://x/pull/1", ts: 0 })]);
     expect(localOf(byPr, "a").chat).toEqual([{ kind: "landed", text: "m", mark, url: "https://x/pull/1", ts: 0 }]);
-    const pr = run([...base, server({ t: "shipped", worktreeId: "a", ok: true, message: "m", url: "u" })]);
+    // a PR the land opened sends no page: the row's own press opens it
+    const pr = run([...base, server({ t: "shipped", worktreeId: "a", ok: true, message: "PR #1 opened" })]);
     expect(localOf(pr, "a").chat).toEqual([]);
-    expect(pr.openUrl).toBe("u");
-    expect(run([{ a: "opened-url" }], pr).openUrl).toBeNull();
+    expect(pr.openUrl).toBeNull();
+    const compare = run([...base, server({ t: "shipped", worktreeId: "a", ok: true, message: "m", url: "u" })]);
+    expect(localOf(compare, "a").chat).toEqual([]);
+    expect(compare.openUrl).toBe("u");
+    expect(run([{ a: "opened-url" }], compare).openUrl).toBeNull();
   });
   test("a failed op is read on the worktree's chat, or under the composer when it had none", () => {
     const base = [hello(wt("a"))];

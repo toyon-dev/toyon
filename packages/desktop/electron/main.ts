@@ -6,7 +6,14 @@ import { spawn } from "node:child_process";
 import { accessSync, appendFileSync, constants, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { APP_CHORD_EVENT, APP_PAGE_EVENT, type AppPageNote, type ChordMenuPress, DAEMON_FILES } from "@toyon/shared";
+import {
+  APP_CHORD_EVENT,
+  APP_PAGE_EVENT,
+  type AppPageNote,
+  type ChordMenuPress,
+  DAEMON_FILES,
+  HEALTH_FRESH_QUERY,
+} from "@toyon/shared";
 import {
   app,
   BrowserWindow,
@@ -54,9 +61,10 @@ const runtime = locateRuntime(process.resourcesPath, build);
 const place = daemonPlace(build, process.env, homedir());
 
 const infra: DaemonInfra = {
-  health: async (base) => {
+  health: async (base, fresh) => {
     try {
-      const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2000) });
+      const query = fresh ? `?${HEALTH_FRESH_QUERY}` : "";
+      const r = await fetch(`${base}/health${query}`, { signal: AbortSignal.timeout(2000) });
       return r.ok ? ((await r.json()) as { ok: boolean }) : null;
     } catch {
       return null; // nothing is listening, which is the answer
@@ -281,7 +289,9 @@ function connect(): Promise<void> {
       let started = await link.ensure();
       if (!win) return;
       // A Toyon from somewhere else is already up, on the port and the home this app would use.
-      // It is used only with a yes, and never stopped without one.
+      // It is used only with a yes, and never stopped without one. One whose login session has
+      // ended never gets here: it cannot be used and is stopping on its own, so `ensure` has
+      // already replaced it.
       if (started.ok && started.other !== null && !build.dev && !build.smoke && !otherAccepted) {
         const { response } = await dialog.showMessageBox(win, {
           type: "question",

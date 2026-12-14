@@ -229,6 +229,8 @@ Toyon itself exits after 30 minutes with no window or preview open and nothing r
 - Toyon does not exit automatically when it is reached over the network, runs on a deployed machine, or was started by hand in a terminal.
 - To change the delay, set `TOYON_STOP_AFTER_MS` in milliseconds. Set it to `off` to keep Toyon running.
 
+On a Mac, Toyon exits within a minute after you log out of macOS, including when it is reached over the network. Open the Mac app or run `toyon` after you log in.
+
 On a Mac, Toyon also prevents idle sleep while it is in use: an agent is mid-turn, a command is running, or Toyon is open from another device.
 
 - After a phone disconnects, or while a question is open that could be answered from a phone, the Mac stays awake 30 minutes more.

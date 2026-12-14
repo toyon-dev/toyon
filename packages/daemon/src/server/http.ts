@@ -8,6 +8,7 @@ import {
   type FrameMint,
   type FrameSource,
   frameAuthority,
+  HEALTH_FRESH_QUERY,
   type InstallMethod,
   isLoopbackHost,
   MESSAGE_MAX_CHARS,
@@ -19,6 +20,7 @@ import {
   type Remote,
   type RestartWait,
   SENT_BY_MAX_CHARS,
+  SESSION_GONE,
   type SendReply,
   type SendRequest,
   type Stamps,
@@ -30,6 +32,7 @@ import { isUploadKind } from "../agent/uploads.ts";
 import { UserError } from "../core/errors.ts";
 import type { GrantCodes } from "../core/grants.ts";
 import { log } from "../core/log.ts";
+import type { LoginSession } from "../core/loginSession.ts";
 import type { Origins } from "../core/origins.ts";
 import {
   type Door,
@@ -98,6 +101,9 @@ export interface HttpOpts {
   remote: () => Remote | null;
   /** whether Tailscale here could hold a name, as last read; null before the first read */
   tailscale: () => TailscaleReadiness | null;
+  /** whether the login session the daemon was started in has ended: as last read, or read again
+   * for a caller about to use this daemon */
+  session: Pick<LoginSession, "gone" | "fresh">;
   /** which origins are this daemon's own (core/origins.ts) */
   origins: Pick<Origins, "isLoopback">;
   /** the pairing routes (pairing.ts): a reply, or undefined for a path that is not one of theirs */
@@ -217,12 +223,14 @@ export function createFetch(opts: HttpOpts) {
    * two writes, and a stale page boots an asset graph the daemon no longer has. */
   const page = async (req: Request, file: string) =>
     encoded(req, await Bun.file(file).text(), { "content-type": "text/html;charset=utf-8", "cache-control": NO_STORE });
-  const health = async () => {
+  const health = async (url: URL) => {
     const remote = opts.remote();
+    const gone = url.search.slice(1) === HEALTH_FRESH_QUERY ? await opts.session.fresh() : opts.session.gone();
     return Response.json({
       ok: true,
       version: opts.version,
       pid: process.pid,
+      ...(gone ? { session: SESSION_GONE } : {}),
       branded: opts.branded(),
       remote: remote && { host: remote.host, previews: remote.previews },
       machine: machineLabel(hostname(), remote),
@@ -320,7 +328,7 @@ export function createFetch(opts: HttpOpts) {
       return new Response(authed ? "upgrade failed" : "unauthorized", { status: authed ? 400 : 401 });
     }
 
-    if (url.pathname === "/health") return health();
+    if (url.pathname === "/health") return health(url);
 
     // CLI: register a repo with the running daemon
     // The same frame the socket opens with, fetched by an inline script while the bundle is still
@@ -637,7 +645,7 @@ export function createFetch(opts: HttpOpts) {
 
     // Behind an edge, the platform's health check comes from inside its own network and names the
     // machine's address rather than the public name. /health carries nothing a caller could use.
-    if (opts.remote()?.front === "edge" && url.pathname === "/health") return health();
+    if (opts.remote()?.front === "edge" && url.pathname === "/health") return health(url);
 
     // An agent on this machine calling Toyon's tools. It reaches the daemon by its loopback
     // address in every mode, and behind an edge the door refuses a loopback name as someone

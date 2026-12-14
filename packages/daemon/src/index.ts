@@ -44,6 +44,7 @@ import { Hub } from "./core/hub.ts";
 import { IdleExit, stopAfterFrom } from "./core/idleExit.ts";
 import { Knocks } from "./core/knocks.ts";
 import { fireAndForget, log } from "./core/log.ts";
+import { accountProbe, LoginSession } from "./core/loginSession.ts";
 import { Machine } from "./core/machine.ts";
 import { limits, startLagSampler } from "./core/metrics.ts";
 import { Origins } from "./core/origins.ts";
@@ -123,6 +124,20 @@ if (bundleBin()) {
 // the first line of every run, so a stretch of the log reads as one build: the file spans
 // installs, and a stack frame's line number means nothing without the version it came from
 log.info("daemon", `toyon ${pkg.version} on bun ${Bun.version}, pid ${process.pid}, ${process.argv[1]}`);
+
+// A daemon outlives a logout from macOS, and from then on nothing it runs can look up the account,
+// read the Keychain or sign a commit (core/loginSession.ts). One started in a session that has
+// already ended, by a daemon replacing itself on its way out or from a terminal kept running
+// through a logout, would come up just as broken, so it does not come up: nothing is listening,
+// and the next start from the live session finds the port free.
+const loginSession = new LoginSession({ probe: accountProbe() });
+if (await loginSession.check()) {
+  log.error(
+    "daemon",
+    "macOS cannot look up the account this daemon runs as, which is what a logout leaves behind; not starting. Open Toyon again, or run `toyon` in a new terminal window",
+  );
+  process.exit(1);
+}
 
 const here = dirname(fileURLToPath(import.meta.url));
 const {
@@ -588,6 +603,7 @@ const {
   remote: () => setting.get(),
   remoteSwitch,
   tailnet,
+  session: loginSession,
   origins,
   knocks,
   onLetIn: (origin) => {
@@ -765,6 +781,7 @@ async function shutdown(signal: string, opts: { respawn?: boolean } = {}) {
   shuttingDown = true;
   log.info("daemon", `${signal}: stopping dev servers`);
   idleExit.stop();
+  loginSession.stop();
   // a Mac whose display is dark and whose only hold was ours sleeps in the seconds before the
   // replacement is up, so a restart hands the hold over rather than letting go
   const heldAwake = keepAwake.stop({ handoff: opts.respawn === true });
@@ -816,3 +833,19 @@ async function shutdown(signal: string, opts: { respawn?: boolean } = {}) {
 }
 process.on("SIGINT", () => fireAndForget("daemon", shutdown("SIGINT"), "shutdown"));
 process.on("SIGTERM", () => fireAndForget("daemon", shutdown("SIGTERM"), "shutdown"));
+
+// The login session ending under a running daemon stops it, whatever it is doing and wherever it
+// is reached from. A turn under way can no longer reach its agent's sign-in or sign what it
+// commits, and nobody at any front can mend that; a daemon that is down is something every front
+// already explains and starts again from the live session (the Mac app, `toyon`, the not-running
+// page), where one that is up and broken is explained by none. The cost is the dev servers a
+// phone was still looking at, which come back with the next login at this Mac. Last, since the
+// stop reads everything above.
+loginSession.watch(() => {
+  log.warn(
+    "daemon",
+    "the login session this daemon was started in has ended, so nothing it runs can look up the account, read the Keychain or sign a commit; stopping. The next open starts it again",
+  );
+  // a beat later, as for a restart: the /health answer that found it has to leave first
+  setTimeout(() => fireAndForget("daemon", shutdown("login session ended"), "session stop"), 100);
+});

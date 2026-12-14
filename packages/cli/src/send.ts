@@ -7,7 +7,8 @@ import { readFileSync } from "node:fs";
 import type { SendReply } from "@toyon/shared";
 import { focusShell, openShell } from "./app.ts";
 import type { Command } from "./args.ts";
-import { ensureDaemon, post } from "./daemon.ts";
+import { post } from "./daemon.ts";
+import { ensureDaemon } from "./ensure.ts";
 
 /** who is at the keyboard, when the terminal's environment says an agent is: Claude Code marks
  * the shells it runs commands in */

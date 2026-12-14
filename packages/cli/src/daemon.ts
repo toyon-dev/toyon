@@ -8,15 +8,17 @@ import { join } from "node:path";
 import {
   DAEMON_DEFAULT_PORT,
   DAEMON_FILES,
+  HEALTH_FRESH_QUERY,
   type InstallMethod,
   newer,
   type RemoteView,
+  type SESSION_GONE,
   type TailscaleReadiness,
   shellUrl as urlFor,
 } from "@toyon/shared";
 import { openLog } from "@toyon/shared/logfile";
 import pkg from "../package.json" with { type: "json" };
-import { daemonEntry, restartCmd } from "./layout.ts";
+import { daemonEntry } from "./layout.ts";
 import { launcherEnv } from "./loginEnv.ts";
 
 export const port = Number(process.env.TOYON_PORT ?? DAEMON_DEFAULT_PORT);
@@ -57,12 +59,17 @@ export interface Health {
   install?: InstallMethod;
   /** a chat is replying or an install is under way */
   busy?: boolean;
+  /** set once macOS has ended the login session the daemon was started in */
+  session?: typeof SESSION_GONE;
 }
 
-/** null when nothing answers on the port within a second */
-export async function health(): Promise<Health | null> {
+/** null when nothing answers on the port within a second. `fresh` has the daemon read its login
+ * session again before it answers: for a caller about to use the daemon, since what it last read
+ * can be from before a logout. */
+export async function health(opts: { fresh?: boolean } = {}): Promise<Health | null> {
   try {
-    const r = await fetch(`${base}/health`, { signal: AbortSignal.timeout(1000) });
+    const query = opts.fresh ? `?${HEALTH_FRESH_QUERY}` : "";
+    const r = await fetch(`${base}/health${query}`, { signal: AbortSignal.timeout(1000) });
     if (!r.ok) return null;
     return (await r.json()) as Health;
   } catch {
@@ -161,28 +168,6 @@ export interface Daemon {
   url: string;
   /** the public name the daemon started with; null when remote access is off */
   remote: RemoteView | null;
-}
-
-/** a daemon up, with its token and address in hand, or null with the reason already printed */
-export async function ensureDaemon(opts: StartOptions = {}): Promise<Daemon | null> {
-  let running = await health();
-  if (!running) {
-    console.log("starting Toyon daemon…");
-    running = (await startDaemon(opts)) ? await health() : null;
-    if (!running) {
-      console.error(`daemon failed to start; \`toyon logs\` shows why (${logFile})`);
-      return null;
-    }
-  } else if (behind(running.version)) {
-    // what opens is served by the running daemon, so say it is not the one installed
-    console.log(`toyon: the running daemon is ${running.version ?? "older"}; \`${restartCmd}\` starts ${pkg.version}`);
-  }
-  const token = readToken();
-  if (!token) {
-    console.error("daemon token missing; `toyon doctor` says where it looked");
-    return null;
-  }
-  return { token, url: shellUrl(token, running.branded === true), remote: running.remote ?? null };
 }
 
 /** a request to the daemon behind the token */

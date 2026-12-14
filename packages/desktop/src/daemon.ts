@@ -4,7 +4,7 @@
 // terminal is found and used the same way.
 
 import { join } from "node:path";
-import { DAEMON_DEFAULT_PORT, DAEMON_FILES, shellOrigins, shellUrl } from "@toyon/shared";
+import { DAEMON_DEFAULT_PORT, DAEMON_FILES, SESSION_GONE, shellOrigins, shellUrl } from "@toyon/shared";
 import { BUNDLE_BIN_ENV } from "@toyon/shared/tool-path";
 import type { Build, Runtime } from "./runtime.ts";
 
@@ -23,11 +23,14 @@ export interface Health {
   busy?: boolean;
   /** updates: who turned them off for the machine, and a newer version the daemon found */
   updates?: { managedBy?: string | null; latest?: string | null };
+  /** set once macOS has ended the login session the daemon was started in */
+  session?: typeof SESSION_GONE;
 }
 
 export interface DaemonInfra {
-  /** the daemon's /health at `base`, or null when nothing answers in time */
-  health: (base: string) => Promise<Health | null>;
+  /** the daemon's /health at `base`, or null when nothing answers in time; `fresh` has it read
+   * its login session again before it answers */
+  health: (base: string, fresh?: boolean) => Promise<Health | null>;
   /** a command run to its end: whether it exited clean, and what it printed on each stream */
   run: (file: string, args: string[], env: Env) => Promise<{ ok: boolean; stdout: string; stderr: string }>;
   /** a file's text, or null when it is not there */
@@ -97,14 +100,18 @@ export class DaemonLink {
   }
 
   /** A daemon up and its shell's address, signed in. One that already answers is used as it is,
-   * whoever started it. Otherwise the CLI is run, and its word is taken: it starts a daemon when
-   * none is up, waits for the first answer, and prints the address. The app does not ask the
-   * daemon again to make sure. Its own request can come back empty while the daemon is fine
-   * (macOS holds an app's first connections while it asks the person about the local network),
-   * and a second opinion that can be wrong is worse than none. */
+   * whoever started it, unless it is left over from a login session that has ended: a daemon
+   * outlives a logout, and after it nothing that daemon runs can look up the account, read the
+   * Keychain or sign a commit. It is asked to read its session again before it answers, since a
+   * logout and a login fit between two of its own reads, and macOS opens this app again at login.
+   * Otherwise the CLI is run, and its word is taken: it stops a daemon whose session is gone,
+   * starts one when none is up, waits for the first answer, and prints the address. The app does
+   * not ask the daemon again to make sure. Its own request can come back empty while the daemon
+   * is fine (macOS holds an app's first connections while it asks the person about the local
+   * network), and a second opinion that can be wrong is worse than none. */
   async ensure(): Promise<Started> {
-    const running = await this.health();
-    if (running) {
+    const running = await this.infra.health(this.base, true);
+    if (running && running.session !== SESSION_GONE) {
       const token = this.infra.read(join(this.place.home, DAEMON_FILES.token))?.trim();
       if (!token) return { ok: false, why: `no token in ${this.place.home}` };
       return {

@@ -58,6 +58,9 @@ let restartsAsked = 0;
 /** whether the last restart asked was one that does not wait */
 let restartNow = false;
 let restartWaiting: string[] | null = null;
+/** the login session as the daemon last read it, and as a fresh read would find it */
+let sessionGone = false;
+let sessionGoneNow = false;
 let changelogText: string | null = "# Changelog\n\n## 0.2.0 (2026-01-02)\n\n### New\n- a thing\n";
 /** the frame routes as the daemon wires them: one ticket for any page, framed at a fixed origin
  * by how the shell came in; `x.bin` is what the tickets refuse */
@@ -88,6 +91,13 @@ const opts: HttpOpts = {
   looseFile: (id) => (id === "g1" ? join(attachmentsDir, "wt1", "1.png") : null),
   branded: () => false,
   metrics: () => ({ lag: 0 }),
+  session: {
+    gone: () => sessionGone,
+    fresh: async () => {
+      sessionGone = sessionGoneNow;
+      return sessionGone;
+    },
+  },
   noteShellOrigin: (o) => learnedOrigins.push(o),
   remote: () => null,
   managed: { source: null, hash: null },
@@ -710,6 +720,20 @@ describe("guards", () => {
   test("*.localhost and 127.0.0.1 hosts pass", async () => {
     expect((await fetch(req("/health", { host: "toyon.localhost" }), srv()))?.status).toBe(200);
     expect((await fetch(req("/health", { host: "127.0.0.1:4141" }), srv("::1")))?.status).toBe(200);
+  });
+  test("/health says the login session is gone as last read, and reads again only when asked to", async () => {
+    const session = async (path: string) => {
+      const body = (await (await fetch(req(path), srv()))?.json()) as { session?: string } | undefined;
+      return body?.session;
+    };
+    expect(await session("/health")).toBeUndefined();
+    // the session ended since the daemon last read: a plain answer does not know yet
+    sessionGoneNow = true;
+    expect(await session("/health")).toBeUndefined();
+    expect(await session("/health?session=fresh")).toBe("gone");
+    expect(await session("/health")).toBe("gone");
+    sessionGone = false;
+    sessionGoneNow = false;
   });
   test("/health names the machine, as hello does, so a shell adding it can say who answered", async () => {
     const body = (await (await fetch(req("/health"), srv()))?.json()) as { machine?: unknown };
@@ -1391,6 +1415,7 @@ describe("static shell", () => {
     preview: () => null,
     frames,
     metrics: () => ({ lag: 0 }),
+    session: { gone: () => false, fresh: async () => false },
     bootstrap: async () => ({}),
     manifestGround: () => "#222222",
     offline: () => ({ install: "npm", port: 4242 }),

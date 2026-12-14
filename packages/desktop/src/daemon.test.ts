@@ -19,8 +19,13 @@ function world(
     ...over,
   };
   const ran: string[][] = [];
+  /** each ask of the daemon, by whether it was to read its login session again */
+  const asked: boolean[] = [];
   const infra: DaemonInfra = {
-    health: async () => state.up,
+    health: async (_base, fresh) => {
+      asked.push(fresh === true);
+      return state.up;
+    },
     run: async (file, args) => {
       ran.push([file, ...args]);
       return {
@@ -32,7 +37,7 @@ function world(
     read: (file) => state.files[file] ?? null,
     alive: (pid) => state.live.includes(pid),
   };
-  return { link: new DaemonLink(runtime, place, {}, infra), ran, state };
+  return { link: new DaemonLink(runtime, place, {}, infra), ran, asked, state };
 }
 
 describe("daemonPlace", () => {
@@ -96,6 +101,26 @@ describe("DaemonLink.ensure", () => {
     const w = world({ up: { ok: true, version: "0.30.0", branded: true }, files: token });
     expect(await w.link.ensure()).toEqual({ ok: true, url: "http://toyon.localhost/#token=abc123", other: "0.30.0" });
     expect(w.ran).toEqual([]);
+  });
+
+  test("the daemon is asked to read its login session again before it is used", async () => {
+    const w = world({ up: { ok: true, version: "0.30.0" }, files: token });
+    await w.link.ensure();
+    await w.link.health();
+    expect(w.asked).toEqual([true, false]);
+  });
+
+  test("one left over from a login session that has ended is not used: the CLI replaces it", async () => {
+    for (const install of ["app", "npm"]) {
+      const w = world({ up: { ok: true, version: "0.30.0", install, session: "gone", busy: true }, files: token });
+      // the address is the CLI's, and the daemon it started is the app's own whoever ran the last
+      expect(await w.link.ensure()).toEqual({
+        ok: true,
+        url: "http://toyon.localhost:4141/#token=abc123",
+        other: null,
+      });
+      expect(w.ran.map((r) => r.slice(2))).toEqual([["start", "--from-app"]]);
+    }
   });
 
   test("the app's own daemon, found running, is nobody else's", async () => {

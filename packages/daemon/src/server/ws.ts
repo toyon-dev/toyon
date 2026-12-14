@@ -25,6 +25,7 @@ import { UserError } from "../core/errors.ts";
 import type { GrantCodes } from "../core/grants.ts";
 import type { Knocks } from "../core/knocks.ts";
 import { fireAndForget, log } from "../core/log.ts";
+import type { LoginSession } from "../core/loginSession.ts";
 import { macAppInstalled } from "../core/macApp.ts";
 import { gitSpawns, lag, lagHist, limits, type SocketStats, syncHot, treeReads } from "../core/metrics.ts";
 import type { Origins } from "../core/origins.ts";
@@ -93,6 +94,8 @@ export interface ServerOpts {
   remote: () => Remote | null;
   remoteSwitch: RemoteSwitch;
   tailnet: Tailnet;
+  /** whether the login session the daemon was started in still stands, for /health */
+  session: Pick<LoginSession, "gone" | "fresh">;
   origins: Origins;
   /** the devices asking to be let in */
   knocks: Knocks;
@@ -488,6 +491,7 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       offline: () => ({ install: s.update.install(), port: opts.port }),
       remote: opts.remote,
       tailscale: () => opts.tailnet.readiness(),
+      session: opts.session,
       origins: opts.origins,
       pairing: pairingRoutes({
         token,

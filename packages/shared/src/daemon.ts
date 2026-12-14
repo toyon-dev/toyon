@@ -23,6 +23,16 @@ export const APP_UA_TOKEN = "ToyonApp";
  * nothing to download. Set to true in the commit that cuts that release. */
 export const MAC_APP_RELEASED = false;
 
+/** `session` in the daemon's `/health`, once macOS has ended the login session the daemon was
+ * started in. A daemon outlives a logout and still answers on its port, but nothing it runs can
+ * look up the account, read the Keychain or sign a commit, and only a start from the live session
+ * mends that. Whoever finds one replaces it. The field is absent while the session stands. */
+export const SESSION_GONE = "gone";
+/** `/health?session=fresh` reads the login session again before it answers, for whoever is about
+ * to use the daemon that does. A plain `/health` says what the daemon last read, and a logout
+ * and a login fit between two of its reads. */
+export const HEALTH_FRESH_QUERY = "session=fresh";
+
 /** file names under TOYON_HOME; the CLI reads them, the daemon writes them */
 /** under this many open-file descriptors a daemon with a few dozen worktrees runs out: every git
  * child holds three pipes, and from then on nothing spawns. The daemon says so at boot and doctor

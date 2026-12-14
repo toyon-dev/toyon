@@ -159,8 +159,8 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
         await Bun.sleep(100);
       const start = events.find((e) => e.type === "tool-start" && e.kind === "execute");
       expect(start, "no command started").toBeDefined();
-      // the message lands on a command in flight: the fork delivers it at `next`, after the command
-      // returns, where upstream's `now` would interrupt the call and the turn would end on the answer
+      // the message lands on a command in flight: the adapter delivers it at `next`, after the
+      // command returns; at `now` the call would be interrupted and the turn would end on the answer
       await Bun.sleep(3000);
       expect(session.status).toBe("working");
       session.send("After that command, also reply with the word steered.");
@@ -412,7 +412,7 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
     }
   }, 300_000);
 
-  test("a plan approved into a fresh context ends its turn, and what was said beside the yes reaches it", async () => {
+  test("a plan card offers no clear-context yes, and what was said beside the yes reaches the build", async () => {
     const record: { mode: PermissionMode } = { mode: "plan" };
     const { t, wt, events, session, settle, said } = world(BUILTIN_AGENTS, {
       mode: () => record.mode,
@@ -420,8 +420,8 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
         record.mode = m;
       },
     });
-    // the adapter offers the clear-context yes only where Claude Code's own setting asks for it,
-    // as the terminal does; a project's settings file is one of the places a person turns it on
+    // Claude Code's own setting for a clear-context yes, turned on where a person would: the
+    // adapter offers none whatever it says, so no answer drops the conversation a plan was written in
     mkdirSync(join(wt, ".claude"), { recursive: true });
     writeFileSync(join(wt, ".claude", "settings.json"), JSON.stringify({ showClearContextOnPlanAccept: true }));
     try {
@@ -434,13 +434,13 @@ describe.skipIf(!enabled)("claude via ACP (integration)", () => {
         { type: "agent-permission" }
       >;
       expect(card, `no plan card; the agent said: ${said()}`).toBeDefined();
-      const clear = card.choices.find((c) => c.id.startsWith("exit-plan-clear-"));
-      expect(clear, `no clear-context yes among ${card.choices.map((c) => c.id).join(" ")}`).toBeDefined();
+      const ids = card.choices.map((c) => c.id);
+      expect(ids.filter((id) => id.startsWith("exit-plan-clear-"))).toEqual([]);
       // words beside the pick go to the agent as a message with the answer, the way Toyon's own
-      // word on a pieces list does: the adapter drops the context that message would land in
+      // word on a pieces list does
       session.answer(card.id, {
         kind: "choice",
-        choiceId: clear!.id,
+        choiceId: ids[0]!,
         note: "Put the word steered on a second line of that file as well.",
       });
       await settle();

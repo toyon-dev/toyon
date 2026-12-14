@@ -49,10 +49,8 @@ const FLAG_NAMES = [
   "ownTurnUnmarked",
 ] as const;
 
-// The pin is toyon's fork of the adapter: upstream 0.114.0 plus the queued PRs named in the rows
-// they close. A row upstream has not shipped is read against the fork's base.
 const CLAUDE: AdapterWire = {
-  at: "0.114.0-toyon.1",
+  at: "0.117.1",
   gaps: {
     partialInput: {
       gap:
@@ -108,35 +106,32 @@ const CLAUDE: AdapterWire = {
     },
     cutCallUnreported: {
       gap:
-        "A call the steered message pre-empted while its input streamed gets nothing: no status, no update. " +
-        "A cancel closes every open call with `failed` since the 0.9x releases; a steer is not a cancel.",
+        "A call a steered message pre-empted while its input streamed got nothing: no status, no update. " +
+        "Since 0.117.0 a client's steer goes at `next` (steerPriority) and pre-empts nothing, so a steer " +
+        "drops no call. A cancel closes every open call with `failed`.",
       here:
         "map.ts marks every open call of the main agent's when a steer is injected (`preempted`) and ends a " +
         "marked or still-writing call when the agent's next word or call arrives (`abandoned`, `cut: true` " +
         "on the tool-end). Flag: the marking; the writing check stays as the fallback. Closed with " +
         "steerPriority: a steer at `next` joins between steps, so no call is dropped and the marking would " +
         "end a running call as never written when the next one opens.",
-      upstream:
-        "Moot while steers ride `next` (the fork pin). For `now`, still owed: the report cancel sends, for " +
-        "each tool_use the interrupt dropped.",
+      upstream: "Moot since 0.117.0: only the adapter's own goal control still sends `now`, and toyon never calls it.",
       open: false,
     },
     steerPriority: {
       gap:
-        "The adapter picks the SDK priority of a steered message: `now`, which aborts the step the CLI is on " +
-        "(since CLI 2.1.286 a foreground tool moves to the background instead), and `later` only while a " +
-        "card is open, which waits for the generation after the tool result. Toyon cannot ask for `next`, " +
-        "between steps, which is what a message sent mid-turn means.",
+        "Closed since 0.117.0 (agentclientprotocol/claude-agent-acp#1809): a message steered into a running " +
+        "turn goes at the SDK priority `next`, taken in at the next tool boundary with the tool results, and " +
+        "at `later` while a permission or an elicitation is open, which waits for the running cycle to end. " +
+        "`now`, which aborts the step the CLI is on (since CLI 2.1.286 a foreground tool moves to the " +
+        "background instead), is kept for the adapter's own goal control. A client cannot choose: " +
+        "`_meta.steering.priority` is not read.",
       here:
-        'session.ts asks for `priority: "next"` under `_meta.steering` on every steer, which the fork honours ' +
-        "(upstream ignores the key and keeps `now`), and sends a card's follow-up (an image, a note, the " +
-        "edited plan) before the card's reply resolves so it lands on `later`. No flag: the ask and the " +
-        "ordering are harmless either way.",
+        "session.ts sends a card's follow-up (an image, a note, the edited plan) before the card's reply " +
+        "resolves so it lands on `later`. No flag: the ordering is harmless either way.",
       upstream:
-        "Asked upstream twice, agentclientprotocol/claude-agent-acp#1175 and #1350 (the better shape, " +
-        "`_meta.steering.priority`), both unreviewed; still `now` at 0.114.0. The fork pin carries #1350 " +
-        "(`pr/1350-steer-priority`) until one lands; back #1350 rather than open a third. The steering " +
-        "extension itself says nothing about the running step.",
+        "Shipped in 0.117.0 as the default, which is the one priority toyon asked for. The client's choice " +
+        "that #1175 and #1350 asked for is still unreviewed and nothing here needs it.",
       open: false,
     },
     backgroundFinish: {
@@ -235,32 +230,39 @@ const CLAUDE: AdapterWire = {
         "bot) asks the CLI and Desktop to render `serverInfo.icons`; the SDK host side, `serverInfo` and " +
         "the per-call `mcpServer` carrying `icons` and `websiteUrl` from the handshake, is toyon's comment " +
         "there. Then one adapter PR forwards them under the same meta key " +
-        "(the fork can carry it meanwhile), and map.ts passes the icon that matches the theme to the row. " +
+        "(a fork pin can carry it meanwhile), and map.ts passes the icon that matches the theme to the row. " +
         "A second handshake from toyon or the adapter to fetch them is ruled out: it doubles every " +
         "connection, OAuth included, for a glyph.",
       open: true,
     },
     rateLimitMeta: {
       gap:
-        'The account\'s rate-limit windows ride `usage_update._meta["_claude/rateLimit"]`, a private key. Since ' +
-        "0.107.0 a turn that fails on the limit also carries them in the error's `data.rateLimit`.",
+        'The account\'s rate-limit windows ride `usage_update._meta["_claude/rateLimit"]`, a private key. At ' +
+        "0.117.1 they are also ACP's own: `quota/status_update` pushes pools of meters (the plan's five-hour " +
+        "and weekly windows, each model's weekly window, extra usage) to every client unasked, " +
+        "`quota/status` answers them, and `agentCapabilities.quota` advertises both. A turn the limit " +
+        "rejects fails with -32003, Quota exceeded, whose `data` names the pool, the meter and its reset " +
+        "and keeps the `errorKind` and `rateLimit` the internal error carried since 0.107.0.",
       here:
-        "ratelimit.ts reads the update's; the error's goes unread. No flag: a key that moves is a parse that " +
-        "returns null.",
-      upstream: "Interim until the ACP usage RFD gives the windows fields of their own.",
+        "ratelimit.ts reads the update's private key. The push meets no handler and is dropped; the error's " +
+        "data goes unread, and the chat shows its words. No flag: a key that moves is a parse that returns null.",
+      upstream:
+        "Shipped as `quota/status`, which the daemon's SDK carries. Reading it is daemon work, and one reader " +
+        "would serve Codex too (its rateLimitPrivate). The private key stays for clients that read it.",
       open: true,
     },
     authStatusMeta: {
       gap:
         "Which credential the agent runs on arrives as `_auth/status_update`, advertised under " +
         "`agentCapabilities._meta.authStatus`, with no request method. Since 0.104.0 the same identity is " +
-        "also pushed as ACP's own `auth/status_update` and answered on `auth/status` (`auth.status`).",
+        "also pushed as ACP's own `auth/status_update` and answered on `auth/status` (`auth.status`). Since " +
+        "0.117.1 a 403 that names no revoked token fails the turn as a refused request and not as a sign-out.",
       here:
-        "authstatus.ts reads the private one. The daemon's SDK has no `auth/status_update`, so that push " +
-        "meets no handler and is dropped. No flag.",
+        "authstatus.ts reads the private one. The daemon registers no handler for `auth/status_update`, so " +
+        "that push is dropped. No flag.",
       upstream:
-        "Interim extension, on both builtin adapters. Claude's first-class method has shipped; reading it " +
-        "comes with an SDK that carries it.",
+        "Interim extension, on both builtin adapters. Claude's first-class method has shipped and the " +
+        "daemon's SDK carries it; reading it is daemon work.",
       open: true,
     },
     steeringMeta: {
@@ -287,8 +289,10 @@ const CLAUDE: AdapterWire = {
         "does not declare: `compaction_update` (`session.compaction`; a " +
         "compaction comes as a tool call instead), `prompt_suggestions_update` (`session.promptSuggestions`, " +
         "since 0.109.0; Claude Code is not asked to predict at all without it) and `cursor_update` " +
-        "(`session.cursors`). Since 0.114.0 `current_mode_update` also follows the mode Claude Code itself " +
-        "reports, at a turn's start or after a `session/set_mode` it answered with another mode.",
+        "(`session.cursors`; since 0.116.0 a turn's end announces a cursor for the end of the conversation " +
+        "there too). Since 0.114.0 `current_mode_update` also follows the mode Claude Code itself " +
+        "reports, at a turn's start or after a `session/set_mode` it answered with another mode. Since " +
+        "0.117.0 the title also follows a name Claude Code gives the session mid-run.",
       here: "map.ts drops them at its default arm; session.ts reads the mode update for plan only. No flag.",
       upstream: "Shipped. Each is daemon work to read, not an ask.",
       open: true,
@@ -306,26 +310,21 @@ const CLAUDE: AdapterWire = {
     },
     clearContextStrandsSteers: {
       gap:
-        "Since 0.108.0 the clear-context option is offered only where Claude Code's " +
-        "`showClearContextOnPlanAccept` setting is on (managed, the session's settings, or the user, project " +
-        "and local files; off by default, as in the terminal). Where it is on: " +
-        "a plan approved with a clear-context option ends the cycle the card was asked in and starts a fresh " +
-        "conversation under the same prompt (`continuePlanInFreshContext`). A message steered into the old " +
-        "conversation and not yet read is not carried over, but the mark it left on the turn " +
-        "(`Turn.steeredEchoes`) is: the fresh conversation never echoes that uuid, so no idle settles the " +
-        "turn and `session/prompt` never returns. A steer that arrives while the fresh conversation is being " +
-        "made is refused (`session has ended`) or answered `promptRequired`.",
+        "Closed since 0.117.1 (agentclientprotocol/claude-agent-acp#1825): the plan card has no clear-context " +
+        "option for any client, Claude Code's `showClearContextOnPlanAccept` setting is not read, and no " +
+        "answer drops the conversation a plan was written in. From 0.108.0 to 0.117.0 that option ended the " +
+        "cycle the card was asked in and started a fresh conversation under the same prompt, which stranded " +
+        "a message steered into the old one and not yet read. The card's options are `exit-plan-auto`, " +
+        "`exit-plan-bypass`, `exit-plan-accept-edits` where neither elevated mode is offered, " +
+        "`exit-plan-default` and `reject`.",
       here:
-        "session.ts holds every message that would steer while a plan card is up (`planHold`), and past a " +
-        "clear-context yes until the adapter's `usage_update` with `used: 0`, which it sends once the turn " +
-        "is on the fresh conversation; the turn's end or `SWAP_WAIT_MS` lets go without it. What rides a " +
-        "plan's yes (the edited plan, the pieces list, words beside the pick) follows that answer instead " +
-        "of going ahead of it. No flag: the hold costs nothing where no answer drops a conversation.",
-      upstream:
-        "Owed to agentclientprotocol/claude-agent-acp: the restart re-pushes the turn's unread steers into " +
-        "the fresh input behind the continuation message, or drops their marks, and `steer` waits out a " +
-        "restart in flight. Then the swap half of the hold can go; the card half stays cheap.",
-      open: true,
+        "session.ts still holds every message that would steer while a plan card is up (`planHold`), so what " +
+        "rides a plan's yes (the edited plan, the pieces list, words beside the pick) follows that answer " +
+        "instead of going ahead of it. The swap half (`holdForSwap`, `SWAP_WAIT_MS`, modes.ts " +
+        "`clearsContext`) answers option ids this adapter no longer sends. No flag: the hold costs nothing " +
+        "where no answer drops a conversation.",
+      upstream: "Shipped as a removal in 0.117.1. Nothing owed; the swap half can go.",
+      open: false,
     },
     textBurstAfterTools: {
       gap:
@@ -355,7 +354,8 @@ const CLAUDE: AdapterWire = {
         "the transcript on disk is what the chat draws from. No flag.",
       upstream:
         "Nothing to ask; the AIR `loadReplayEnd` marker is the adapter's answer for clients that load. Since " +
-        "0.114.0 `_session/read` (advertised as `_meta.sessionRead`) reads a stored session without resuming it.",
+        "0.114.0 `_session/read` (advertised as `_meta.sessionRead`) reads a stored session without resuming " +
+        "it, and since 0.115.0 a subagent's history too.",
       open: true,
     },
     unsandboxedCommand: {
@@ -376,13 +376,29 @@ const CLAUDE: AdapterWire = {
         "reading a private field of one tool.",
       open: true,
     },
+    clearRefused: {
+      gap:
+        "Since 0.117.1 a prompt or a steer whose last text block starts with `/clear`, `/reset` or `/new` is " +
+        "refused with -32600, `/clear would start a new conversation that this session can't follow. Start " +
+        "a new session to clear the context.`, where it reached Claude Code before. A command of the " +
+        "person's own by one of those names still runs.",
+      here:
+        "Nothing: toyon offers no clear of its own and the command is not on the list the adapter sends. A " +
+        "typed one fails its turn with the adapter's sentence as the error, and the next message is " +
+        "answered in the same conversation. No flag.",
+      upstream:
+        "Nothing to ask; the refusal is the adapter's answer to a conversation it cannot follow. A clear " +
+        "of toyon's own would be a new session in the same worktree.",
+      open: true,
+    },
     airFence: {
       gap:
         "Served only to a client that declares `_meta.jetbrains.air` at initialize, never to any other: " +
         "async tasks, fork session (`_meta.jetbrains.air.fork`), exact git patches in diffs (`diffPatch`), " +
         "the plan file capability, subagent sessions (`nativeSubagentSessions`), the session index with " +
         "rename and archive, session failures as structured updates, custom instructions, recommended " +
-        "config values, session rewind.",
+        "config values, session rewind, and since 0.116.0 a guard that refuses a second writer of a held " +
+        "session.",
       here:
         "Nothing is declared, so none of it arrives. The fork is what forking a chat into a new worktree " +
         "would ride on; the patch would replace diff.ts. No flag.",
@@ -393,7 +409,7 @@ const CLAUDE: AdapterWire = {
 };
 
 const CODEX: AdapterWire = {
-  at: "2.13.0",
+  at: "2.15.0",
   gaps: {
     askBehindFlag: {
       gap:
@@ -417,7 +433,7 @@ const CODEX: AdapterWire = {
         "given no terminal (a read, a listing) sends `rawOutput: { exit_code }` in place of the exit. " +
         "No content block carries the output, and `rawOutput` never does. What a command prints first can " +
         "be missing altogether: of a command printing a line a second, the first line never reached the " +
-        "wire in four runs of four.",
+        "wire in four runs of four at 2.13.0, nor in two of two at 2.15.0.",
       here:
         "map.ts reads the keys as it reads Claude's (terminalOf), so the row fills as the command prints, " +
         "off the transcript, and ends with the output fenced; exitCodeOf reads the raw exit code, which " +
@@ -454,18 +470,29 @@ const CODEX: AdapterWire = {
       upstream:
         "Codex's permission profile is the candidate. Since 2.6.0 a profile Codex lists is a mode of its own, " +
         "`permission-profile:<id>`, and applies only in that mode: under `agent` or `read-only` the adapter " +
-        "sends the built-in mode's sandbox policy and no profile.",
+        "sends the built-in mode's sandbox policy and no profile. Since 2.14.0 the mode list is cut to what " +
+        "Codex's managed requirements allow, and an `INITIAL_AGENT_MODE` the cut list lacks falls back to " +
+        "`agent`, then `workspace-write`, then `read-only`.",
       open: true,
     },
     rateLimitPrivate: {
-      gap: "No rate-limit figures on `usage_update`; the adapter keeps them to itself.",
-      here: "ratelimit.ts reads nothing for it. No flag.",
-      upstream: "Not asked; the rail tip shows plan usage for Claude only.",
+      gap:
+        "No rate-limit figures on `usage_update`. Since 2.14.0 the account's limits come as ACP's own " +
+        "`quota/status_update`, pushed to every client unasked, and on request as `quota/status` " +
+        "(`agentCapabilities.quota`): pools of meters, each with `usedPercent`, a `window` (`PT5H`, `P7D`), " +
+        "a label by the window's length since 2.15.0 (`5h limit`, `Weekly limit`) and `resetsAt`. A turn " +
+        "the limit refuses fails with -32003 and `data` naming the pool, the meter and its reset.",
+      here:
+        "Nothing reads it: the push meets no handler and is dropped, and the failed turn shows the error's " +
+        "words. No flag.",
+      upstream:
+        "Shipped. Daemon work to read: a handler for `quota/status_update`, mapped onto the windows the rail " +
+        "tip draws for Claude (its rateLimitMeta).",
       open: true,
     },
     steeringMeta: {
       gap:
-        "`_session/steering` as Claude's; the `priority` toyon sends is ignored. A steer that arrives after " +
+        "`_session/steering` as Claude's, and no priority to choose. A steer that arrives after " +
         "a cancel, or during `/compact` or `/review`, is answered `promptRequired` and not injected. One " +
         "already answered `injected` whose turn is then interrupted is dropped when the turn completes, " +
         "with nothing said to the client.",
@@ -502,6 +529,8 @@ const CODEX: AdapterWire = {
         "Since 2.6.0 a Codex message delivered `async` with questions comes as a form elicitation with no " +
         "`toolCallId`, no `required` list and `_meta.codex.delivery` set to `async`, while the turn carries " +
         "on or after it ended; an accepted answer is steered in and can start a turn with no prompt out. " +
+        "Since 2.14.0 the form's `message` is the first question's text and the sentence saying Codex keeps " +
+        "working rides `requestedSchema.description`. " +
         "Nothing here has made Codex send one, so it is read from the adapter's code alone.",
       here:
         "session.ts onElicit would draw it as any question card, which reads the row as waiting while the " +
@@ -601,7 +630,7 @@ const OPENCODE: AdapterWire = {
 /** What the protocol itself lacks, at the SDK version the daemon speaks (`@agentclientprotocol/sdk`
  * in the daemon's package.json), as opposed to what one adapter does with it. */
 export const PROTOCOL: AdapterWire = {
-  at: "2.2.0",
+  at: "2.15.0",
   gaps: {
     noUpdatedInput: {
       gap:
@@ -630,15 +659,15 @@ export const PROTOCOL: AdapterWire = {
     v2Blocked: {
       gap:
         "The v2 wire changes the turn model (the prompt answers at once, the end comes as a state update) and " +
-        "the Claude adapter's v2 path strips the steering extension, the fork pin included. codex-acp " +
-        "routes v2 since 2.5.0 (SDK 2.1), so Codex alone could take it.",
+        "the Claude adapter's v2 path has no `_session/steering`: there a prompt sent while a turn runs " +
+        "steers it, at `next` since 0.117.0. codex-acp routes v2 since 2.5.0 (SDK 2.1).",
       here:
         "The daemon imports the full v1 draft (`@agentclientprotocol/sdk/unstable`), which the SDK keeps " +
         "beside the v2 entrypoints it still labels experimental. The session's turn lifecycle and its tests " +
         "are written against v1. No flag.",
       upstream:
-        "Revisit when the Claude adapter serves steering, or a native equivalent, on v2; then it is a " +
-        "turn-model redesign, not a type migration.",
+        "Both builtin adapters serve v2, and Claude's busy prompt is the native equivalent of a steer. " +
+        "What is left is toyon's: a turn-model redesign, not a type migration.",
       open: true,
     },
     commandInputShape: {
@@ -654,10 +683,13 @@ export const PROTOCOL: AdapterWire = {
         "Capabilities toyon does not declare, so the agent never sends what rides on them: client fs (the " +
         "agent edits with its own tools), a client terminal (a terminal content block is a marker with " +
         "nothing behind it; a command's output comes on the adapters' `_meta` terminal keys instead), URL " +
-        "elicitation (a browser mid-turn), and the AIR meta above.",
+        "elicitation (a browser mid-turn), the session capabilities the draft has gained by this version " +
+        "(`promptSuggestions`, `cursors`, `rewind`), and the AIR meta above. The draft also carries " +
+        "`auth/status_update` and `quota/status_update`, which an agent pushes with nothing declared.",
       here:
         "session.ts initialize declares form elicitation, `session.notices`, terminal-auth and " +
-        "`terminal_output_delta` only. No flag.",
+        "`terminal_output_delta` only, and registers no handler for either push, so the SDK drops them. " +
+        "No flag.",
       upstream: "Toyon's choice per capability; URL elicitation is the one worth revisiting.",
       open: true,
     },

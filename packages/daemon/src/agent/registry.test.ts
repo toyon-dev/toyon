@@ -25,11 +25,11 @@ import {
 } from "./registry.ts";
 import type { Prepared } from "./sandbox.ts";
 
-/** a company mirror that does not carry the fork, the scope's slash encoded as bun prints it */
+/** a company mirror that does not carry the adapter, the scope's slash encoded as bun prints it */
 const MIRROR_404 =
-  "GET https://artifacts.example.dev/artifactory/api/npm/npm-packages/@toyon-dev%2fclaude-agent-acp - 404";
+  "GET https://artifacts.example.dev/artifactory/api/npm/npm-packages/@agentclientprotocol%2fclaude-agent-acp - 404";
 const AGE_BLOCKED =
-  'No version matching "0.114.0-toyon.1" found for specifier "@toyon-dev/claude-agent-acp" (blocked by minimum-release-age: 691200 seconds)';
+  'No version matching "0.117.1" found for specifier "@agentclientprotocol/claude-agent-acp" (blocked by minimum-release-age: 691200 seconds)';
 const AGE_HELD = `${AGE_BLOCKED}. bun's minimumReleaseAge rule in ~/.bunfig.toml holds this version back: wait it out, or install anyway to set the rule aside for this download`;
 
 const prepared: Prepared = {
@@ -67,7 +67,7 @@ describe("claude's terminal login", () => {
     const claude = BUILTIN_AGENTS.find((a) => a.id === "claude")!;
     // claude-agent-acp names its no-browser login `claude-login` and takes `--cli auth login`: a new
     // adapter version is checked for both before this pin moves
-    expect(claude.run).toMatchObject({ pkg: "@toyon-dev/claude-agent-acp", version: "0.114.0-toyon.1" });
+    expect(claude.run).toMatchObject({ pkg: "@agentclientprotocol/claude-agent-acp", version: "0.117.1" });
     // `plan` marks it as the consumer sign-in a managed policy can withhold
     expect(claude.terminalLogins).toEqual({
       "claude-login": { args: ["--cli", "auth", "login", "--claudeai"], env: { NO_BROWSER: "1" }, plan: true },
@@ -101,7 +101,7 @@ describe("agent registry", () => {
     expect(() => reg.require("claude")).toThrow(/not ready/);
     await reg.installMissing();
     // each is hundreds of megabytes, and the first message waits on whatever boot downloads
-    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1"]);
+    expect(calls).toEqual(["@agentclientprotocol/claude-agent-acp@0.117.1"]);
     expect(changes[0]).toEqual(["claude:installing", "codex:not installed", "opencode:not installed"]);
     expect(changes.at(-1)).toEqual(["claude:ok", "codex:not installed", "opencode:not installed"]);
     expect(reg.infos()[1]).toMatchObject({ id: "codex", install: "missing" });
@@ -109,7 +109,7 @@ describe("agent registry", () => {
     expect(l.command).toBe(process.execPath);
     expect(l.env).toEqual({ FROM_SETUP: "1" });
     expect(l.args[0]).toMatch(/claude-agent-acp\/dist\/index\.js$/);
-    expect(JSON.parse(readFileSync(join(l.args[0]!, "../../package.json"), "utf8")).version).toBe("0.114.0-toyon.1");
+    expect(JSON.parse(readFileSync(join(l.args[0]!, "../../package.json"), "utf8")).version).toBe("0.117.1");
     // already at the pinned version: nothing to do
     await reg.installMissing();
     expect(calls).toHaveLength(1);
@@ -118,7 +118,7 @@ describe("agent registry", () => {
   test("boot fetches whichever agent was chosen, on demand or not, and leaves the default it replaced", async () => {
     const codex = fakeInstaller();
     await new AgentRegistry(BUILTIN_AGENTS, tmp(), codex.installer).installMissing("codex");
-    expect(codex.calls).toEqual(["@agentclientprotocol/codex-acp@2.13.0"]);
+    expect(codex.calls).toEqual(["@agentclientprotocol/codex-acp@2.15.0"]);
     const open = fakeInstaller();
     const host = { platform: "linux" as const, arch: "x64", musl: false, avx2: true };
     await new AgentRegistry(BUILTIN_AGENTS, tmp(), open.installer, host).installMissing("opencode");
@@ -133,7 +133,7 @@ describe("agent registry", () => {
     const { installer, calls } = fakeInstaller();
     const reg = new AgentRegistry(BUILTIN_AGENTS, dir, installer);
     await reg.installMissing();
-    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1", "@agentclientprotocol/codex-acp@2.13.0"]);
+    expect(calls).toEqual(["@agentclientprotocol/claude-agent-acp@0.117.1", "@agentclientprotocol/codex-acp@2.15.0"]);
   });
 
   test("an agent that is not on disk may be chosen, and one nothing here can make run may not", async () => {
@@ -163,7 +163,7 @@ describe("agent registry", () => {
     const infos = new AgentRegistry(mine, tmp(), fakeInstaller().installer).infos();
     expect(infos.find((i) => i.id === "claude")).toMatchObject({
       about: "Anthropic's coding agent. Runs on your Claude account.",
-      approxMb: 460,
+      approxMb: 380,
     });
     expect(infos.find((i) => i.id === "codex")?.about).toBe("OpenAI's coding agent. Runs on your ChatGPT account.");
     expect(infos.find((i) => i.id === "opencode")?.about).toBe(
@@ -235,25 +235,25 @@ describe("agent registry", () => {
     const reg = new AgentRegistry(
       BUILTIN_AGENTS,
       dir,
-      fakeInstaller(new Set(["@toyon-dev/claude-agent-acp"])).installer,
+      fakeInstaller(new Set(["@agentclientprotocol/claude-agent-acp"])).installer,
     );
     await reg.installMissing();
     // the agent still runs, and the fetch it is owed is offered beside it with both versions
     expect(reg.infos()[0]).toMatchObject({
       id: "claude",
       available: true,
-      install: { failed: "registry unreachable", behind: { runs: "0.75.1", pinned: "0.114.0-toyon.1" } },
+      install: { failed: "registry unreachable", behind: { runs: "0.75.1", pinned: "0.117.1" } },
     });
     expect(reg.infos()[0]).not.toHaveProperty("reason");
     // nobody asked for Codex or OpenCode, so neither is listed: not being installed is how they rest
     expect(reg.adapters()).toEqual([
-      { id: "claude", installed: "0.75.1", pinned: "0.114.0-toyon.1", error: "install failed: registry unreachable" },
+      { id: "claude", installed: "0.75.1", pinned: "0.117.1", error: "install failed: registry unreachable" },
     ]);
     // one that was asked for is, and so is the default before boot has reached it
     await reg.install("codex");
-    expect(reg.adapters()[1]).toEqual({ id: "codex", installed: "2.13.0", pinned: "2.13.0" });
+    expect(reg.adapters()[1]).toEqual({ id: "codex", installed: "2.15.0", pinned: "2.15.0" });
     const fresh = new AgentRegistry(BUILTIN_AGENTS, tmp(), fakeInstaller().installer);
-    expect(fresh.adapters("codex")).toEqual([{ id: "codex", installed: null, pinned: "2.13.0" }]);
+    expect(fresh.adapters("codex")).toEqual([{ id: "codex", installed: null, pinned: "2.15.0" }]);
   });
 
   test("an upgrade the machine's release age holds offers install anyway beside the older adapter, and the press lands it", async () => {
@@ -266,7 +266,7 @@ describe("agent registry", () => {
       release = r;
     });
     const held: Installer = async (d, pkg, version, opts) => {
-      if (pkg !== "@toyon-dev/claude-agent-acp") return installer(d, pkg, version, opts);
+      if (pkg !== "@agentclientprotocol/claude-agent-acp") return installer(d, pkg, version, opts);
       if (!opts?.pastAge) return { ok: false, err: AGE_BLOCKED };
       await gate;
       return installer(d, pkg, version, opts);
@@ -276,7 +276,7 @@ describe("agent registry", () => {
     expect(reg.infos()[0]).toMatchObject({
       id: "claude",
       available: true,
-      install: { failed: AGE_HELD, held: true, behind: { runs: "0.75.1", pinned: "0.114.0-toyon.1" } },
+      install: { failed: AGE_HELD, held: true, behind: { runs: "0.75.1", pinned: "0.117.1" } },
     });
     expect(reg.require("claude").id).toBe("claude");
     // the press is under way: the older adapter still answers, and the offer is not made twice
@@ -287,7 +287,7 @@ describe("agent registry", () => {
     await pressed;
     expect(reg.infos()[0]).toMatchObject({ id: "claude", available: true });
     expect(reg.infos()[0]).not.toHaveProperty("install");
-    expect(reg.adapters()[0]).toEqual({ id: "claude", installed: "0.114.0-toyon.1", pinned: "0.114.0-toyon.1" });
+    expect(reg.adapters()[0]).toEqual({ id: "claude", installed: "0.117.1", pinned: "0.117.1" });
   });
 
   test("unknown ids and uninstalled custom commands are UserErrors with a reason", () => {
@@ -411,7 +411,7 @@ describe("agent registry", () => {
     const reg = new AgentRegistry(
       BUILTIN_AGENTS,
       tmp(),
-      fakeInstaller(new Set(["@toyon-dev/claude-agent-acp"])).installer,
+      fakeInstaller(new Set(["@agentclientprotocol/claude-agent-acp"])).installer,
     );
     await reg.installMissing();
     expect(reg.infos()[0]).toMatchObject({ id: "claude", available: false });
@@ -451,18 +451,18 @@ describe("agent registry", () => {
 
   test("a shell arriving retries a failed install once the failure is old enough, and only the failed ones", async () => {
     let now = 1_000_000;
-    const fail = new Set(["@toyon-dev/claude-agent-acp"]);
+    const fail = new Set(["@agentclientprotocol/claude-agent-acp"]);
     const { installer, calls } = fakeInstaller(fail);
     const reg = new AgentRegistry(BUILTIN_AGENTS, tmp(), installer, undefined, undefined, () => now);
     await reg.installMissing();
     await reg.install("codex");
-    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1", "@agentclientprotocol/codex-acp@2.13.0"]);
+    expect(calls).toEqual(["@agentclientprotocol/claude-agent-acp@0.117.1", "@agentclientprotocol/codex-acp@2.15.0"]);
     // a tab reloaded right after: too soon to download again
     await reg.retryFailed();
     expect(calls).toHaveLength(2);
     now += 31_000;
     await reg.retryFailed();
-    expect(calls).toEqual([...calls.slice(0, 2), "@toyon-dev/claude-agent-acp@0.114.0-toyon.1"]);
+    expect(calls).toEqual([...calls.slice(0, 2), "@agentclientprotocol/claude-agent-acp@0.117.1"]);
     // failed again, so the window starts over, and doubles: a failure that will not change is
     // not downloaded on every reconnect
     await reg.retryFailed();
@@ -488,7 +488,7 @@ describe("agent registry", () => {
 
   test("a retry waits while a download is already running, so two installs never share the line", async () => {
     let now = 1_000_000;
-    const { installer, calls } = fakeInstaller(new Set(["@toyon-dev/claude-agent-acp"]));
+    const { installer, calls } = fakeInstaller(new Set(["@agentclientprotocol/claude-agent-acp"]));
     let release: () => void = () => {};
     const slow: Installer = async (dir, pkg, version) => {
       // codex downloads until the test lets it finish
@@ -513,61 +513,61 @@ describe("agent registry", () => {
 
   test("an adapter that landed by another route clears the failure remembered for it", async () => {
     const dir = tmp();
-    const fail = new Set(["@toyon-dev/claude-agent-acp"]);
+    const fail = new Set(["@agentclientprotocol/claude-agent-acp"]);
     const { installer } = fakeInstaller(fail);
     const reg = new AgentRegistry(BUILTIN_AGENTS, dir, installer);
     await reg.installMissing();
     expect(reg.adapters()[0]).toMatchObject({ id: "claude", error: "install failed: registry unreachable" });
     // the files arrive without this registry's install having put them there
     fail.clear();
-    await installer(join(dir, "claude"), "@toyon-dev/claude-agent-acp", "0.114.0-toyon.1");
+    await installer(join(dir, "claude"), "@agentclientprotocol/claude-agent-acp", "0.117.1");
     await reg.install("claude");
-    expect(reg.adapters()[0]).toEqual({ id: "claude", installed: "0.114.0-toyon.1", pinned: "0.114.0-toyon.1" });
+    expect(reg.adapters()[0]).toEqual({ id: "claude", installed: "0.117.1", pinned: "0.117.1" });
   });
 
   test("a directory another Toyon resolved for a different package is fetched again, never run as it stands", async () => {
     const dir = tmp();
-    const FORK = "@toyon-dev/claude-agent-acp";
-    const UPSTREAM = "@agentclientprotocol/claude-agent-acp";
+    const PINNED = "@agentclientprotocol/claude-agent-acp";
+    const OTHER = "@toyon-dev/claude-agent-acp";
     const manifest = () => JSON.parse(readFileSync(join(dir, "claude", "package.json"), "utf8")).dependencies;
-    // a Toyon from before the fork: same agent id, the upstream package
-    const older = () =>
+    // a Toyon that pins another build of the adapter: same agent id, another package
+    const other = () =>
       new AgentRegistry(
         BUILTIN_AGENTS.map((a) =>
-          a.id === "claude" ? { ...a, run: { ...a.run, pkg: UPSTREAM, version: "0.84.0" } } : a,
+          a.id === "claude" ? { ...a, run: { ...a.run, pkg: OTHER, version: "0.114.0-toyon.1" } } : a,
         ) as AgentSpec[],
         dir,
         fakeInstaller().installer,
       ).install("claude");
     await new AgentRegistry(BUILTIN_AGENTS, dir, fakeInstaller().installer).install("claude");
-    await older();
-    // the fork's folder is still there at the pinned version, over the upstream's dependencies
-    expect(existsSync(join(dir, "claude", "node_modules", FORK, "dist", "index.js"))).toBe(true);
-    expect(manifest()).toEqual({ [UPSTREAM]: "0.84.0" });
+    await other();
+    // the pinned package's folder is still there at the pinned version, over the other's dependencies
+    expect(existsSync(join(dir, "claude", "node_modules", PINNED, "dist", "index.js"))).toBe(true);
+    expect(manifest()).toEqual({ [OTHER]: "0.114.0-toyon.1" });
 
     const { installer, calls } = fakeInstaller();
     const reg = new AgentRegistry(BUILTIN_AGENTS, dir, installer);
     expect(reg.infos()[0]).toMatchObject({ id: "claude", available: false, reason: "not installed" });
     expect(() => reg.require("claude")).toThrow(/not ready/);
     await reg.install("claude");
-    expect(calls).toEqual([`${FORK}@0.114.0-toyon.1`]);
-    expect(manifest()).toEqual({ [FORK]: "0.114.0-toyon.1" });
+    expect(calls).toEqual([`${PINNED}@0.117.1`]);
+    expect(manifest()).toEqual({ [PINNED]: "0.117.1" });
     expect(reg.infos()[0]).toMatchObject({ id: "claude", available: true });
 
     // a fetch that fails leaves the directory saying whose tree it holds, so the next daemon
-    // does not launch the fork over it either
-    await older();
-    const offline = () => new AgentRegistry(BUILTIN_AGENTS, dir, fakeInstaller(new Set([FORK])).installer);
+    // does not launch the pinned package over it either
+    await other();
+    const offline = () => new AgentRegistry(BUILTIN_AGENTS, dir, fakeInstaller(new Set([PINNED])).installer);
     const failed = offline();
     await failed.install("claude");
     expect(failed.infos()[0]).toMatchObject({ available: false, reason: "install failed: registry unreachable" });
-    expect(manifest()).toEqual({ [UPSTREAM]: "0.84.0" });
+    expect(manifest()).toEqual({ [OTHER]: "0.114.0-toyon.1" });
     expect(offline().infos()[0]).toMatchObject({ available: false, reason: "not installed" });
   });
 
   describe("borrowing another daemon's adapters", () => {
-    const CLAUDE = "@toyon-dev/claude-agent-acp";
-    const PIN = "0.114.0-toyon.1";
+    const CLAUDE = "@agentclientprotocol/claude-agent-acp";
+    const PIN = "0.117.1";
     const withPin = (version: string) =>
       BUILTIN_AGENTS.map((a) => (a.id === "claude" ? { ...a, run: { ...a.run, version } } : a)) as AgentSpec[];
     const borrowing = (dir: string, from: string, installer: Installer, specs = BUILTIN_AGENTS) =>
@@ -597,7 +597,7 @@ describe("agent registry", () => {
 
     test("an adapter nobody picked is still linked at boot when the other dir has it: a link costs nothing", async () => {
       const from = await seeded(PIN);
-      await fakeInstaller().installer(join(from, "codex"), "@agentclientprotocol/codex-acp", "2.13.0");
+      await fakeInstaller().installer(join(from, "codex"), "@agentclientprotocol/codex-acp", "2.15.0");
       const dir = tmp();
       const { installer, calls } = fakeInstaller();
       const reg = borrowing(dir, from, installer);
@@ -668,7 +668,7 @@ describe("agent registry", () => {
     expect(explainInstallError(AGE_BLOCKED)).toEqual({ text: AGE_HELD, held: true });
     // a 404 from a company mirror, the scope's slash encoded; npm's own 404 is not one
     expect(mirrorWithout(MIRROR_404)).toBe("artifacts.example.dev");
-    expect(mirrorWithout("GET https://registry.npmjs.org/@toyon-dev%2fclaude-agent-acp - 404")).toBeNull();
+    expect(mirrorWithout("GET https://registry.npmjs.org/@agentclientprotocol%2fclaude-agent-acp - 404")).toBeNull();
     expect(mirrorWithout("ConnectionRefused downloading package manifest x")).toBeNull();
   });
 
@@ -681,9 +681,9 @@ describe("agent registry", () => {
     };
     const reg = new AgentRegistry(BUILTIN_AGENTS, dir, mirrored);
     await reg.install("claude");
-    expect(calls).toEqual(["@toyon-dev/claude-agent-acp@0.114.0-toyon.1"]);
+    expect(calls).toEqual(["@agentclientprotocol/claude-agent-acp@0.117.1"]);
     expect(readFileSync(join(dir, "claude", ".npmrc"), "utf8")).toBe(
-      "registry=https://registry.npmjs.org/\n@toyon-dev:registry=https://registry.npmjs.org/\n",
+      "registry=https://registry.npmjs.org/\n@agentclientprotocol:registry=https://registry.npmjs.org/\n",
     );
     expect(reg.infos()[0]).toMatchObject({ id: "claude", available: true });
     // an unscoped package gets the default registry alone

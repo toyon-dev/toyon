@@ -224,7 +224,7 @@ describe.skipIf(!enabled)("codex via ACP (integration)", () => {
       expect(chunks.length, "nothing reached the row while the command ran").toBeGreaterThan(1);
       expect(chunks.every((c) => c.toolId === start.toolId && c.at <= endAt)).toBe(true);
       expect(events.some((e) => e.type === "tool-delta")).toBe(false);
-      // from the second line: at 2.13.0 what a command prints first never reaches the wire
+      // from the second line: what a command prints first never reaches the wire, at 2.15.0 as at 2.13.0
       const lines = Array.from({ length: 5 }, (_, i) => `line ${i + 1}`).join("\n");
       const ended = ofCall[end] as { output?: string; isError?: boolean };
       expect(ended.output).toMatch(/^```console\n/);

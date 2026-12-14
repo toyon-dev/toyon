@@ -8,7 +8,7 @@
     "dev": "bun run --watch src/index.ts"
   },
   "dependencies": {
-    "@agentclientprotocol/sdk": "2.2.0",
+    "@agentclientprotocol/sdk": "2.15.0",
     "@toyon/shared": "workspace:*",
     "@vscode/ripgrep": "1.18.0",
     "bun-pty": "0.4.10",

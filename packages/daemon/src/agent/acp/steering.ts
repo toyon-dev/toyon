@@ -2,9 +2,9 @@
 //
 // The agent advertises `_meta.steering.supported` on initialize and then answers `_session/steering`
 // requests. Unlike `session/prompt` the message joins the turn in flight rather than queueing behind
-// it: the Claude adapter pushes it onto the same streaming input, pre-empting the current generation
-// or slotting between tool calls, and holds the running prompt open so that one turn still settles
-// once, at the real end.
+// it: the Claude adapter pushes it onto the same streaming input, where Claude Code takes it in
+// between tool calls, and holds the running prompt open so that one turn still settles once, at the
+// real end.
 //
 // `idleBehavior: "promptRequired"` is the outcome we ask for when the turn settled underneath us: it
 // leaves the message ours to send as an ordinary prompt, so one place still owns the turn lifecycle.

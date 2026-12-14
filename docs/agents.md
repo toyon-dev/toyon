@@ -191,7 +191,7 @@ A [preview adapter](adapters.md) shows a program that is not a web page, such as
 
 Claude Code loads your user, project and local settings, so your permission rules, hooks, slash commands, plugins and MCP servers work as they do in the terminal.
 
-Toyon connects to Claude Code through `@toyon-dev/claude-agent-acp`. This is Toyon's build of the official adapter, with changes that are waiting to be merged upstream. It is downloaded from npm.
+Toyon connects to Claude Code through `@agentclientprotocol/claude-agent-acp`, the official adapter. It is downloaded from npm.
 
 ### Flags and environment
 

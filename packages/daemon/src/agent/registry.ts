@@ -114,14 +114,10 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     name: "Claude Code",
     short: "Claude",
     builtin: true,
-    // Toyon's fork of claude-agent-acp: upstream 0.114.0 plus the upstream PRs it is waiting on (#1350,
-    // a client-chosen steer priority). The fork's TOYON.md holds the queue and the per-release
-    // routine; the pin goes back to `forkOf` once every queued PR has landed there.
     run: {
       kind: "npm-bin",
-      pkg: "@toyon-dev/claude-agent-acp",
-      version: "0.114.0-toyon.1",
-      forkOf: "@agentclientprotocol/claude-agent-acp",
+      pkg: "@agentclientprotocol/claude-agent-acp",
+      version: "0.117.1",
       bin: "claude-agent-acp",
     },
     env: {
@@ -159,13 +155,13 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     quickModel: quickModelNamed("haiku"),
     loginHint: "Claude is not logged in",
     about: "Anthropic's coding agent. Runs on your Claude account.",
-    approxMb: 460,
+    approxMb: 380,
   },
   {
     id: "codex",
     name: "Codex",
     builtin: true,
-    run: { kind: "npm-bin", pkg: "@agentclientprotocol/codex-acp", version: "2.13.0", bin: "codex-acp" },
+    run: { kind: "npm-bin", pkg: "@agentclientprotocol/codex-acp", version: "2.15.0", bin: "codex-acp" },
     // "workspace-write" is Codex's own OS sandbox around every shell command, with the person as
     // the reviewer: a command that would leave it comes here as a permission request. The adapter's
     // default, "agent", is the same sandbox with Codex's reviewer answering instead, so a write
@@ -174,7 +170,7 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     // CODEX_CONFIG is merged into every thread's config by the adapter. Codex lists its
     // request_user_input tool outside plan mode only behind this feature, and without the tool a
     // question that needs a yes ends the turn as prose; with it the ask comes over ACP as a form
-    // and blocks until answered (autoResolutionMs null, adapter 2.13.0).
+    // and blocks until answered (autoResolutionMs null, adapter 2.15.0).
     env: {
       INITIAL_AGENT_MODE: "workspace-write",
       CODEX_CONFIG: JSON.stringify({ features: { default_mode_request_user_input: true } }),
@@ -187,7 +183,7 @@ export const BUILTIN_AGENTS: AgentSpec[] = [
     quickModel: "gpt-5.6-luna",
     loginHint: "Codex is not logged in",
     about: "OpenAI's coding agent. Runs on your ChatGPT account.",
-    approxMb: 410,
+    approxMb: 390,
   },
   {
     id: "opencode",

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { clip, moved, optionFor, parseKey } from "./press.ts";
+import { clip, dragMoves, moved, optionFor, parseKey } from "./press.ts";
 
 // The parts of a press that need no page: how a written key is read, which option a typed word
 // lands on, when a view has moved, and how long a sentence may be. What the events do in a real
@@ -72,6 +72,17 @@ describe("moved", () => {
     expect(moved([900, 700, 0, 120, 1000], [900, 700, 0, 200, 1000])).toBe(true);
     expect(moved([900, 700, 0, 120, 1000], [880, 700, 0, 120, 1000])).toBe(true);
     expect(moved([900, 700, 0, 120, 1000], [900, 700, 0, 120, 2000])).toBe(true);
+  });
+});
+
+describe("dragMoves", () => {
+  test("a drag is carried in moves 12 pixels apart, one at least and 40 at most", () => {
+    expect(dragMoves(0, 0)).toBe(1);
+    expect(dragMoves(5, 0)).toBe(1);
+    expect(dragMoves(120, 0)).toBe(10);
+    expect(dragMoves(30, 40)).toBe(5);
+    expect(dragMoves(-300, 400)).toBe(40);
+    expect(dragMoves(2000, 0)).toBe(40);
   });
 });
 

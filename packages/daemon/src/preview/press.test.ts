@@ -57,7 +57,7 @@ function setup(
     pictureMs: o.pictureMs,
   });
   /** a picture a tab sends, uploaded the way the shell uploads one */
-  const picture = async (ask: string, tab: object, extra: { seen?: Seen; page?: string } = {}) =>
+  const picture = async (ask: string, tab: object, extra: { seen?: Seen; page?: string; leftOut?: string[] } = {}) =>
     shots.taken(
       {
         ask,
@@ -65,7 +65,7 @@ function setup(
         page: extra.page ?? "/done",
         width: 1400,
         height: 900,
-        leftOut: [],
+        leftOut: extra.leftOut ?? [],
         ...(extra.seen ? { seen: extra.seen } : {}),
       },
       tab,
@@ -92,6 +92,17 @@ describe("parse", () => {
     expect(parse({ do: "type", text: "Ada" })).toEqual({ do: "type", text: "Ada" });
     expect(parse({ do: "key", key: "Enter", hold: 0 })).toEqual({ do: "key", key: "Enter" });
     expect(parse({ do: "scroll", by: [0, 300] })).toEqual({ do: "scroll", by: [0, 300] });
+    expect(parse({ do: "drag", on: "#knob", to: [500, 600], by: [1, 1] })).toEqual({
+      do: "drag",
+      on: "#knob",
+      to: [500, 600],
+    });
+    expect(parse({ do: "drag", at: [200, 500], to: [500, 600], over: 800 })).toEqual({
+      do: "drag",
+      at: [200, 500],
+      to: [500, 600],
+      over: 800,
+    });
   });
 
   test("what is no press is refused in words that say what one is", () => {
@@ -111,6 +122,11 @@ describe("parse", () => {
     expect(parse({ do: "scroll" })).toContain("scroll needs by");
     expect(parse({ do: "scroll", by: [0, 0] })).toContain("scroll needs by");
     expect(parse({ do: "scroll", by: [0, 99_999] })).toContain("10000");
+    expect(parse({ do: "drag", to: [5, 5] })).toContain("needs where it starts");
+    expect(parse({ do: "drag", on: "#knob" })).toContain("drag needs to");
+    expect(parse({ do: "drag", on: "#knob", to: [5] })).toContain("drag needs to");
+    expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 2001 })).toContain("2000");
+    expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 1.5 })).toContain("how long the drag takes");
   });
 });
 
@@ -133,7 +149,11 @@ describe("PressTool", () => {
     await picture(ask.ask, tab, { seen: SEEN });
     const result = await call;
     expect(result.isError).toBeUndefined();
-    expect(result.text).toBe('Clicked <button#save> "Save". The picture is of /done after it, 1400 by 900 pixels.');
+    // where it landed is said in the picture's pixels: twice the page's, in a picture 1400
+    // across of a view 700 across
+    expect(result.text).toBe(
+      'Clicked <button#save> "Save". The picture is of /done after it, 1400 by 900 pixels, with the press at 102, 50.',
+    );
     expect(result.images).toEqual([{ data: PNG.toString("base64"), mimeType: "image/png" }]);
     // one tab, once
     expect(asks).toHaveLength(1);
@@ -261,6 +281,71 @@ describe("PressTool", () => {
     expect((await sent(asks, 2)).ask.act).toEqual({ do: "scroll", at: [1500, 582.3], by: [0, 100] });
     tool.failed((await sent(asks, 2)).ask.ask, drew, "refused", "nothing there");
     await wide;
+  });
+
+  test("a press that landed at no point says none, and what the picture left out is on a line of its own", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, picture } = setup({ tabs: [tab] });
+    const call = tool.call("w1", { do: "key", key: "Enter" });
+    const { ask } = await sent(asks);
+    tool.done(ask.ask, tab, { did: "pressed Enter on <input#name>,\nwhich submitted its form", page: "/form" });
+    await picture(ask.ask, tab, { seen: SEEN, leftOut: ["a frame from another site"] });
+    expect((await call).text).toBe(
+      "Pressed Enter on <input#name>, which submitted its form. The picture is of /done after it, 1400 by 900 pixels.\nNot in the picture: a frame from another site.",
+    );
+    // a picture that does not say what view it is of gives the point nothing to be scaled by
+    const blind = tool.call("w1", { do: "click", on: "#save" });
+    const second = (await sent(asks, 2)).ask;
+    tool.done(second.ask, tab, { did: "clicked <button#save>", at: [51, 25], page: "/form" });
+    await picture(second.ask, tab);
+    expect((await blind).text).toBe("Clicked <button#save>. The picture is of /done after it, 1400 by 900 pixels.");
+    // the view's last pixel rounds to the picture's edge and is held inside it; a point the
+    // picture does not hold, on a page that changed size under the press, is not said
+    const cases: Array<[at: [number, number], said: string]> = [
+      [[700, 450], ", with the press at 1399, 899."],
+      [[900, 200], "1400 by 900 pixels."],
+    ];
+    for (const [i, [at, said]] of cases.entries()) {
+      const call = tool.call("w1", { do: "click", on: "#save" });
+      const { ask: asked } = await sent(asks, 3 + i);
+      tool.done(asked.ask, tab, { did: "clicked <button#save>", at, page: "/form" });
+      await picture(asked.ask, tab, { seen: SEEN });
+      expect((await call).text).toEndWith(said);
+    }
+  });
+
+  test("a drag's end is a point: both ends are scaled, and it is held to the picture whatever names its start", async () => {
+    const drew = { tab: "drew" };
+    const { tool, asks, views, picture } = setup({ tabs: [{ tab: "other" }, drew] });
+    // no picture, no point to end at
+    const none = await tool.call("w1", { do: "drag", on: "#knob", to: [500, 600] });
+    expect(none.text).toStartWith("A drag ends at a point read off a picture of the part on screen.");
+    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/board", tab: drew });
+    const out = await tool.call("w1", { do: "drag", at: [200, 500], to: [1400, 600] });
+    expect(out.text).toBe("1400, 600 is outside your last picture, which is 1400 by 900 pixels.");
+    expect(asks).toEqual([]);
+
+    const call = tool.call("w1", { do: "drag", at: [200, 500], to: [500, 601], over: 800 });
+    const { ask, tab } = await sent(asks);
+    expect(tab).toBe(drew);
+    expect(ask.act).toEqual({ do: "drag", at: [100, 250], to: [250, 300.5], over: 800 });
+    expect(ask.seen).toEqual(SEEN);
+    // the page says where it let go, and the answer says it in the new picture's pixels
+    tool.done(ask.ask, drew, { did: "dragged <div.card> and let go over <ul#done>", at: [250, 301], page: "/board" });
+    await picture(ask.ask, drew, { seen: SEEN, page: "/board" });
+    expect((await call).text).toBe(
+      "Dragged <div.card> and let go over <ul#done>. The picture is of /board after it, 1400 by 900 pixels, with the press at 500, 602.",
+    );
+
+    // named by selector, its end still binds it to the tab that drew and to the view
+    const named = tool.call("w1", { do: "drag", on: "#knob", to: [500, 600] });
+    const second = await sent(asks, 2);
+    expect(second.tab).toBe(drew);
+    expect(second.ask.act).toEqual({ do: "drag", on: "#knob", to: [250, 300] });
+    expect(second.ask.seen).toEqual(SEEN);
+    tool.failed(second.ask.ask, drew, "none", PRESS_MOVED);
+    expect((await named).text).toStartWith("The preview is not as it was in your last picture");
+    expect(asks).toHaveLength(2);
   });
 
   test("a point with no picture to read it off, or outside the picture, is refused before any tab is asked", async () => {

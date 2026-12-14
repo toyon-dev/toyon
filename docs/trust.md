@@ -107,7 +107,7 @@ Limits:
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
 - `restart` restarts a run command of the calling chat's copy, or starts that copy's commands when they are not running. It runs only commands the settings file names, and never a shared command on main. It changes no files. It is refused in plan mode, and in a new project with no settings file yet.
 - `screenshot` gives the agent a picture of its chat's preview as it is in your browser, with what you typed into the page. The agent can call it at any time, and each call is a row in the chat with the picture under it. It can open another page of the same preview first. It changes no files, and it cannot take a picture of anything outside the preview.
-- `press` clicks, types and scrolls in the calling chat's preview. See below.
+- `press` clicks, types, scrolls and drags in the calling chat's preview. See below.
 
 ### What `press` can do
 
@@ -132,7 +132,7 @@ Limits:
 - In ask mode each press is a card that shows what will be pressed. Toyon refuses a press with no approved card, whatever the agent's own settings allow.
 - It is refused while a command of the copy is pointed at a remote with the chip under the chat box.
 - In sandbox and auto mode there is no card. Each press is a row in the chat, with the element that was pressed and a picture of the page after it.
-- One call is one press. Typed text is 2,000 characters at most. Presses run one at a time, in one tab.
+- One call is one press. Typed text is 2,000 characters at most. A drag is 2 seconds at most. Presses run one at a time, in one tab.
 - To turn it off on a machine, set `press` to `false` in the [policy file](policy.md).
 
 Not covered:

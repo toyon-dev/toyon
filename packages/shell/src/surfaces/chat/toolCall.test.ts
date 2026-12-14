@@ -598,6 +598,9 @@ describe("toolLabel", () => {
       'type "Ada" into #name',
     );
     expect(toolLabel({ name: "press", title: "press", input: { do: "key", key: "Enter" } }).hint).toBe("press Enter");
+    expect(toolLabel({ name: "press", title: "press", input: { do: "drag", on: "#knob", to: [500, 600] } }).hint).toBe(
+      "drag #knob to 500, 600",
+    );
     expect(toolLabel({ name: "EnterPlanMode", title: "EnterPlanMode", input: {} }).icon).toBe("swap");
   });
 

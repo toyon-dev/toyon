@@ -1,19 +1,23 @@
-// A press on the page, for the worktree's agent: a click, typed text, a key or a scroll, done
-// with the events a hand would cause. Part of the bundle bridge.ts loads on first use (shot.ts),
-// so none of this is in the script every page gets.
+// A press on the page, for the worktree's agent: a click, typed text, a key, a scroll or a drag,
+// done with the events a hand would cause. Part of the bundle bridge.ts loads on first use
+// (shot.ts), so none of this is in the script every page gets.
 //
 // The browser does not trust an event a script dispatches. Handlers run, and a click still
 // follows a link, toggles a box and submits a form, but nothing the browser does of its own
 // accord for a key or a wheel happens: no character is typed, Tab moves nothing, Enter submits
 // nothing, nothing scrolls. Those are done here, each only where no handler of the page cancelled
-// the event, which is the rule the browser itself goes by. What cannot be stood in for (a native
-// picker's list, :hover, anything that needs a person's own press) is refused or said.
+// the event, which is the rule the browser itself goes by. A pointer a script moves cannot be
+// captured either, so for the length of a drag the page's capture calls are answered here. What
+// cannot be stood in for (a native picker's list, :hover, the browser's own drag and drop,
+// anything that needs a person's own press) is refused or said.
 //
 // Every refusal is decided before the first event goes out: the tab that asked tells a press that
 // did nothing from one that may have landed, and only the first leaves another tab free to try.
 
 import { chordOf, isTyping, matchChord } from "@toyon/shared/chords";
 import {
+  PRESS_DRAG_MAX_MS,
+  PRESS_DRAG_MS,
   PRESS_HOLD_MAX_MS,
   PRESS_MOVED,
   PRESS_SAID_MAX,
@@ -29,7 +33,7 @@ export interface Pressed {
   refused?: string;
   /** the refusal is that the page is no longer the view the point was read off */
   moved?: boolean;
-  /** where it landed, in the viewport */
+  /** where it landed, in the viewport; a drag's is where it was let go */
   at?: Pt;
 }
 
@@ -103,10 +107,20 @@ interface Landing {
   y: number;
 }
 
+/** whether a point is in the part of the page on screen */
+function onScreen(x: number, y: number): boolean {
+  const root = document.documentElement;
+  return x >= 0 && y >= 0 && x < root.clientWidth && y < root.clientHeight;
+}
+const offScreen = (x: number, y: number) =>
+  `${Math.round(x)}, ${Math.round(y)} is outside the part of the page on screen.`;
+
 /** Where a press lands: the innermost element under the point and the point, or the sentence that
  * refuses it. A named element off screen is scrolled to first, which is the one thing here done
- * to the page ahead of a refusal: it moves nothing a press would not have moved. */
-function land(t: PressTarget): Landing | string {
+ * to the page ahead of a refusal: it moves nothing a press would not have moved. Not where the
+ * page has to stay `still`: a drag ends at a point read off a picture, and a page scrolled under
+ * that point is no longer the one in it. */
+function land(t: PressTarget, still = false): Landing | string {
   const root = document.documentElement;
   if (t.on !== undefined) {
     const named = clip(t.on, 80);
@@ -121,7 +135,11 @@ function land(t: PressTarget): Landing | string {
     const el = found[0]!;
     let r = el.getBoundingClientRect();
     if (!r.width || !r.height) return `${describe(el)} has no size on the page: it is hidden.`;
-    if (r.top < 0 || r.left < 0 || r.bottom > root.clientHeight || r.right > root.clientWidth) {
+    if (still) {
+      if (!onScreen(r.left + r.width / 2, r.top + r.height / 2)) {
+        return `${describe(el)} is not in the part of the page on screen, and a drag ends at a point read off your picture. Scroll to it and take a new picture.`;
+      }
+    } else if (r.top < 0 || r.left < 0 || r.bottom > root.clientHeight || r.right > root.clientWidth) {
       el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
       r = el.getBoundingClientRect();
     }
@@ -132,27 +150,30 @@ function land(t: PressTarget): Landing | string {
     return { el: top ?? el, x, y };
   }
   const [x, y] = t.at ?? [root.clientWidth / 2, root.clientHeight / 2];
-  if (x < 0 || y < 0 || x >= root.clientWidth || y >= root.clientHeight) {
-    return `${Math.round(x)}, ${Math.round(y)} is outside the part of the page on screen.`;
-  }
+  if (!onScreen(x, y)) return offScreen(x, y);
   const el = deepAt(x, y);
   return el ? { el, x, y } : `Nothing is at ${Math.round(x)}, ${Math.round(y)}.`;
+}
+
+/** the sentence for an element that is a frame, whose content is another document's; or null */
+function framed(el: Element): string | null {
+  if (!/^(IFRAME|FRAME|OBJECT|EMBED)$/.test(el.tagName)) return null;
+  let from = "another document";
+  try {
+    const src = el.getAttribute("src") ?? el.getAttribute("data");
+    if (src) from = new URL(src, location.href).origin;
+  } catch {
+    // an address the page itself could not load: the frame is still not this document
+  }
+  return `That is a frame from ${from}; a press reaches this page's own elements and cannot go into a frame.`;
 }
 
 /** Why this element is not pressed, or null. Each is something a dispatched click would get
  * wrong: a disabled control still runs its handlers, a frame's content is another document's, and
  * the rest need the browser to open something it only opens for a person. */
 function unpressable(el: Element): string | null {
-  if (/^(IFRAME|FRAME|OBJECT|EMBED)$/.test(el.tagName)) {
-    let from = "another document";
-    try {
-      const src = el.getAttribute("src") ?? el.getAttribute("data");
-      if (src) from = new URL(src, location.href).origin;
-    } catch {
-      // an address the page itself could not load: the frame is still not this document
-    }
-    return `That is a frame from ${from}; a press reaches this page's own elements and cannot go into a frame.`;
-  }
+  const frame = framed(el);
+  if (frame) return frame;
   const label = el.closest("label");
   const labelled = label instanceof HTMLLabelElement ? label.control : null;
   if (el.closest("input[type=file]") || (labelled instanceof HTMLInputElement && labelled.type === "file")) {
@@ -174,7 +195,7 @@ function unpressable(el: Element): string | null {
 type Mods = { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
 const NO_MODS: Mods = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
 
-function fire(el: Element, type: string, x: number, y: number, init: MouseEventInit = {}): boolean {
+function fire(el: Element | Document, type: string, x: number, y: number, init: MouseEventInit = {}): boolean {
   const base: MouseEventInit = {
     bubbles: true,
     cancelable: true,
@@ -188,7 +209,7 @@ function fire(el: Element, type: string, x: number, y: number, init: MouseEventI
     buttons: 0,
     ...init,
   };
-  const pointer = type.startsWith("pointer") || type === "click" || type === "contextmenu";
+  const pointer = type.includes("pointer") || type === "click" || type === "contextmenu";
   // the mouse is pointer 1 in every engine, and the only pointer a page expects with no touch
   const ev = pointer
     ? new PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, width: 1, height: 1, ...base })
@@ -208,29 +229,35 @@ function focusTarget(el: Element): HTMLElement | null {
   return null;
 }
 
-function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>): string {
-  const { el, x, y } = at;
-  const right = act.do === "click" && act.button === "right";
-  const times = act.do === "click" && act.count === 2 ? 2 : 1;
-  const button = right ? 2 : 0;
-  const buttons = right ? 2 : 1;
-  // the pointer arrives before it presses: a menu a script opens on hover opens on the way
+/** the pointer arrives before it presses: a menu a script opens on hover opens on the way */
+function arrive(el: Element, x: number, y: number): void {
   fire(el, "pointerover", x, y);
   fire(el, "pointerenter", x, y, { bubbles: false });
   fire(el, "mouseover", x, y);
   fire(el, "mouseenter", x, y, { bubbles: false });
   fire(el, "pointermove", x, y);
   fire(el, "mousemove", x, y);
+}
+
+/** a mousedown nobody cancelled moves the keyboard, as it does under a hand */
+function focusOn(el: Element): void {
+  const to = focusTarget(el);
+  if (to) to.focus({ preventScroll: true });
+  else if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
+    document.activeElement.blur();
+}
+
+function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>): string {
+  const { el, x, y } = at;
+  const right = act.do === "click" && act.button === "right";
+  const times = act.do === "click" && act.count === 2 ? 2 : 1;
+  const button = right ? 2 : 0;
+  const buttons = right ? 2 : 1;
+  arrive(el, x, y);
   for (let n = 1; n <= times; n++) {
     const pointer = fire(el, "pointerdown", x, y, { button, buttons, detail: n });
     const mouse = fire(el, "mousedown", x, y, { button, buttons, detail: n });
-    // a mousedown nobody cancelled moves the keyboard, as it does under a hand
-    if (pointer && mouse) {
-      const to = focusTarget(el);
-      if (to) to.focus({ preventScroll: true });
-      else if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
-        document.activeElement.blur();
-    }
+    if (pointer && mouse) focusOn(el);
     fire(el, "pointerup", x, y, { button, detail: n });
     fire(el, "mouseup", x, y, { button, detail: n });
     if (right) fire(el, "contextmenu", x, y, { button: 2 });
@@ -697,6 +724,167 @@ function scroll(act: Extract<PressAct, { do: "scroll" }>, at: Landing): string {
   return `scrolled ${box === document.scrollingElement ? "the page" : describe(box)} by ${went[0]}, ${went[1]}`;
 }
 
+// ---- drag ----
+
+/** how far apart a drag's moves are, in CSS pixels, and the most of them one drag makes */
+const DRAG_STEP = 12;
+const DRAG_MOVES_MAX = 40;
+
+/** how many moves carry the pointer that far */
+export const dragMoves = (dx: number, dy: number) =>
+  Math.min(Math.max(Math.ceil(Math.hypot(dx, dy) / DRAG_STEP), 1), DRAG_MOVES_MAX);
+
+/** Why a drag does not start on this element, or null. Each is a drag the browser makes itself
+ * under a hand and sends the page no pointer moves for, so the events sent here would move
+ * nothing and the answer would say they had. */
+function undraggable(el: Element): string | null {
+  const frame = framed(el);
+  if (frame) return frame;
+  const control = el.closest("button,input,select,textarea,fieldset,option");
+  if (control?.matches(":disabled")) return `${describe(control)} is disabled.`;
+  if (control instanceof HTMLInputElement && control.type === "range") {
+    return `${describe(control)} is moved by the browser itself, which a drag here cannot do. Set it with type and its value.`;
+  }
+  const native = el.closest('[draggable="true"]');
+  if (native) {
+    return `${describe(native)} is marked draggable, so the browser moves it with its own drag and drop, which a press cannot start: a drag here is pointer and mouse events.`;
+  }
+  return null;
+}
+
+/** the mouse's pointer, as `fire` sends it */
+const POINTER = 1;
+
+/** Pointer capture for the length of a drag. A page that follows a drag by capturing the pointer
+ * on `pointerdown` loses this one: no pointer of the browser's is down, so one engine's
+ * `setPointerCapture` throws and the other's returns having captured nothing. While this stands,
+ * the three calls on the mouse's pointer are answered here, by the rules the browser keeps: a
+ * capture asked for takes hold before the next pointer event, the element that has it hears
+ * every move and the up wherever the pointer is, and both ends are told. Any other pointer is
+ * the browser's own and goes to it. */
+function capturing() {
+  const proto = Element.prototype;
+  const real = { set: proto.setPointerCapture, release: proto.releasePointerCapture, has: proto.hasPointerCapture };
+  let live = true;
+  /** the element that has the pointer, and the one that will from the next event on */
+  let holds: Element | null = null;
+  let asked: Element | null = null;
+  const set = function (this: Element, id: number): void {
+    if (!live || id !== POINTER) real.set.call(this, id);
+    // the one thing the browser refuses of a pointer that is down
+    else if (!this.isConnected) throw new DOMException("The element is not in a document.", "InvalidStateError");
+    else asked = this;
+  };
+  const release = function (this: Element, id: number): void {
+    if (!live || id !== POINTER) real.release.call(this, id);
+    else if (asked === this) asked = null;
+  };
+  const has = function (this: Element, id: number): boolean {
+    return live && id === POINTER ? asked === this : real.has.call(this, id);
+  };
+  proto.setPointerCapture = set;
+  proto.releasePointerCapture = release;
+  proto.hasPointerCapture = has;
+  /** Before each pointer event: what was asked for since the last one takes hold. The element
+   * the next event goes to, or null when nothing has the pointer. An element taken off the page
+   * lets go, and the document is told in its place. */
+  const settle = (x: number, y: number): Element | null => {
+    if (asked && !asked.isConnected) asked = null;
+    if (asked !== holds) {
+      const was = holds;
+      holds = asked;
+      if (was) fire(was.isConnected ? was : document, "lostpointercapture", x, y, { cancelable: false });
+      if (holds) fire(holds, "gotpointercapture", x, y, { cancelable: false });
+    }
+    return holds;
+  };
+  return {
+    settle,
+    /** the pointer is up: whatever had it lets go */
+    end(x: number, y: number): void {
+      asked = null;
+      settle(x, y);
+    },
+    /** The page has its own calls back. One it wrapped in the meantime stays wrapped, and from
+     * here on reaches the browser's through ours. */
+    off(): void {
+      live = false;
+      if (proto.setPointerCapture === set) proto.setPointerCapture = real.set;
+      if (proto.releasePointerCapture === release) proto.releasePointerCapture = real.release;
+      if (proto.hasPointerCapture === has) proto.hasPointerCapture = real.has;
+    },
+  };
+}
+
+const elementsOut = (el: Element) => lineage(el).filter((n): n is Element => n instanceof Element);
+
+/** The pointer leaves one element for another with the button down: the events a page marks a
+ * place to drop on by. Mouse events as well only while the page is getting them. */
+function cross(was: Element, now: Element, x: number, y: number, mouse: boolean): void {
+  const old = elementsOut(was);
+  const fresh = elementsOut(now);
+  for (const kind of mouse ? ["pointer", "mouse"] : ["pointer"]) {
+    if (was.isConnected) {
+      fire(was, `${kind}out`, x, y, { buttons: 1, relatedTarget: now });
+      for (const n of old) {
+        if (!fresh.includes(n)) fire(n, `${kind}leave`, x, y, { buttons: 1, bubbles: false, relatedTarget: now });
+      }
+    }
+    fire(now, `${kind}over`, x, y, { buttons: 1, relatedTarget: was });
+    for (const n of [...fresh].reverse()) {
+      if (!old.includes(n)) fire(n, `${kind}enter`, x, y, { buttons: 1, bubbles: false, relatedTarget: was });
+    }
+  }
+}
+
+/** A drag: the pointer goes down on the target, is carried to `to` in moves a few pixels apart,
+ * and comes up there. Each move goes to whatever is under the pointer then, or to the element
+ * that captured it. */
+async function drag(at: Landing, act: Extract<PressAct, { do: "drag" }>): Promise<string> {
+  const { el, x, y } = at;
+  const [tx, ty] = act.to;
+  const over = Math.min(Math.max(act.over ?? PRESS_DRAG_MS, 0), PRESS_DRAG_MAX_MS);
+  const moves = dragMoves(tx - x, ty - y);
+  const capture = capturing();
+  try {
+    arrive(el, x, y);
+    // a pointerdown the page cancelled is followed by no mouse events until the pointer is up:
+    // the browser's rule, and what a page that listens for both kinds relies on to hear one drag
+    const mouse = fire(el, "pointerdown", x, y, { button: 0, buttons: 1 });
+    if (mouse && fire(el, "mousedown", x, y, { button: 0, buttons: 1, detail: 1 })) focusOn(el);
+    let under = el;
+    const from = performance.now();
+    for (let i = 1; i <= moves; i++) {
+      // By the clock, not a wait per move: a frame nobody sees has its timers slowed to one a
+      // second, and there the moves still owed go out together once the first wait is over.
+      const wait = from + (over * i) / moves - performance.now();
+      if (wait > 0) await sleep(wait);
+      const px = x + ((tx - x) * i) / moves;
+      const py = y + ((ty - y) * i) / moves;
+      const held = capture.settle(px, py);
+      const to = held ?? deepAt(px, py) ?? document.documentElement;
+      if (!held && to !== under) cross(under, to, px, py, mouse);
+      under = to;
+      fire(to, "pointermove", px, py, { buttons: 1 });
+      if (mouse) fire(to, "mousemove", px, py, { buttons: 1 });
+    }
+    // the page may have moved what is under the pointer since the last move: the up is aimed anew
+    const held = capture.settle(tx, ty);
+    const up = held ?? deepAt(tx, ty) ?? document.documentElement;
+    fire(up, "pointerup", tx, ty, { button: 0 });
+    if (mouse) fire(up, "mouseup", tx, ty, { button: 0, detail: 1 });
+    capture.end(tx, ty);
+    // A click follows a drag under a hand too, on what both ends of it were inside, and a page
+    // that drags is written to expect it. Not on a link: a hand that drags one carries it off.
+    const both = held ?? elementsOut(el).find((n) => n.isConnected && n.contains(up)) ?? null;
+    if (both && !both.closest("a[href]") && !unpressable(both)) fire(both, "click", tx, ty, { detail: 1 });
+    const onto = deepAt(tx, ty);
+    return `dragged ${describe(el)}${onto && onto !== el ? ` and let go over ${describe(onto)}` : ""}`;
+  } finally {
+    capture.off();
+  }
+}
+
 /** how long a page waits to be laid out before a press is refused */
 const LAID_OUT_MAX_MS = 1500;
 
@@ -722,15 +910,27 @@ export async function press(act: PressAct, seen?: Seen): Promise<Pressed> {
   if (act.do === "key") return key(act);
   // typed with no target, the text goes where the keyboard is and nothing is pressed first
   const aimed = act.at !== undefined || act.on !== undefined;
-  const at = aimed || act.do !== "type" ? land(act) : null;
+  const at = aimed || act.do !== "type" ? land(act, act.do === "drag") : null;
   if (typeof at === "string") return { refused: clip(at) };
-  if (at && act.do !== "scroll") {
+  if (at && act.do === "drag") {
+    const why = undraggable(at.el) ?? (onScreen(...act.to) ? null : offScreen(...act.to));
+    if (why) return { refused: clip(why) };
+  } else if (at && act.do !== "scroll") {
     const why = unpressable(at.el) ?? (act.do === "type" ? untypable(at.el, act.text) : null);
     if (why) return { refused: clip(why) };
   }
-  const where: Pt | undefined = at && aimed ? [Math.round(at.x), Math.round(at.y)] : undefined;
+  // where it landed: the point pressed, and for a drag the point it was let go at
+  const landed = act.do === "drag" ? act.to : at && aimed ? [at.x, at.y] : null;
+  const where: Pt | undefined = landed ? [Math.round(landed[0]!), Math.round(landed[1]!)] : undefined;
   try {
-    const did = act.do === "click" ? click(at!, act) : act.do === "type" ? type(act, at) : scroll(act, at!);
+    const did =
+      act.do === "click"
+        ? click(at!, act)
+        : act.do === "type"
+          ? type(act, at)
+          : act.do === "drag"
+            ? await drag(at!, act)
+            : scroll(act, at!);
     return { did: clip(did), ...(where ? { at: where } : {}) };
   } catch (e) {
     // a handler of the page threw into the dispatch: the press went out, and this is what it met

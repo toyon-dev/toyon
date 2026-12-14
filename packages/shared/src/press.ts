@@ -1,5 +1,6 @@
 // A press in a preview, as the agent's `press` tool asks for one: the act, the view a point was
-// read off, and the words that say it on the call's row and on ask mode's card. No zod here: the
+// read off, the words that say it on the call's row and on ask mode's card, and the line that
+// says where it landed, which the row reads back to mark the picture. No zod here: the
 // bridge's lazy half imports the bounds, and a schema would ride into every page with them.
 
 /** a point: in a picture's pixels as the agent names it, in the frame's CSS pixels once the daemon
@@ -23,9 +24,11 @@ export type PressAct =
   | ({ do: "click"; count?: 2; button?: "right" } & PressTarget)
   | ({ do: "type"; text: string; clear?: boolean } & PressTarget)
   | { do: "key"; key: string; hold?: number }
-  | ({ do: "scroll"; by: Pt } & PressTarget);
+  | ({ do: "scroll"; by: Pt } & PressTarget)
+  /** pressed on the target, carried to the point `to` and let go there, taking `over` milliseconds */
+  | ({ do: "drag"; to: Pt; over?: number } & PressTarget);
 
-export const PRESS_ACTS = ["click", "type", "key", "scroll"] as const;
+export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag"] as const;
 
 /** the most text one call types */
 export const PRESS_TEXT_MAX = 2000;
@@ -33,6 +36,10 @@ export const PRESS_TEXT_MAX = 2000;
 export const PRESS_HOLD_MAX_MS = 2000;
 /** the furthest one call scrolls on an axis, in CSS pixels */
 export const PRESS_SCROLL_MAX = 10_000;
+/** how long a drag takes from the press to the letting go where the call does not say, and the
+ * longest it may say, in milliseconds */
+export const PRESS_DRAG_MS = 300;
+export const PRESS_DRAG_MAX_MS = 2000;
 export const PRESS_SELECTOR_MAX = 500;
 export const PRESS_KEY_MAX = 40;
 /** the longest sentence a page says about a press. The shell's schema holds an answer to it, and
@@ -82,7 +89,36 @@ export function pressWords(input: unknown): string {
       const by = pt(a.by);
       return `scroll ${where ? `${where} ` : ""}${by ? `by ${by}` : ""}`.trim();
     }
+    case "drag": {
+      const to = pt(a.to);
+      return `drag ${on ?? at ?? "something"}${to ? ` to ${to}` : ""}`;
+    }
     default:
       return "press something in the preview";
   }
+}
+
+/** the end of an answer's first line when the press landed at a point: written after everything
+ * the page had a say in, and read only at the line's end, so nothing a page says of itself (an
+ * element's text, an address) is taken for it */
+const LANDED = /, (\d+) by (\d+) pixels, with the press at (\d+), (\d+)\.$/;
+
+/** The first line of the answer to a press that landed and was drawn: what the page said it did,
+ * the picture that follows, and where in that picture's pixels the press landed, when it landed
+ * at a point. For a drag that is where it was let go. One line whatever the page said, since the
+ * row reads the point back off its end (`pressedAt`). */
+export function pressedLine(did: string, picture: { page: string; width: number; height: number }, at?: Pt): string {
+  const said = did.replace(/\s+/g, " ").trim();
+  const where = at ? `, with the press at ${at[0]}, ${at[1]}` : "";
+  return `${said} The picture is of ${picture.page} after it, ${picture.width} by ${picture.height} pixels${where}.`;
+}
+
+/** Where a press landed in the picture its answer came with, read off the line `pressedLine`
+ * wrote: the share of the picture across and down, each from 0 up to 1, which is where a mark on
+ * the picture goes at whatever size it is shown. Null for an answer that names no point. */
+export function pressedAt(answer: string): Pt | null {
+  const m = LANDED.exec(answer.split("\n", 1)[0]?.trimEnd() ?? "");
+  if (!m) return null;
+  const [width, height, x, y] = m.slice(1).map(Number) as [number, number, number, number];
+  return x < width && y < height ? [x / width, y / height] : null;
 }

@@ -6,6 +6,13 @@ import { navStep } from "./fullNav.ts";
 import { type MenuEntry, useContextMenu } from "./menu.ts";
 import "./full-attachment.css";
 
+/** A picture in the view with something drawn over it, in a box of the picture's own size: the
+ * children are the `img` and whatever is placed over it, by shares of the box. The box is what a
+ * pinch zooms and a hand carries, so what is drawn stays on its place in the picture. */
+export function FullPicture({ children }: { children: ReactNode }) {
+  return <span className="attach-pic">{children}</span>;
+}
+
 /** the view's way along the list it was opened from: where it stands, how many stops there are,
  * and the step the arrow keys take. Absent for a view of one thing (a call's picture, a file). */
 export type FullNav = { at: number; of: number; step: (dir: -1 | 1) => void };
@@ -42,7 +49,8 @@ export function FullAttachment({
 }) {
   const cm = useContextMenu(owner);
   const box = useRef<HTMLDivElement | null>(null);
-  useFullGestures(box, "img", onClose);
+  // a picture's box comes before the picture in it, so it is the one the gestures measure
+  useFullGestures(box, ".attach-pic, img", onClose);
   return (
     <Float
       className="attach-full scrim"

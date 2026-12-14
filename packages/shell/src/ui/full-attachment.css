@@ -23,8 +23,21 @@
          Rest is the identity, so a picture nobody has touched is drawn as it was. */
       transform: translate(var(--zoom-x, 0px), calc(var(--zoom-y, 0px) + var(--swipe-y, 0px))) scale(var(--zoom-s, 1));
     }
+    /* A picture with something drawn over it (FullPicture) sits in a box of the picture's own
+       size, and the box is what the hand moves, so what is drawn rides with the picture. A
+       percentage cap on the picture would be a share of that box, which is sized by the picture:
+       its caps are shares of this one instead, which is why this one is a container. */
+    &:has(.attach-pic) {
+      container-type: size;
+    }
+    & .attach-pic {
+      position: relative;
+      flex: none;
+      touch-action: none;
+      transform: translate(var(--zoom-x, 0px), calc(var(--zoom-y, 0px) + var(--swipe-y, 0px))) scale(var(--zoom-s, 1));
+    }
     /* let go of a pinch or double-tapped, it eases to where it settles */
-    &[data-zoom="settle"] img {
+    &[data-zoom="settle"] :is(img, .attach-pic) {
       transition: transform 0.26s ease-out;
       @media (prefers-reduced-motion: reduce) {
         transition: none;
@@ -39,7 +52,7 @@
     }
     &[data-swipe="settle"] {
       transition: background-color 0.26s ease-out;
-      & img {
+      & :is(img, .attach-pic) {
         transition: transform 0.26s cubic-bezier(0.2, 1.4, 0.4, 1);
       }
     }
@@ -47,7 +60,7 @@
        rest would stall it in the hand first */
     &[data-swipe="leave"] {
       transition: background-color var(--swipe-ms) linear;
-      & img {
+      & :is(img, .attach-pic) {
         transition: transform var(--swipe-ms) linear;
       }
       /* gone with the scrim: a wheel's throw holds the box past the flight, to take what the wheel
@@ -58,11 +71,19 @@
       }
       @media (prefers-reduced-motion: reduce) {
         &,
-        & img,
+        & :is(img, .attach-pic),
         & .attach-head {
           transition: none;
         }
       }
+    }
+    /* after every rule that moves a picture, and as strong as the strongest of them: in its box
+       the picture stays where the box is */
+    &:has(.attach-pic) .attach-pic img {
+      max-width: 100cqw;
+      max-height: 100cqh;
+      transform: none;
+      transition: none;
     }
     /* the close button's corner, and beside it where this stands in the list it was opened from.
        On its own ground: the scrim shows what is under it, and in the window's corner that is the

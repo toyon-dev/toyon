@@ -108,7 +108,9 @@ export function useFullGestures(box: RefObject<HTMLElement | null>, grip: string
       const r = el.getBoundingClientRect();
       const w = img.offsetWidth;
       const h = img.offsetHeight;
-      const natural = img instanceof HTMLImageElement ? img.naturalWidth : w;
+      // a box around the picture (FullPicture) is measured in its place; the pixels are the picture's
+      const picture = img instanceof HTMLImageElement ? img : img.querySelector("img");
+      const natural = picture?.naturalWidth || w;
       return {
         centre: { x: r.left + img.offsetLeft + w / 2, y: r.top + img.offsetTop + h / 2 },
         bounds: { w, h, W: el.clientWidth, H: el.clientHeight, max: maxScale(natural, w) },

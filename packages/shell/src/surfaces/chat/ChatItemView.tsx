@@ -3,12 +3,15 @@ import {
   HANDOFF_TOOL,
   type NoticeSeverity,
   type PickMeta,
+  PRESS_TOOL,
+  type Pt,
+  pressedAt,
   type ReplyPicture,
   SHELL_TOOL,
   type ShipOp,
   type ToolImage,
 } from "@toyon/shared";
-import { Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type CSSProperties, Fragment, memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { copyText } from "../../state/actions/deps.ts";
 import { daemonHost } from "../../state/actions/editor.ts";
 import { openFile } from "../../state/actions/file.ts";
@@ -18,7 +21,7 @@ import { openSource } from "../../state/openSource.ts";
 import { type ChatItem, localOf, worktreeById } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
-import { FullAttachment } from "../../ui/FullAttachment.tsx";
+import { FullAttachment, FullPicture } from "../../ui/FullAttachment.tsx";
 import { useLiveHtml, useOnChange, useReveal, useSecondsSince, useTail } from "../../ui/hooks.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { openOut } from "../../ui/links.ts";
@@ -349,12 +352,23 @@ function ToolOut({
 /** a picture the call returned, at the band's width, where a read of a text file prints its lines.
  * It is the receipt for a read of a screenshot, which has nothing to say in words; a press opens it
  * at the window's size, as a sent image chip does. The file is the daemon's copy, so a picture the
- * agent took under /tmp is here whatever became of the original. */
-function ToolPicture({ image, worktreeId }: { image: ToolImage; worktreeId: string }) {
+ * agent took under /tmp is here whatever became of the original.
+ *
+ * `mark` is where a press landed in the picture taken after it, as shares of the picture across
+ * and down: a ring is drawn on it there, at this size and at the window's, so the row shows what
+ * was pressed and not only what came of it. */
+function ToolPicture({ image, worktreeId, mark }: { image: ToolImage; worktreeId: string; mark?: Pt | null }) {
   const src = useUrls().attachment(worktreeId, image.file);
   const kept = { worktreeId, file: image.file, sock: useSock() };
   const [full, setFull] = useState(false);
   const cm = useContextMenu("chat");
+  const ring = mark && (
+    <span
+      className="tool-mark"
+      aria-hidden="true"
+      style={{ "--mark-x": `${mark[0] * 100}%`, "--mark-y": `${mark[1] * 100}%` } as CSSProperties}
+    />
+  );
   return (
     <>
       <button
@@ -366,10 +380,18 @@ function ToolPicture({ image, worktreeId }: { image: ToolImage; worktreeId: stri
         {...cm.contextMenu(() => imageItems(src, { open: () => setFull(true) }, kept))}
       >
         <img src={src} alt={image.file} />
+        {ring}
       </button>
       {full && (
         <FullAttachment owner="chat" onClose={() => setFull(false)} menu={() => imageItems(src, {}, kept)}>
-          <img src={src} alt={image.file} />
+          {ring ? (
+            <FullPicture>
+              <img src={src} alt={image.file} />
+              {ring}
+            </FullPicture>
+          ) : (
+            <img src={src} alt={image.file} />
+          )}
         </FullAttachment>
       )}
     </>
@@ -398,6 +420,8 @@ const ToolPart = memo(function ToolPart({
   const blocks = useMemo(() => paintBlocks(toolBlocks(item, item.output ?? ""), callPath(item), !item.done), [item]);
   const command = toolLabel(item, roots).command;
   const images = worktreeId ? (item.images ?? []) : [];
+  // a press says where it landed in the picture it came back with (pressedLine)
+  const mark = useMemo(() => (item.name === PRESS_TOOL ? pressedAt(item.output ?? "") : null), [item]);
   if (!command && blocks.length === 0 && images.length === 0) return null;
   const tail = running ? outputTail(item.output ?? "") : undefined;
   return (
@@ -409,7 +433,7 @@ const ToolPart = memo(function ToolPart({
       {images.length > 0 && worktreeId && (
         <div className="tool-out">
           {images.map((img) => (
-            <ToolPicture key={img.file} image={img} worktreeId={worktreeId} />
+            <ToolPicture key={img.file} image={img} worktreeId={worktreeId} mark={mark} />
           ))}
         </div>
       )}

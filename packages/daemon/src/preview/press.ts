@@ -1,5 +1,5 @@
 // The `press` tool: the agent acts in its worktree's preview (a click, typed text, a key, a
-// scroll) and is told what was under the press, with a picture of the page after it. The page
+// scroll, a drag) and is told what was under the press, with a picture of the page after it. The page
 // does the pressing, in a browser that has Toyon open (bridge/src/press.ts), so nothing here
 // touches a page: the ask goes to one tab, that tab's page presses, and the tool's result is
 // what it answered.
@@ -18,11 +18,15 @@
 //
 // A point is in the pixels of the last picture the agent was given (views.ts), and is pressed
 // only in the tab that drew that picture, while its page is still the view the picture showed.
+// The answer says where the press landed in the pixels of the picture that comes with it, in a
+// line the call's row reads back to mark that picture (`pressedLine`).
 
 import { randomBytes } from "node:crypto";
 import {
   type PermissionMode,
   PRESS_ACTS,
+  PRESS_DRAG_MAX_MS,
+  PRESS_DRAG_MS,
   PRESS_ELSEWHERE,
   PRESS_HOLD_MAX_MS,
   PRESS_KEY_MAX,
@@ -35,7 +39,9 @@ import {
   type PressAsk,
   type PressMiss,
   type Pt,
+  pressedLine,
   remoteOf,
+  type Seen,
 } from "@toyon/shared";
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { Hub } from "../core/hub.ts";
@@ -83,13 +89,15 @@ const PICTURE_MS = 30_000;
 const GRANTS_MAX = 8;
 
 const SHAPE =
-  'press takes { do: "click" | "type" | "key" | "scroll", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], count?: 2, button?: "right" }.';
+  'press takes { do: "click" | "type" | "key" | "scroll" | "drag", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], to?: [x, y], over?: number, count?: 2, button?: "right" }.';
 const NOT_OPEN =
   "Toyon is not open in any browser tab, so there is no page to press in: a press happens in the person's browser. Go on without it, and say so if it mattered.";
 const STALE =
   "The preview is not as it was in your last picture: it scrolled, changed size, reloaded or went to another page. Take a new picture and read the point off it.";
 const TAKE_ONE =
   "A point is read off a picture of the part on screen. Take one with screenshot, without full or width, or name the element with on.";
+const TAKE_ONE_TO =
+  "A drag ends at a point read off a picture of the part on screen. Take one with screenshot, without full or width.";
 const UNKNOWN =
   "The tab that was asked did not answer, so the press may or may not have landed. Take a picture to see.";
 const IN_PLAN = "This worktree is in plan mode, where nothing is changed. Say in the plan what you would press.";
@@ -127,7 +135,7 @@ export class PressTool implements ToolProvider {
     return {
       name: PRESS_TOOL,
       description:
-        "Press something in this worktree's preview: click, type, press a key or scroll, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. CSS :hover does not apply, and a native select is chosen with type.",
+        "Press something in this worktree's preview: click, type, press a key, scroll or drag, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. CSS :hover does not apply, a native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags.",
       inputSchema: {
         type: "object",
         properties: {
@@ -135,7 +143,7 @@ export class PressTool implements ToolProvider {
             type: "string",
             enum: [...PRESS_ACTS],
             description:
-              "click: press the target. type: put `text` into the target, or where the keyboard is when none is named. key: press `key` where the keyboard is. scroll: scroll the target, or the page, `by` an amount.",
+              "click: press the target. type: put `text` into the target, or where the keyboard is when none is named. key: press `key` where the keyboard is. scroll: scroll the target, or the page, `by` an amount. drag: press on the target, carry the pointer `to` a point and let go there.",
           },
           on: {
             type: "string",
@@ -172,6 +180,20 @@ export class PressTool implements ToolProvider {
             minItems: 2,
             maxItems: 2,
             description: "For scroll: how far, as [right, down] in CSS pixels; negative for left and up.",
+          },
+          to: {
+            type: "array",
+            items: { type: "number" },
+            minItems: 2,
+            maxItems: 2,
+            description:
+              "For drag: where the pointer is let go, as a point [x, y] in the pixels of the last picture you were given of this preview. The page must be as it was in that picture, as for `at`.",
+          },
+          over: {
+            type: "integer",
+            minimum: 0,
+            maximum: PRESS_DRAG_MAX_MS,
+            description: `For drag: how long it takes from the press to the letting go, in milliseconds. ${PRESS_DRAG_MS} when left out.`,
           },
           count: { type: "integer", enum: [2], description: "For click: 2 for a double click." },
           button: {
@@ -229,17 +251,23 @@ export class PressTool implements ToolProvider {
   private async press(worktreeId: string, act: PressAct): Promise<McpToolResult> {
     if (!this.d.turning(worktreeId)) return refused(STOPPED);
     const view = this.d.views.of(worktreeId);
-    const pointed = "at" in act && act.at !== undefined;
+    const at = "at" in act ? act.at : undefined;
+    const to = act.do === "drag" ? act.to : undefined;
+    // a drag is held to the picture whatever names its start: its end is a point
+    const pointed = at !== undefined || to !== undefined;
     let sent: PressAsk["act"] = act;
     if (pointed) {
-      if (!view) return refused(TAKE_ONE);
-      const [x, y] = act.at as Pt;
-      if (x < 0 || y < 0 || x >= view.width || y >= view.height) {
-        return refused(`That point is outside your last picture, which is ${view.width} by ${view.height} pixels.`);
+      if (!view) return refused(at ? TAKE_ONE : TAKE_ONE_TO);
+      for (const [x, y] of [at, to].filter((p) => p !== undefined)) {
+        if (x < 0 || y < 0 || x >= view.width || y >= view.height) {
+          const which = to && at ? `${x}, ${y}` : "That point";
+          return refused(`${which} is outside your last picture, which is ${view.width} by ${view.height} pixels.`);
+        }
       }
       // the picture's pixels to the page's: the picture is `seen[0]` CSS pixels across
       const k = view.seen[0] / view.width;
-      sent = { ...act, at: [Math.round(x * k * 10) / 10, Math.round(y * k * 10) / 10] };
+      const scaled = ([x, y]: Pt): Pt => [Math.round(x * k * 10) / 10, Math.round(y * k * 10) / 10];
+      sent = { ...act, ...(at ? { at: scaled(at) } : {}), ...(to ? { to: scaled(to) } : {}) } as PressAsk["act"];
     }
     const pick: PressPick = { tried: new Set(), ...(pointed ? { only: view?.tab } : view ? { prefer: view.tab } : {}) };
     // what the last tab that sent its page nothing said
@@ -283,9 +311,10 @@ export class PressTool implements ToolProvider {
       worktreeId,
       taken.seen && tab ? { width: taken.width, height: taken.height, seen: taken.seen, page: taken.page, tab } : null,
     );
-    const left = taken.leftOut.length ? ` Not in the picture: ${taken.leftOut.join(", ")}.` : "";
+    // on a line of its own: the row reads the point off the end of the first
+    const left = taken.leftOut.length ? `\nNot in the picture: ${taken.leftOut.join(", ")}.` : "";
     return {
-      text: `${did} The picture is of ${taken.page} after it, ${taken.width} by ${taken.height} pixels.${left}`,
+      text: `${pressedLine(did, taken, landed(done.at, taken))}${left}`,
       images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
     };
   }
@@ -331,6 +360,18 @@ export class PressTool implements ToolProvider {
       if (waiting.tab === tab) waiting.settle({ kind: "unknown", reason: UNKNOWN });
     }
   }
+}
+
+/** Where a press landed, from the page's pixels to those of the picture taken after it, which is
+ * `seen[0]` of the page's across. None for a picture that does not say what view it is of, and
+ * none for a point the picture does not hold: the page changed size under the press. A point on
+ * the view's last pixel can round to the picture's edge, and is held inside it. */
+function landed(at: Pt | undefined, taken: { width: number; height: number; seen?: Seen }): Pt | undefined {
+  if (!at || !taken.seen) return undefined;
+  const k = taken.width / taken.seen[0];
+  const [x, y] = [Math.round(at[0] * k), Math.round(at[1] * k)];
+  if (x < 0 || y < 0 || x > taken.width || y > taken.height) return undefined;
+  return [Math.min(x, taken.width - 1), Math.min(y, taken.height - 1)];
 }
 
 /** the commands of a worktree that its page points at a remote, as the tool names them */
@@ -398,6 +439,19 @@ export function parse(args: unknown): PressAct | string {
         return `hold is how long the key is held, in milliseconds, up to ${PRESS_HOLD_MAX_MS}.`;
       }
       return { do: "key", key: a.key, ...(hold ? { hold } : {}) };
+    }
+    case "drag": {
+      if (!aimed) return "A drag needs where it starts: on, a selector, or at, a point in your last picture.";
+      const to = point(a.to);
+      if (!to) return "drag needs to: the point [x, y] in your last picture where it is let go.";
+      const over = a.over;
+      if (
+        over !== undefined &&
+        (typeof over !== "number" || !Number.isInteger(over) || over < 0 || over > PRESS_DRAG_MAX_MS)
+      ) {
+        return `over is how long the drag takes, in milliseconds, up to ${PRESS_DRAG_MAX_MS}.`;
+      }
+      return { do: "drag", ...target, to, ...(over !== undefined ? { over } : {}) };
     }
     default: {
       const by = point(a.by);

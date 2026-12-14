@@ -947,6 +947,8 @@
        one line each, so the picture is given the cap less that room, and a command or note that
        wraps once still fits. The whole picture is the control, pressed for the full size. */
     & .tool-image {
+      /* the button is the picture's own box, which a mark on the picture is placed in */
+      position: relative;
       display: block;
       align-self: flex-start;
       max-width: 100%;
@@ -962,6 +964,42 @@
         height: auto;
         border-radius: var(--radius);
         background: var(--surface2);
+      }
+    }
+    /* Where a press landed, on the picture taken after it (ToolPicture): a ring around the point,
+       so what was pressed still shows inside it. Placed by shares of the picture, so it sits on
+       the same spot at the band's width and at the window's, and the same size at both: it marks
+       a point, and a ring that grew with the picture would cover more of what it points at. In
+       the accent, with a line of shadow either side of it: a picture is somebody's page, in
+       colours that are none of ours, and the accent alone is lost on a page near its own hue.
+       Whole pixels, sized from the corner, so both lines are the same weight all the way round.
+       Nothing here is pressed: the picture under it is the control. */
+    & .tool-mark {
+      position: absolute;
+      left: var(--mark-x);
+      top: var(--mark-y);
+      box-sizing: border-box;
+      width: 22px;
+      height: 22px;
+      margin: -11px 0 0 -11px;
+      border: 1px solid var(--shadow);
+      border-radius: var(--radius-pill);
+      pointer-events: none;
+      /* zoomed with its picture (full-attachment.css), it keeps its own size about its point */
+      transform: scale(calc(1 / var(--zoom-s, 1)));
+      &::before,
+      &::after {
+        content: "";
+        position: absolute;
+        border-radius: inherit;
+      }
+      &::before {
+        inset: 0;
+        border: 2px solid var(--accent);
+      }
+      &::after {
+        inset: 2px;
+        border: 1px solid var(--shadow);
       }
     }
     & .tool-note {

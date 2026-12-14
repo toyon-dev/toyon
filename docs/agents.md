@@ -31,7 +31,7 @@ Toyon gives each agent seven tools over MCP.
 | [`stop`](#stop) | Stops the turn of a chat started from one of this chat's tasks. |
 | [`restart`](#restart) | Restarts one of the copy's run commands. |
 | [`screenshot`](#screenshot) | Takes a picture of the copy's preview. |
-| [`press`](#press) | Clicks, types or scrolls in the copy's preview. |
+| [`press`](#press) | Clicks, types, scrolls or drags in the copy's preview. |
 
 An agent gets the tools if it announces HTTP MCP support when a session starts. Claude Code and Codex do. Who can call the tools is in [trust.md](trust.md).
 
@@ -134,7 +134,7 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 
 ### `press`
 
-Clicks, types, presses a key or scrolls in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it.
+Clicks, types, presses a key, scrolls or drags in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it.
 
 - The page does the pressing, in one Toyon tab. Toyon must be open in a browser tab. If no tab is open, the agent is told that nothing was pressed.
 - The tab can be on another chat. The preview must be running. A tab on a phone does not press.
@@ -142,9 +142,12 @@ Clicks, types, presses a key or scrolls in the copy's preview, in your browser. 
 - The agent names an element with a CSS selector, or a point in the last picture it was given.
 - A point is refused if the page scrolled, changed size, reloaded or went to another page after that picture. The agent takes a new picture.
 - The agent is told which element was pressed. The picture is taken when the page has not changed for half a second.
+- The picture in the chat has a ring where the press landed. For a drag, the ring is where it was let go.
 - Typed text goes in at the end of a field. On a select, the text is the option's label. On a date, time, colour or range field, the text is the value.
 - Enter, Space, Tab, Escape and Backspace do what they do in a browser. Any other key reaches only the page's own key handlers.
 - A key can be held for up to 2 seconds, for a game.
+- A drag starts on an element or a point and ends at a second point in the picture. It takes 300 milliseconds unless the agent sets a time, up to 2 seconds.
+- A drag sends pointer and mouse events. An element that captures the pointer follows it. A drag does not select text, move a native range field or move an element marked `draggable`.
 - Toyon's own shortcuts are refused.
 - A press cannot open a file chooser, a new tab, a download, fullscreen or pointer lock.
 - A press cannot reach inside a frame from another site. A disabled control and a covered element are refused.

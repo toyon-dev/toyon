@@ -176,7 +176,7 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
   /** The answer to `press`. `did` says what was pressed and what was under it. `refused` says why
    * nothing was, decided before any event went to the page; with `moved` the reason is that the
    * page is no longer the view the point was read off. `at` is where it landed in the frame's
-   * viewport. Bounded, since the page is untrusted. */
+   * viewport, which for a drag is where it was let go. Bounded, since the page is untrusted. */
   z.object({
     type: z.literal("pressed"),
     id: z.number(),

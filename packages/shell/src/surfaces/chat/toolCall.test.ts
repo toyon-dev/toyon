@@ -62,6 +62,13 @@ describe("parseToolOutput", () => {
     ]);
   });
 
+  test("a command's output in a longer fence is one console block, the fences it printed included", () => {
+    const printed = "# readme\n```sh\nbun install\n```\n   ```\nthen run it";
+    expect(parseToolOutput(`\`\`\`\`console\n${printed}\n\`\`\`\``)).toEqual([
+      { code: true, diff: false, lang: "console", text: printed },
+    ]);
+  });
+
   test("marks git diffs, hunks and the daemon's own diff blocks", () => {
     expect(parseToolOutput("diff --git a/x b/x\n+one")[0]?.diff).toBe(true);
     expect(parseToolOutput("@@ -1,2 +1,3 @@\n+one")[0]?.diff).toBe(true);

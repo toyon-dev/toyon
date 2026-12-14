@@ -1197,6 +1197,55 @@ describe("a command's output on the terminal channel", () => {
     expect(memos.get("c1")).not.toHaveProperty("over");
   });
 
+  describe("a command that prints fences of its own", () => {
+    const ticks = (n: number) => "`".repeat(n);
+    const ended = (printed: string, status: "completed" | "failed" = "completed") =>
+      (
+        run([open("c1"), whole("c1", printed), exit("c1", status, status === "failed" ? 1 : 0)]).at(-1) as {
+          output: string;
+        }
+      ).output;
+
+    test("a triple fence opening a line: the row's fence is one longer, at both ends", () => {
+      const readme = `# readme\n${ticks(3)}sh\nbun install\n${ticks(3)}\nthen run it`;
+      expect(ended(`${readme}\n`)).toBe(`${ticks(4)}console\n${readme}\n${ticks(4)}`);
+      // a failed command's plain block the same
+      expect(ended(`${readme}\n`, "failed")).toBe(`${ticks(4)}\n${readme}\n${ticks(4)}`);
+    });
+
+    test("a fence indented by up to three spaces counts, as markdown closes on one; by four it is code", () => {
+      for (const indent of [" ", "  ", "   "]) {
+        const list = `- step\n${indent}${ticks(3)}\n${indent}ls\n${indent}${ticks(3)}`;
+        expect(ended(list)).toBe(`${ticks(4)}console\n${list}\n${ticks(4)}`);
+      }
+      const code = `- step\n    ${ticks(3)}\n    ls`;
+      expect(ended(code)).toBe(`${ticks(3)}console\n${code}\n${ticks(3)}`);
+      // backticks inside a line open nothing
+      expect(ended(`run ${ticks(3)}ls${ticks(3)} here`)).toBe(
+        `${ticks(3)}console\nrun ${ticks(3)}ls${ticks(3)} here\n${ticks(3)}`,
+      );
+    });
+
+    test("a longer fence: the row's is longer than the longest", () => {
+      const nested = `${ticks(5)}md\n${ticks(3)}sh\nls\n${ticks(3)}\n${ticks(5)}`;
+      expect(ended(nested)).toBe(`${ticks(6)}console\n${nested}\n${ticks(6)}`);
+    });
+
+    test("a cut output is fenced for what the row keeps", () => {
+      // the fence scrolled off with the start of the output: nothing left to outrun
+      const early = `${ticks(5)}\n${"x".repeat(5000)}`;
+      expect(ended(early)).toBe(`${ticks(3)}console\n… (1006 earlier chars)\n${"x".repeat(4000)}\n${ticks(3)}`);
+      // one in the end the row keeps closes on the same length it opened with
+      const late = `${"x".repeat(5000)}\n${ticks(4)}\nend`;
+      expect(ended(late)).toBe(`${ticks(5)}console\n… (1009 earlier chars)\n${late.slice(-4000)}\n${ticks(5)}`);
+      // the cut lands inside a line, on a run of backticks that opened nothing until then
+      const inline = `${"x".repeat(100)} ${ticks(4)}${"y".repeat(3996)}`;
+      expect(ended(inline)).toBe(
+        `${ticks(5)}console\n… (101 earlier chars)\n${ticks(4)}${"y".repeat(3996)}\n${ticks(5)}`,
+      );
+    });
+  });
+
   test("a command that prints without end stops adding to its row at the cap", () => {
     const memos: ToolMemos = new Map();
     run([open("c1"), chunk("c1", "a".repeat(150_000)), chunk("c1", "b".repeat(150_000)), chunk("c1", "c")], memos);
@@ -1237,6 +1286,15 @@ describe("summarizeToolOutput / truncate / stop reasons", () => {
     );
     // what was let go before the text got here is counted with what is cut now
     expect(truncateEnd("end", 4000, 7)).toBe("… (7 earlier chars)\nend");
+    // a block in a longer fence closes on the length it opened with
+    const ticks = (n: number) => "`".repeat(n);
+    expect(truncateEnd(`${ticks(5)}console\n${"x".repeat(4000)}\n${ticks(3)}\nend\n${ticks(5)}`)).toBe(
+      `${ticks(5)}console\n… (8 earlier chars)\n${"x".repeat(3992)}\n${ticks(3)}\nend\n${ticks(5)}`,
+    );
+    // and on a longer one where the cut opened a line with as many
+    expect(truncateEnd(`${ticks(3)}\n${"x".repeat(10)}${ticks(3)}${"y".repeat(3997)}\n${ticks(3)}`)).toBe(
+      `${ticks(4)}\n… (10 earlier chars)\n${ticks(3)}${"y".repeat(3997)}\n${ticks(4)}`,
+    );
   });
   test("a command with no terminal keeps the end of its output; a read keeps the start", () => {
     const call = (kind: "execute" | "read"): SessionUpdate => ({

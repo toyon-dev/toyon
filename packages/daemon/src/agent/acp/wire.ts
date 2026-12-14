@@ -93,7 +93,8 @@ const CLAUDE: AdapterWire = {
         "ends, on an update with no status.",
       here:
         "session.ts declares the key at initialize. map.ts keeps the text per call (terminalOf), ends the " +
-        "row with it fenced as the adapter fences the content block it replaces (endOf), and reads a " +
+        "row with it fenced as the adapter fences the content block it replaces, in a fence longer than " +
+        "any the output opens a line with (endOf, the adapter's rule since 0.117.0), and reads a " +
         "backgrounded command's notice off it. session.ts holdOutput sends a chunk to the tabs watching " +
         "the row, never to the transcript, 100 ms after it arrives unless the status came first, so a " +
         "result is not sent as a chunk and again as the end. The " +

@@ -637,13 +637,25 @@ function endOf(
 /** What a command printed on the terminal channel, as the block its row ends with. Fenced the way
  * the Claude adapter fences the same text for a client with no terminal, so a row reads the same
  * whichever way its output came: a `console` block, a plain one for a command that failed, and
- * nothing for a command that printed nothing. */
+ * nothing for a command that printed nothing. The fence is picked for the text the row keeps: a
+ * cut can land inside a line and leave a run of backticks opening one. */
 function printedBlock(memo: ToolMemo, status: "completed" | "failed"): string {
   const past = memo.past ?? "";
   const printed = ((memo.printed ?? "") + past).trimEnd();
   if (!printed.trim()) return "";
-  const block = `\`\`\`${status === "failed" ? "" : "console"}\n${printed}\n\`\`\``;
-  return truncateEnd(block, KEPT, (memo.over ?? 0) - past.length);
+  const kept = truncateEnd(printed, KEPT, (memo.over ?? 0) - past.length);
+  const fence = fenceFor(kept);
+  return `${fence}${status === "failed" ? "" : "console"}\n${kept}\n${fence}`;
+}
+
+/** The fence for text that may hold fences of its own: one backtick longer than the longest run
+ * opening a line of it, where three spaces of indent still open a line, as markdown reads them.
+ * A command that prints a markdown file would otherwise close its own block at the file's first
+ * fence. The Claude adapter's rule for the content block it fences (`markdownEscape`). */
+function fenceFor(text: string): string {
+  let ticks = 3;
+  for (const [, run] of text.matchAll(/^ {0,3}(`{3,})/gm)) ticks = Math.max(ticks, run!.length + 1);
+  return "`".repeat(ticks);
 }
 
 /** every word the call returned, uncut */
@@ -725,15 +737,19 @@ export function truncate(s: string, max = KEPT): string {
 
 /** The cut for what a command printed, which keeps the end: how it went is in its last lines (a
  * test count, the error it stopped on), and they are what its row showed while it ran. Text that
- * is one fenced block is cut inside the fence, so the block still opens. `dropped` is how much was
- * let go ahead of `s` before it got here. */
+ * is one fenced block is cut inside the fence, so the block still opens, and closes on a fence as
+ * long as the one it opened with. `dropped` is how much was let go ahead of `s` before it got here. */
 export function truncateEnd(s: string, max = KEPT, dropped = 0): string {
-  const open = s.startsWith("```") && s.endsWith("\n```") ? s.indexOf("\n") + 1 : 0;
-  const body = open ? s.slice(open, -4) : s;
+  const ticks = /^`{3,}/.exec(s)?.[0] ?? "";
+  const open = ticks && s.endsWith(`\n${ticks}`) ? s.indexOf("\n") + 1 : 0;
+  const body = open ? s.slice(open, -ticks.length - 1) : s;
   const cut = Math.max(0, body.length - max) + dropped;
   if (cut === 0) return s;
   const kept = `… (${cut} earlier chars)\n${body.slice(-max)}`;
-  return open ? `${s.slice(0, open)}${kept}\n\`\`\`` : kept;
+  if (!open) return kept;
+  // the fence the block came in was long enough for its whole lines; the line the cut opened is new
+  const fence = "`".repeat(Math.max(ticks.length, fenceFor(kept).length));
+  return `${fence}${s.slice(ticks.length, open)}${kept}\n${fence}`;
 }
 
 /** What the composer's `/` picker renders, out of what the agent advertised. Names go through

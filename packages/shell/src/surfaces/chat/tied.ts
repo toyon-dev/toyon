@@ -8,8 +8,7 @@ type Pictured = { readonly kind: "image"; readonly shows?: readonly string[] };
 
 /** one chip's worth of a message's attachments: an element with its picture, or a thing alone */
 export type Unit<T extends Attached> =
-  | { kind: "shot"; pick: Extract<T, { kind: "pick" }>; image: Extract<T, { kind: "image" }> }
-  | { kind: "one"; item: T };
+  { kind: "shot"; pick: Extract<T, { kind: "pick" }>; image: Extract<T, { kind: "image" }> } | { kind: "one"; item: T };
 
 const isPick = (a: Attached): a is Picked => a.kind === "pick";
 const isImage = (a: Attached): a is Pictured => a.kind === "image";

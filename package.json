@@ -24,9 +24,9 @@
     "check": "bun scripts/check.ts"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.12",
-    "@types/bun": "^1.2.0",
-    "postcss": "^8.5.28",
-    "typescript": "^5.9.0"
+    "@biomejs/biome": "^2.6.11",
+    "@types/bun": "^1.4.5",
+    "postcss": "^8.5.35",
+    "typescript": "^5.9.3"
   }
 }

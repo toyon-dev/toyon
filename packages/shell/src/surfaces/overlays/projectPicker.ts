@@ -174,9 +174,7 @@ export function rowsFor(input: {
 /** a row of the folder chooser, where the new-project form's location is walked to. `here` is the
  * folder being listed, and choosing it is the pick; `up` and `dir` only move the listing. */
 export type FolderRow =
-  | { kind: "here"; path: string }
-  | { kind: "up"; path: string }
-  | { kind: "dir"; entry: PathEntry };
+  { kind: "here"; path: string } | { kind: "up"; path: string } | { kind: "dir"; entry: PathEntry };
 
 /** `~/Projects` as `/Users/k/Projects`, for comparing paths the daemon and the person wrote differently */
 export function expandHome(path: string, home: string): string {

@@ -30,11 +30,7 @@ export const ROUTER_MARKER =
 // ---- lexer ----
 
 type Tok =
-  | { k: "id"; v: string }
-  | { k: "str"; v: string }
-  | { k: "tpl" }
-  | { k: "p"; v: string }
-  | { k: "jsx"; node: JsxNode };
+  { k: "id"; v: string } | { k: "str"; v: string } | { k: "tpl" } | { k: "p"; v: string } | { k: "jsx"; node: JsxNode };
 
 interface JsxNode {
   name: string;

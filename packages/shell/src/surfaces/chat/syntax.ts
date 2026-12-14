@@ -196,8 +196,7 @@ export function tokenLines(text: string, language: string): Tok[][] {
 
 /** as much of hast as a colouring pass reads: lowlight emits text nodes and one span per scope */
 type Node =
-  | { type: "text"; value: string }
-  | { type: "element"; properties?: { className?: string[] }; children: Node[] };
+  { type: "text"; value: string } | { type: "element"; properties?: { className?: string[] }; children: Node[] };
 
 /** highlight.js writes its scope as `hljs-keyword`, and a compound one as two classes,
  * `hljs-title function_`. The more specific half is the second, so the last class we have a colour

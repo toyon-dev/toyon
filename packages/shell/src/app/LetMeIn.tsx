@@ -7,10 +7,7 @@ import { View } from "../ui/View.tsx";
 import { type KnockFailure, requestAccess } from "../ws.ts";
 
 type Step =
-  | { kind: "asking" }
-  | { kind: "waiting"; word: string }
-  | { kind: "in" }
-  | { kind: "failed"; failure: KnockFailure };
+  { kind: "asking" } | { kind: "waiting"; word: string } | { kind: "in" } | { kind: "failed"; failure: KnockFailure };
 
 /**
  * The page a device sees when it opened this machine's address with no token: the whole shell

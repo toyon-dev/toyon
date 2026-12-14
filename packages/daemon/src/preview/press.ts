@@ -140,9 +140,7 @@ const sentence = (s: string) => {
 };
 
 type Outcome =
-  | { kind: "nobody" }
-  | { kind: "done"; did: string; at?: Pt; page: string }
-  | { kind: PressMiss; reason: string };
+  { kind: "nobody" } | { kind: "done"; did: string; at?: Pt; page: string } | { kind: PressMiss; reason: string };
 
 interface Pending {
   tab: object;

@@ -67,9 +67,7 @@ export async function gitLine(
 
 /** what the GitHub CLI can do here: missing, installed but with no account, or signed in */
 export type GhStatus =
-  | { kind: "missing" }
-  | { kind: "signedOut"; version: string }
-  | { kind: "ready"; version: string };
+  { kind: "missing" } | { kind: "signedOut"; version: string } | { kind: "ready"; version: string };
 
 /** `gh auth status` validates the token against GitHub, so it is bounded: offline it hangs on a
  * socket, and a hung doctor is worse than a wrong line */

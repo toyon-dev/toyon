@@ -136,16 +136,7 @@ export interface PieceOutcome {
 
 /** ACP's tool categories; what the shell keys "did this turn edit anything" on */
 export type ToolKind =
-  | "read"
-  | "edit"
-  | "delete"
-  | "move"
-  | "search"
-  | "execute"
-  | "think"
-  | "fetch"
-  | "switch_mode"
-  | "other";
+  "read" | "edit" | "delete" | "move" | "search" | "execute" | "think" | "fetch" | "switch_mode" | "other";
 
 /** display metadata for a picked element attached to a message */
 export interface PickMeta {

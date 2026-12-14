@@ -830,14 +830,7 @@ export function isUnseen(wt: WorktreeInfo): boolean {
  * heels of a sleep) and it has not exited yet; it has its `stopTimeout` to go, and the start
  * follows. */
 export type ProcStatus =
-  | "preparing"
-  | "starting"
-  | "stopping"
-  | "running"
-  | "unreachable"
-  | "crashed"
-  | "stopped"
-  | "asleep";
+  "preparing" | "starting" | "stopping" | "running" | "unreachable" | "crashed" | "stopped" | "asleep";
 
 /** a proc's state that nobody has to be told about: up, on its way (spawned, its own setup still
  * running, or its last run still stopping ahead of the next), or main's not started yet ("cold", which the first request wakes). Everything

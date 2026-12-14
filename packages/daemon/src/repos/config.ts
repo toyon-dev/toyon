@@ -88,8 +88,7 @@ function placeOf(root: string): { place: Place; files: string[] } | { conflict: 
 }
 
 type RawFiles =
-  | { ok: true; raw: Record<string, unknown>; ignored: string[] }
-  | { ok: false; reason: string; conflict?: never };
+  { ok: true; raw: Record<string, unknown>; ignored: string[] } | { ok: false; reason: string; conflict?: never };
 
 /** `rels` parsed and merged in order, each over the last; the first file that will not parse is
  * the reason */

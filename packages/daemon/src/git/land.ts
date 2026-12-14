@@ -187,6 +187,13 @@ export function overwritten(text: string): string[] {
   return files;
 }
 
+/** The lock file git named when it would not start over one: another git is writing in that
+ * checkout, or one that was killed mid-write left the file behind, and git waits on it for good.
+ * Undefined when the refusal was about something else. */
+export function lockInTheWay(text: string): string | undefined {
+  return /Unable to create '(.+\.lock)': File exists/.exec(text)?.[1];
+}
+
 const listed = (files: string[]) =>
   files.length > 3 ? `${files.slice(0, 3).join(", ")} and ${files.length - 3} more` : files.join(", ");
 
@@ -520,7 +527,8 @@ export type TrunkFf = ShipResult & { moved?: boolean; stale?: TrunkStatus["stale
  * the network for seconds, so the trunk's own sync runs it outside the repo lock and takes only
  * this step inside. Git's own refusal of an uncommitted file the pull would overwrite is the
  * guard: main is `stale: "dirty"` with the files named, and every other uncommitted file on it
- * rides along untouched, as it would under a pull typed in a terminal. */
+ * rides along untouched, as it would under a pull typed in a terminal. A lock file left in the
+ * checkout is `stale: "locked"`, named the same way. */
 export async function fastForwardFetched(repoPath: string, defaultBr: string): Promise<TrunkFf> {
   const current = await git(repoPath, "branch", "--show-current");
   if (current.out !== defaultBr) {
@@ -533,10 +541,30 @@ export async function fastForwardFetched(repoPath: string, defaultBr: string): P
   if (behind === 0) return { ok: true, moved: false, message: "already up to date with origin" };
   const m = await git(repoPath, "merge", "--ff-only", "@{upstream}");
   if (!m.ok) {
-    const files = overwritten(`${m.out}\n${m.err}`);
-    return files.length
-      ? { ok: false, stale: "dirty", message: inTheWay(defaultBr, "pull", files) }
-      : { ok: false, stale: "diverged", message: `${defaultBr} has diverged from origin; reconcile it in a terminal` };
+    const text = `${m.out}\n${m.err}`;
+    const files = overwritten(text);
+    if (files.length) return { ok: false, stale: "dirty", message: inTheWay(defaultBr, "pull", files) };
+    const lock = lockInTheWay(text);
+    if (lock) {
+      const file = lock.startsWith(`${repoPath}/`) ? lock.slice(repoPath.length + 1) : lock;
+      return {
+        ok: false,
+        stale: "locked",
+        message: `a git lock on ${defaultBr} is in the pull's way (${file}): if no git is running there, delete that file and pull again`,
+      };
+    }
+    // diverged is a fact about the two histories, so git is asked for it: a fast-forward is also
+    // refused for reasons that have nothing to do with history, and those are said in git's words
+    const ancestor = await git(repoPath, "merge-base", "--is-ancestor", "HEAD", "@{upstream}");
+    if (ancestor.exit === 1) {
+      return {
+        ok: false,
+        stale: "diverged",
+        message: `${defaultBr} has diverged from origin; reconcile it in a terminal`,
+      };
+    }
+    const said = text.split("\n").find((l) => l.trim()) ?? "git gave no reason";
+    return { ok: false, message: `could not fast-forward ${defaultBr}: ${said.trim().slice(0, 200)}` };
   }
   return { ok: true, moved: true, message: `pulled ${behind} commit(s) from origin` };
 }

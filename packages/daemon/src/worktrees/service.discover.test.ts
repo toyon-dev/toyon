@@ -480,6 +480,29 @@ describe("main against origin", () => {
     expect(sh(w.repo, "git", "log", "-1", "--format=%s").trim()).toBe("mine");
   });
 
+  test("a lock file left on main is said as a lock, never as a diverged history", async () => {
+    const repoId = await withUpstream();
+    const before = headOf(w.repo);
+    const theirs = pushUpstreamFile("theirs.txt", "theirs\n");
+    // what a git killed mid-write leaves: every fast-forward after it is refused over the file
+    const lock = join(w.repo, ".git", "index.lock");
+    writeFileSync(lock, "");
+    const locked = fresh();
+    await locked.syncTrunk(repoId);
+    expect(headOf(w.repo)).toBe(before);
+    expect((await countedTrunks(locked))[repoId]).toMatchObject({ behind: 2, stale: "locked" });
+    const main = w.state.worktrees.find((x) => x.repoId === repoId && x.kind === "main")!;
+    const refusal = await locked.pull(main.id);
+    expect(refusal.ok).toBe(false);
+    expect(refusal.message).toContain("a git lock on main is in the pull's way (.git/index.lock)");
+    // the file gone, main follows and nothing stands on the trunk
+    rmSync(lock);
+    const freed = fresh();
+    await freed.syncTrunk(repoId);
+    expect(headOf(w.repo)).toBe(theirs);
+    expect((await countedTrunks(freed))[repoId]?.stale).toBeUndefined();
+  });
+
   test("a main with no upstream says so and is not fetched", async () => {
     const repoId = await registered();
     const svc = fresh();

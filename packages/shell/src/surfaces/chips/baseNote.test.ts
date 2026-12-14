@@ -27,6 +27,11 @@ describe("originNote", () => {
     expect(originNote("master", { behind: 1, dirty: 0, stale: "diverged" })).toBe("master has diverged from origin");
     expect(canPull({ stale: "diverged" })).toBe(false);
     expect(canPull({ stale: "dirty" })).toBe(true);
+    // a lock file is not a history: the count stands, and the pull is still the way to ask again
+    expect(originNote("main", { behind: 6, dirty: 0, stale: "locked" })).toBe(
+      "6 behind origin; a git lock on main is in the pull's way",
+    );
+    expect(canPull({ stale: "locked" })).toBe(true);
     expect(canPull({})).toBe(true);
   });
 });

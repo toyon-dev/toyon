@@ -2,6 +2,8 @@
 // a worktree that has fallen behind main gets told so where the next message is typed, and a main
 // nobody has pulled today hands a new worktree stale code.
 
+import type { TrunkStatus } from "@toyon/shared";
+
 /** how far a worktree trails its default branch; null when it does not. Terse on purpose: it
  * sits under the composer on every message, so "4 behind main" and no more. */
 export function behindNote(defaultBranch: string, behind: number | undefined): string | null {
@@ -20,19 +22,13 @@ export function hhmm(at: number): string {
 /** How far main trails origin as of the last fetch: what a new worktree would start without. The
  * trunk follows origin on its own, so a count that stands says why it stood: an uncommitted file
  * on main that the pull would overwrite holds it where it is (the pull's own refusal names it,
- * and the come-along check is the way to clear main from here), or its history diverged, which
- * is a terminal's job. A fetch that failed comes ahead of any count, since "0 behind" means
+ * and the come-along check is the way to clear main from here), a git lock file stands in the
+ * checkout (the pull's refusal names that too), or its history diverged, which is a terminal's job. A fetch that failed comes ahead of any count, since "0 behind" means
  * nothing while origin cannot be reached. The clock in it is when origin last answered and
  * is worded as that, since the failure came some time after it. */
 export function originNote(
   defaultBranch: string,
-  trunk: {
-    behind?: number;
-    dirty: number;
-    stale?: "dirty" | "diverged" | "no-upstream";
-    fetchedAt?: number;
-    fetchFailed?: string;
-  },
+  trunk: Pick<TrunkStatus, "behind" | "dirty" | "stale" | "fetchedAt" | "fetchFailed">,
 ): string | null {
   if (trunk.fetchFailed) {
     const lead = trunk.fetchedAt ? `origin last answered ${hhmm(trunk.fetchedAt)}` : "could not reach origin";
@@ -44,11 +40,12 @@ export function originNote(
   if (trunk.stale === "dirty" && trunk.dirty > 0) {
     return `${n} behind origin; an uncommitted file on ${defaultBranch} is in the pull's way`;
   }
+  if (trunk.stale === "locked") return `${n} behind origin; a git lock on ${defaultBranch} is in the pull's way`;
   return `${n} behind origin`;
 }
 
 /** whether the pull is worth offering beside the note: not on a history a fast-forward cannot take */
-export function canPull(trunk: { stale?: "dirty" | "diverged" | "no-upstream" }): boolean {
+export function canPull(trunk: Pick<TrunkStatus, "stale">): boolean {
   return trunk.stale !== "diverged";
 }
 

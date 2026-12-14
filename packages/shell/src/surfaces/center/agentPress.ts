@@ -4,6 +4,10 @@
 // another row's (hold.ts), and the tab says what the page said the moment it says it, then sends
 // the picture of the page after it the way an asked-for picture goes.
 //
+// A `go` is the one act the page is not asked for: the tab sends the frame to the path, and says
+// where it landed. It is the person's own preview that moves, which is why it is a press and
+// not a picture: a picture of another page is drawn in a frame of its own and moves nothing.
+//
 // What the daemon most needs from a tab that did not press is which way. A tab that sent the
 // page nothing (it has no page of that worktree, the person is picking an element there, the
 // page moved on) leaves another tab free to be asked. A tab that sent the press and heard
@@ -11,13 +15,14 @@
 
 import {
   type ClientMsg,
+  type PageAct,
   PRESS_ELSEWHERE,
   PRESS_NO_POINTER,
-  type PressAct,
   type PressMiss,
   type Seen,
   type ServerMsg,
   type Uploaded,
+  wentWords,
 } from "@toyon/shared";
 import { appPointer } from "../../app/macApp.ts";
 import { previewBus } from "../../app/previewBus.ts";
@@ -42,7 +47,9 @@ export interface PressDeps {
   page: (id: string) => string;
   /** whether the element picker is armed over that preview */
   picking: (id: string) => boolean;
-  press: (id: string, act: PressAct, seen?: Seen) => Promise<Pressed>;
+  press: (id: string, act: PageAct, seen?: Seen) => Promise<Pressed>;
+  /** send the preview to a path, settling once its page says it arrived */
+  go: (id: string, path: string) => Promise<void>;
   /** whether this tab has a real pointer to put on a page (the Mac app's window has) */
   real: boolean;
   shot: (id: string, how: Shot) => Promise<{ blob: Blob; warnings: string[]; seen?: Seen }>;
@@ -60,6 +67,7 @@ export const pressDeps = (store: Store, sock: DaemonSocket): PressDeps => ({
     return !!s.picking && s.activeId === id;
   },
   press: (id, act, seen) => previewBus.press(id, act, seen),
+  go: (id, path) => previewBus.go(id, path),
   real: appPointer() !== null,
   shot: (id, how) => previewBus.shot(id, how),
   prepare: prepareImage,
@@ -69,6 +77,14 @@ export const pressDeps = (store: Store, sock: DaemonSocket): PressDeps => ({
 
 /** a press this tab did not send to the page, and why */
 class Unsent extends Error {}
+
+/** The preview sent to a path, said the way a page says a press. A path it is already on is left
+ * as it stands: opening it again would reload it, and lose what the person typed there. */
+async function went(d: PressDeps, id: string, path: string): Promise<Pressed> {
+  const was = d.page(id);
+  if (path !== was) await d.go(id, path);
+  return { did: wentWords(path, was, d.page(id)) };
+}
 
 /** Answer one ask. Never rejects. */
 export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void> {
@@ -84,7 +100,7 @@ export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void>
       // a hover is the real pointer or it is nothing: a tab without one leaves it to one with
       if (msg.act.do === "hover" && !d.real) throw new Unsent(PRESS_NO_POINTER);
       sent = true;
-      const pressed = await d.press(id, msg.act, msg.seen);
+      const pressed = msg.act.do === "go" ? await went(d, id, msg.act.path) : await d.press(id, msg.act, msg.seen);
       if (pressed.did === undefined) {
         // the page's no, decided before it did anything. A view that moved is no fault of the
         // press, and another tab may still hold the view the point was read off

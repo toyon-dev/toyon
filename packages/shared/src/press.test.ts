@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pressedAt, pressedLine, pressWords } from "./press.ts";
+import { pressedAt, pressedLine, pressWords, wentWords } from "./press.ts";
 
 // A press's one line: what the person reads on the call's row, and on the card ask mode puts in
 // front of it, so it has to say what would be pressed from an input of any shape.
@@ -27,6 +27,12 @@ describe("pressWords", () => {
   test("a scroll says how far, and of what when it names a box", () => {
     expect(pressWords({ do: "scroll", by: [0, 300] })).toBe("scroll by 0, 300");
     expect(pressWords({ do: "scroll", on: "#list", by: [0, 300] })).toBe("scroll #list by 0, 300");
+  });
+
+  test("a go names the page the preview is sent to", () => {
+    expect(pressWords({ do: "go", path: "/orders?tab=open" })).toBe("go to /orders?tab=open");
+    expect(pressWords({ do: "go", path: `/${"x".repeat(80)}` })).toBe(`go to /${"x".repeat(58)}…`);
+    expect(pressWords({ do: "go" })).toBe("go to another page");
   });
 
   test("a drag says where it starts and where it is let go", () => {
@@ -88,5 +94,20 @@ describe("pressedLine and pressedAt", () => {
   test("a point outside its picture is no point", () => {
     expect(pressedAt("x, 10 by 10 pixels, with the press at 10, 5.")).toBeNull();
     expect(pressedAt("x, 0 by 0 pixels, with the press at 0, 0.")).toBeNull();
+  });
+});
+
+describe("wentWords", () => {
+  test("where the preview went, where it landed when that is another page, and a page it was on already", () => {
+    expect(wentWords("/settings", "/", "/settings")).toBe("went to /settings");
+    expect(wentWords("/settings", "/", "/login?next=%2Fsettings")).toBe(
+      "went to /settings and landed on /login?next=%2Fsettings",
+    );
+    expect(wentWords("/settings", "/settings", "/settings")).toBe("the preview is already on /settings");
+  });
+
+  test("two long paths still fit what a tab may say of a press", () => {
+    const long = `/${"x".repeat(1999)}`;
+    expect(wentWords(long, "/", `${long}y`).length).toBeLessThan(300);
   });
 });

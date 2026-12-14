@@ -1,4 +1,4 @@
-import type { PickedElement, PickVerb, PressAct, Seen, ShellToBridgeMsg } from "@toyon/shared";
+import type { PageAct, PickedElement, PickVerb, Seen, ShellToBridgeMsg } from "@toyon/shared";
 import type { Store } from "../state/context.tsx";
 import type { Action, MarkMode } from "../state/store.ts";
 import { type Drawn, type FreshShot, type Pressed, PressMissed, type Shot } from "../surfaces/center/asks.ts";
@@ -22,7 +22,7 @@ export const previewBus = {
   /** a press on a preview's page for its agent, once: what the page said it did or why it did
    * nothing. With `seen`, only while the page is still the view a point was read off. Rejects
    * with a `PressMissed` when the page said nothing. */
-  press: (_id: string, _act: PressAct, _seen?: Seen): Promise<Pressed> =>
+  press: (_id: string, _act: PageAct, _seen?: Seen): Promise<Pressed> =>
     Promise.reject(new PressMissed("none", NO_FRAMES)),
   /** the worktree whose page is on screen in the centre of the machine holding `store`, or null:
    * nothing of Toyon's own stands over it and its frame has painted */
@@ -38,6 +38,9 @@ export const previewBus = {
    * reason when this tab has no page of that worktree to draw. */
   fresh: (_store: Store, _id: string, _how: FreshShot): Promise<Drawn & { page: string }> =>
     Promise.reject(new Error(NO_FRAMES)),
+  /** Send a preview's own frame to a path, for its agent's `go`, and settle once its page says it
+   * arrived; rejects when none does. The person's preview moves, which a picture never does. */
+  go: (_id: string, _path: string): Promise<void> => Promise.reject(new Error("no preview on screen")),
 };
 
 /** arm the element picker in a preview with a verb, or disarm it, and mirror it in the store. The

@@ -112,7 +112,7 @@ describe("ShotTool", () => {
     expect(ask).toEqual({ ask: ask.ask, path: "/settings", width: 390 });
     await taken(ask.ask, await drawn(), ["a backdrop blur"], true);
     expect((await call).text).toBe(
-      "The first screen, laid out 390 wide, of the preview at /settings, 1400 by 900 pixels. It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed. Not in the picture: a backdrop blur. That is what the page could not draw of itself, and no fault in the page.",
+      "The first screen, laid out 390 wide, of the preview at /settings, 1400 by 900 pixels. It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed until press sends it there with do: go. Not in the picture: a backdrop blur. That is what the page could not draw of itself, and no fault in the page.",
     );
   });
 

@@ -58,6 +58,9 @@ import { terminalUp } from "./terminalView.ts";
 /** How long after a turn ends its preview is reloaded, or its frame put up: long enough for a
  * backend's --watch restart to settle first. */
 const AFTER_TURN_MS = 1200;
+
+/** how long a preview sent to a path has to say it got there: a cold route compiles first */
+const ARRIVE_WAIT_MS = 8000;
 /** How long a frame put up ahead of a press stays laid out once its page has loaded: time for
  * the app to render and fetch at the size it will be seen at. After that it is not displayed,
  * which is the state a browser stops drawing a frame in, and showing it is a frame's work. */
@@ -282,6 +285,8 @@ export function Center({
       appPointer() ?? undefined,
     ),
   );
+  // the previews an agent's `go` sent to a path whose page has yet to say it arrived, by worktree
+  const arrivals = useRef(new Map<string, () => void>());
   // The frame held for a picture (hold.ts): a worktree's own, kept laid out whether or not it is
   // the one on screen and put up when it is down, or one of its own on that worktree's preview,
   // mounted for the picture. A fresh object for each hold, so the effect that answers "is it up"
@@ -330,6 +335,19 @@ export function Center({
     previewBus.marked = asks.current.marked;
     previewBus.shot = asks.current.shot;
     previewBus.press = asks.current.press;
+    previewBus.go = (id, path) =>
+      new Promise((resolve, reject) => {
+        const late = setTimeout(() => {
+          arrivals.current.delete(id);
+          reject(new Error("the preview did not open that page"));
+        }, ARRIVE_WAIT_MS);
+        arrivals.current.set(id, () => {
+          clearTimeout(late);
+          arrivals.current.delete(id);
+          resolve();
+        });
+        previewBus.post(id, { type: "navigate", path });
+      });
   }, []);
 
   // what the Mac app says of the frames and of the windows it showed pages in
@@ -440,10 +458,12 @@ export function Center({
             sockRef.current?.send({ t: "page-loaded", worktreeId: id });
             visits.note(id, d.url, d.title);
             asks.current.loaded(id);
+            arrivals.current.get(id)?.();
             break;
           case "navigated":
             dispatch({ a: "page", id, url: d.url, ...(d.title !== undefined ? { title: d.title } : {}) });
             visits.note(id, d.url, d.title);
+            arrivals.current.get(id)?.();
             break;
           case "title":
             dispatch({ a: "page", id, title: d.title });

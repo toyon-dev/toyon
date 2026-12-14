@@ -27,9 +27,15 @@ export type PressAct =
   | ({ do: "scroll"; by: Pt } & PressTarget)
   /** pressed on the target, carried to the point `to` and let go there, taking `over` milliseconds */
   | ({ do: "drag"; to: Pt; over?: number } & PressTarget)
-  | ({ do: "hover" } & PressTarget);
+  | ({ do: "hover" } & PressTarget)
+  /** the preview sent to another of its pages, as a path on its own origin */
+  | { do: "go"; path: string };
 
-export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag", "hover"] as const;
+/** What a page is asked to do. Going to a page is the tab's to do, by sending the frame there:
+ * the page that would be asked is the one being left. */
+export type PageAct = Exclude<PressAct, { do: "go" }>;
+
+export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag", "hover", "go"] as const;
 
 /** the most text one call types */
 export const PRESS_TEXT_MAX = 2000;
@@ -66,6 +72,9 @@ export const PRESS_NO_POINTER = "hover needs the Mac app, where the pointer is r
 
 const WORDS_TEXT = 40;
 const WORDS_SELECTOR = 60;
+const WORDS_PATH = 60;
+/** the most of a path a tab's sentence about a `go` holds, so one that names two fits `PRESS_SAID_MAX` */
+const WENT_PATH = 120;
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const pt = (v: unknown): string | null =>
@@ -102,9 +111,20 @@ export function pressWords(input: unknown): string {
     }
     case "hover":
       return on ? `hover over ${on}` : at ? `hover at ${at}` : "hover over the preview";
+    case "go":
+      return typeof a.path === "string" && a.path ? `go to ${cut(a.path, WORDS_PATH)}` : "go to another page";
     default:
       return "press something in the preview";
   }
+}
+
+/** What a tab says of a `go`, in the place of a page's sentence about a press: where the preview
+ * was sent, and where it is when that is another page (a redirect, a route that moved on) or the
+ * page it was already on, which is left as it stands. */
+export function wentWords(asked: string, was: string, now: string): string {
+  if (asked === was) return `the preview is already on ${cut(asked, WENT_PATH)}`;
+  if (now === asked) return `went to ${cut(asked, WENT_PATH)}`;
+  return `went to ${cut(asked, WENT_PATH)} and landed on ${cut(now, WENT_PATH)}`;
 }
 
 /** the end of an answer's first line when the press landed at a point: written after everything

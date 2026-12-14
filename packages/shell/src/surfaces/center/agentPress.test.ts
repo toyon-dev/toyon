@@ -25,6 +25,11 @@ function tab(o: Partial<PressDeps> & { at?: string } = {}) {
     page: () => world.at,
     picking: () => false,
     real: false,
+    go: async (id, path) => {
+      expect(world.held).toBe(id);
+      steps.push(`go ${path}`);
+      world.at = path;
+    },
     press: async (id, act, seen) => {
       // pressed while its frame is held, whatever the tab has on screen
       expect(world.held).toBe(id);
@@ -123,6 +128,48 @@ describe("a tab's answer to an agent's press", () => {
     const app = tab({ real: true });
     await answerPress(app.deps, ask({ act: { do: "hover", on: "#menu" } }));
     expect(app.steps).toEqual(['press {"do":"hover","on":"#menu"}', 'shot {"settle":true}']);
+  });
+
+  test("a go sends the preview to the path, says where it went, and the picture is of that page", async () => {
+    const t = tab({ at: "/" });
+    await answerPress(t.deps, ask({ act: { do: "go", path: "/settings" } }));
+    // the page is asked nothing: the one that would be asked is the one being left
+    expect(t.steps).toEqual(["go /settings", 'shot {"settle":true}']);
+    expect(t.sent[0]).toEqual({ t: "press-done", ask: "k", did: "went to /settings", page: "/settings" });
+    expect(t.sent[1]).toMatchObject({ t: "shot-taken", page: "/settings", fresh: false, seen: SEEN });
+  });
+
+  test("a go that a redirect takes elsewhere says where the preview landed", async () => {
+    const t = tab({ at: "/" });
+    t.deps.go = async () => {
+      t.world.at = "/login?next=%2Fsettings";
+    };
+    await answerPress(t.deps, ask({ act: { do: "go", path: "/settings" } }));
+    expect(t.sent[0]).toMatchObject({
+      t: "press-done",
+      did: "went to /settings and landed on /login?next=%2Fsettings",
+      page: "/login?next=%2Fsettings",
+    });
+  });
+
+  test("a go to the page the preview is on leaves it as it stands", async () => {
+    const t = tab({ at: "/settings" });
+    await answerPress(t.deps, ask({ act: { do: "go", path: "/settings" } }));
+    expect(t.steps).toEqual(['shot {"settle":true}']);
+    expect(t.sent[0]).toMatchObject({ t: "press-done", did: "the preview is already on /settings" });
+  });
+
+  test("a go whose page never says it arrived may have landed, and is not asked of another tab", async () => {
+    const t = tab({
+      at: "/",
+      go: async () => {
+        throw new Error("the preview did not open that page");
+      },
+    });
+    await answerPress(t.deps, ask({ act: { do: "go", path: "/nope" } }));
+    expect(t.sent).toEqual([
+      { t: "press-failed", ask: "k", why: "unknown", reason: "the preview did not open that page" },
+    ]);
   });
 
   test("the page's no ends it: a refusal is final, and a view that moved lets another tab be asked", async () => {

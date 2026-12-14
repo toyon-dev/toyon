@@ -101,7 +101,7 @@ export class ShotTool implements ToolProvider {
           path: {
             type: "string",
             description:
-              "The page to draw when it is not the one the person's preview is on, as a path on the preview: /settings, /orders?tab=open. It is loaded for the picture in a frame the person does not see, and their preview stays on its page, so nothing they typed or opened is in the picture and nothing in it can be pressed: a press is made in their own preview. Leave it out to see the page as they have it; a path that names the page they are on draws that one as it stands. The picture is taken once the page has stopped changing for half a second, so a page that takes longer than that to bring its data is drawn without it.",
+              "The page to draw when it is not the one the person's preview is on, as a path on the preview: /settings, /orders?tab=open. It is loaded for the picture in a frame the person does not see, and their preview stays on its page, so nothing they typed or opened is in the picture and nothing in it can be pressed: a press is made in their own preview, which press sends to a page with do: go. Leave it out to see the page as they have it; a path that names the page they are on draws that one as it stands. The picture is taken once the page has stopped changing for half a second, so a page that takes longer than that to bring its data is drawn without it.",
           },
           width: {
             type: "integer",
@@ -135,7 +135,7 @@ export class ShotTool implements ToolProvider {
       const part = asked.full ? "The whole page" : taken.fresh ? "The first screen" : "The part on screen";
       const what = `${part}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
       const apart = taken.fresh
-        ? " It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed."
+        ? " It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed until press sends it there with do: go."
         : "";
       const left = taken.leftOut.length
         ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`

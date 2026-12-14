@@ -16,6 +16,7 @@
 
 import { chordOf, isTyping, matchChord } from "@toyon/shared/chords";
 import {
+  type PageAct,
   PRESS_DRAG_MAX_MS,
   PRESS_DRAG_MS,
   PRESS_HOLD_MAX_MS,
@@ -911,7 +912,7 @@ async function laidOut(): Promise<boolean> {
 export type Point = (at: Pt) => Promise<boolean>;
 
 /** One press. Never rejects: a throw from the page's own handlers is part of what happened. */
-export async function press(act: PressAct, seen?: Seen, point?: Point): Promise<Pressed> {
+export async function press(act: PageAct, seen?: Seen, point?: Point): Promise<Pressed> {
   if (!(await laidOut())) return { refused: "the page is not laid out in this tab, so nothing on it can be pressed" };
   if (seen && moved(seen)) return { refused: PRESS_MOVED, moved: true };
   if (act.do === "key") return key(act);

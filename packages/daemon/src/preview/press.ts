@@ -1,5 +1,6 @@
 // The `press` tool: the agent acts in its worktree's preview (a click, typed text, a key, a
-// scroll, a drag) and is told what was under the press, with a picture of the page after it. The page
+// scroll, a drag, a move to another of its pages) and is told what was under the press, with a
+// picture of the page after it. The page
 // does the pressing, in a browser that has Toyon open (bridge/src/press.ts), so nothing here
 // touches a page: the ask goes to one tab, that tab's page presses, and the tool's result is
 // what it answered.
@@ -36,6 +37,8 @@ import {
   PRESS_SELECTOR_MAX,
   PRESS_TEXT_MAX,
   PRESS_TOOL,
+  PREVIEW_PATH,
+  PREVIEW_PATH_MAX,
   type PressAct,
   type PressAsk,
   type PressMiss,
@@ -90,7 +93,7 @@ const PICTURE_MS = 30_000;
 const GRANTS_MAX = 8;
 
 const SHAPE =
-  'press takes { do: "click" | "type" | "key" | "scroll" | "drag" | "hover", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], to?: [x, y], over?: number, count?: 2, button?: "right" }.';
+  'press takes { do: "click" | "type" | "key" | "scroll" | "drag" | "hover" | "go", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], to?: [x, y], over?: number, count?: 2, button?: "right", path?: string }.';
 const NOT_OPEN =
   "Toyon is not open in any browser tab, so there is no page to press in: a press happens in the person's browser. Go on without it, and say so if it mattered.";
 const STALE =
@@ -101,6 +104,8 @@ const TAKE_ONE_TO =
   "A drag ends at a point read off a picture of the part on screen. Take one with screenshot, without full or width.";
 const UNKNOWN =
   "The tab that was asked did not answer, so the press may or may not have landed. Take a picture to see.";
+const WENT_QUIET =
+  "No page said it loaded after the preview was sent to that path: it may still be loading, or it is not a page Toyon can draw. Take a picture to see.";
 const IN_PLAN = "This worktree is in plan mode, where nothing is changed. Say in the plan what you would press.";
 const NOT_ASKED =
   "This worktree is in ask mode, and nobody was asked about this press. It needs the person's yes on a card.";
@@ -138,7 +143,7 @@ export class PressTool implements ToolProvider {
     return {
       name: PRESS_TOOL,
       description:
-        "Press something in this worktree's preview: click, type, press a key, scroll or drag, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. In a browser tab CSS :hover does not apply. In the Mac app the pointer is real: it is moved to each click, :hover applies under it and stays until the person moves theirs over the preview, and hover moves it without pressing. A native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags.",
+        "Press something in this worktree's preview: click, type, press a key, scroll or drag, or send it to another of its pages, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. In a browser tab CSS :hover does not apply. In the Mac app the pointer is real: it is moved to each click, :hover applies under it and stays until the person moves theirs over the preview, and hover moves it without pressing. A native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags.",
       inputSchema: {
         type: "object",
         properties: {
@@ -146,7 +151,7 @@ export class PressTool implements ToolProvider {
             type: "string",
             enum: [...PRESS_ACTS],
             description:
-              "click: press the target. type: put `text` into the target, or where the keyboard is when none is named. key: press `key` where the keyboard is. scroll: scroll the target, or the page, `by` an amount. drag: press on the target, carry the pointer `to` a point and let go there. hover: move the pointer onto the target and leave it there. Only the Mac app can.",
+              "click: press the target. type: put `text` into the target, or where the keyboard is when none is named. key: press `key` where the keyboard is. scroll: scroll the target, or the page, `by` an amount. drag: press on the target, carry the pointer `to` a point and let go there. hover: move the pointer onto the target and leave it there. Only the Mac app can. go: send the preview to `path`, another page of it.",
           },
           on: {
             type: "string",
@@ -197,6 +202,11 @@ export class PressTool implements ToolProvider {
             minimum: 0,
             maximum: PRESS_DRAG_MAX_MS,
             description: `For drag: how long it takes from the press to the letting go, in milliseconds. ${PRESS_DRAG_MS} when left out.`,
+          },
+          path: {
+            type: "string",
+            description:
+              "For go: the page, as a path on the preview: /settings, /orders?tab=open. The person's own preview goes there, and what they typed on the page it leaves is lost, so go only to act on that page: screenshot with a path shows a page without moving their preview. A path the preview is already on is left as it stands.",
           },
           count: { type: "integer", enum: [2], description: "For click: 2 for a double click." },
           button: {
@@ -291,7 +301,7 @@ export class PressTool implements ToolProvider {
       if (outcome.kind === "unknown") {
         // whatever the page is now, it is not known to be what the last picture showed
         this.d.views.note(worktreeId, null);
-        return refused(UNKNOWN);
+        return refused(act.do === "go" ? WENT_QUIET : UNKNOWN);
       }
       // that tab sent its page nothing: the next one may
       none = outcome.reason;
@@ -460,6 +470,13 @@ export function parse(args: unknown): PressAct | string {
     case "hover": {
       if (!aimed) return "A hover needs a target: on, a selector, or at, a point in your last picture.";
       return { do: "hover", ...target };
+    }
+    case "go": {
+      if (typeof a.path !== "string" || a.path.length > PREVIEW_PATH_MAX || !PREVIEW_PATH.test(a.path)) {
+        return "go needs path: a page of the preview, starting with one slash, such as /settings or /orders?tab=open.";
+      }
+      if (aimed) return "go takes a path and no target. Press something on the page once the preview is there.";
+      return { do: "go", path: a.path };
     }
     default: {
       const by = point(a.by);

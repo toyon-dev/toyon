@@ -114,6 +114,10 @@ describe("parse", () => {
     });
     expect(parse({ do: "hover", on: "#menu", count: 2 })).toEqual({ do: "hover", on: "#menu" });
     expect(parse({ do: "hover", at: [10, 20] })).toEqual({ do: "hover", at: [10, 20] });
+    expect(parse({ do: "go", path: "/orders?tab=open#top", count: 2 })).toEqual({
+      do: "go",
+      path: "/orders?tab=open#top",
+    });
   });
 
   test("what is no press is refused in words that say what one is", () => {
@@ -139,6 +143,12 @@ describe("parse", () => {
     expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 2001 })).toContain("2000");
     expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 1.5 })).toContain("how long the drag takes");
     expect(parse({ do: "hover" })).toContain("A hover needs a target");
+    expect(parse({ do: "go" })).toContain("go needs path");
+    // a page of the preview and nothing else: no other site, no scheme, no second slash
+    for (const path of ["settings", "//evil.example/x", "https://evil.example", "/a b", "", `/${"x".repeat(2000)}`]) {
+      expect(parse({ do: "go", path })).toContain("go needs path");
+    }
+    expect(parse({ do: "go", path: "/settings", on: "#save" })).toContain("no target");
   });
 });
 
@@ -172,6 +182,37 @@ describe("PressTool", () => {
     // the picture is the agent's last now, and its upload is let go of
     expect(views.of("w1")).toMatchObject({ width: 1400, seen: SEEN, page: "/done", tab });
     expect(readdirSync(dir)).toEqual([]);
+  });
+
+  test("a go is asked of one tab like any press, and its picture is one a point can be read off", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, picture, views } = setup({ tabs: [tab] });
+    // the last picture was of a page loaded in a frame of its own: no point could be read off it
+    expect(views.of("w1")).toBeUndefined();
+    const call = tool.call("w1", { do: "go", path: "/settings" });
+    const { ask } = await sent(asks);
+    expect(ask).toEqual({ ask: ask.ask, act: { do: "go", path: "/settings" } });
+    tool.done(ask.ask, tab, { did: "went to /settings", page: "/settings" });
+    await picture(ask.ask, tab, { seen: SEEN, page: "/settings" });
+    const result = await call;
+    expect(result.isError).toBeUndefined();
+    expect(result.text).toBe("Went to /settings. The picture is of /settings after it, 1400 by 900 pixels.");
+    expect(views.of("w1")).toMatchObject({ seen: SEEN, page: "/settings", tab });
+  });
+
+  test("a go whose page never says it loaded is told as that, and leaves no picture to read a point off", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, views } = setup({ tabs: [tab, { tab: "b" }] });
+    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
+    const call = tool.call("w1", { do: "go", path: "/nope" });
+    const { ask } = await sent(asks);
+    tool.failed(ask.ask, tab, "unknown", "the preview did not open that page");
+    const result = await call;
+    expect(result.isError).toBe(true);
+    expect(result.text).toStartWith("No page said it loaded after the preview was sent to that path");
+    // the frame was sent somewhere: no other tab is asked to send its own
+    expect(asks).toHaveLength(1);
+    expect(views.of("w1")).toBeUndefined();
   });
 
   test("an answer from a tab that was not the one asked is not heard", async () => {

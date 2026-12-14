@@ -3,7 +3,7 @@
 // frame (the desk's centre, the phone's preview), each posting to its own frames and hearing its
 // own answers.
 
-import type { BridgeToShellMsg, PickedElement, PressAct, PressMiss, Pt, Seen, ShellToBridgeMsg } from "@toyon/shared";
+import type { BridgeToShellMsg, PageAct, PickedElement, PressMiss, Pt, Seen, ShellToBridgeMsg } from "@toyon/shared";
 
 /** how long a page has to draw its picture: the first one also fetches the renderer, and a
  * large page takes a while to walk */
@@ -78,7 +78,7 @@ export interface Asks {
    * the page said; rejects with a `PressMissed` when the page said nothing. With `seen`, the page
    * presses only while it is still that view. In a tab with a real pointer the page is told it
    * may ask for it, and `hear` answers the one `point` it sends. */
-  press(id: string, act: PressAct, seen?: Seen): Promise<Pressed>;
+  press(id: string, act: PageAct, seen?: Seen): Promise<Pressed>;
   /** whether a press is posted to that page and not yet answered */
   pressing(id: string): boolean;
   /** A frame's page said it loaded. A picture asked of the page that was there is asked of this

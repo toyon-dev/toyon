@@ -126,7 +126,7 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 - The page draws the picture in the Mac app or your browser, as it does for a [mark](preview.md#marking-the-page). Toyon must be open in the app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that there is no picture.
 - The tab can be on another chat. It then draws this chat's page out of sight, at the size of the preview it shows. The preview must be running.
 - The picture is of the part on screen. The agent can ask for the whole page.
-- The agent can name another page of the preview. Toyon loads that page out of sight for the picture. Your preview stays on its page. The picture has nothing you typed or opened.
+- The agent can name another page of the preview. Toyon loads that page out of sight for the picture. Your preview stays on its page. The picture has nothing you typed or opened. The agent cannot press in that picture. To press on that page, it sends your preview there with [`press`](#press).
 - The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. For the page you are on, your preview is that wide for the moment of the picture, then as it was. For another page, your preview does not change.
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
 - If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page.
@@ -139,6 +139,8 @@ Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac
 - The page does the pressing, in one Toyon tab. Toyon must be open in the Mac app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that nothing was pressed.
 - The tab can be on another chat. The preview must be running. A tab on a phone does not press.
 - A press is real. A form it submits is submitted.
+- The agent can send the preview to another page of the same preview. Your preview goes to that page. What you typed on the page it leaves is lost.
+- If the preview is already on that page, it stays as it is.
 - The agent names an element with a CSS selector, or a point in the last picture it was given. An element off screen is scrolled to first.
 - A click can be a double click or a right click. A right click reaches the page's own menu. The browser's menu does not open.
 - A point is refused if the page scrolled, changed size, reloaded or went to another page after that picture. The agent takes a new picture.

@@ -118,7 +118,7 @@ Reach:
 
 - It acts in the calling chat's preview only, on pages that Toyon's proxy served.
 - It cannot press in another chat's preview, in Toyon's window, or inside a frame from another site.
-- It opens no address. It uses the page's own controls.
+- It can send the preview to another page of the same preview. It opens no other address.
 - It acts with the page's session: its cookies and the accounts the app is signed in to. The page already runs the code the agent writes, with the same session.
 
 What the browser refuses:

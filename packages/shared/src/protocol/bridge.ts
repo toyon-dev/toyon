@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { ATTACHMENT_LIMITS } from "../attachment.ts";
-import { PRESS_POINT_MAX, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
+import { type PageAct, PRESS_POINT_MAX, PRESS_SAID_MAX, type Seen } from "../press.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
 
 declare global {
@@ -50,7 +50,7 @@ export type ShellToBridgeMsg =
    * still that view. The answer is a `pressed` carrying the same `id`, and is the only one: a
    * press is never asked twice. With `real` the tab can put its real pointer on the page (the Mac
    * app can, a browser cannot): the page may ask for that once, with a `point`, before it presses. */
-  | { type: "press"; id: number; act: PressAct; seen?: Seen; real?: true }
+  | { type: "press"; id: number; act: PageAct; seen?: Seen; real?: true }
   /** The answer to a `point`, under the press's `id`: whether the real pointer is there now. It
    * goes by the name `press` so that the bridge hands it to the half that presses with no case of
    * its own, which the script every page carries has no bytes for. */

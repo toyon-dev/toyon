@@ -241,6 +241,9 @@ export interface AcpSessionDeps {
    * paragraph after every message while it lacks one. Read as each goes out, and awaited, since
    * the tools are asked their versions: one installed mid-chat is heard of by the next message */
   machine?: () => Promise<string | undefined>;
+  /** that the manual the agent was pointed at is ahead of the Toyon answering it, as a paragraph
+   * after every message while it is; read as each goes out, since a land or a restart moves it */
+  manual?: () => string | undefined;
   /** where the preview stands, as a block after every message; read as each goes out, since the
    * port belongs to the runtime and not to this session */
   preview?: () => string | undefined;
@@ -1488,14 +1491,16 @@ export class AcpSession implements AgentAdapter {
   }
 
   /** what the shell attached when the message was sent, then what the machine lacks to build
-   * with (beside a new project's brief, which is where a stack gets picked), then what this
-   * worktree is called and where its work stands, which siblings the message names, then where the preview stands now
+   * with (beside a new project's brief, which is where a stack gets picked) and whether the
+   * manual is ahead of this Toyon, then what this worktree is called and where its work stands,
+   * which siblings the message names, then where the preview stands now
    * that it is going out and what its page has thrown, then what landed elsewhere since the last
    * message, wrapped as one block */
   private contextFor(item: QueueItem, standing?: string, machine?: string): string | undefined {
     return ambientBlock([
       ...(item.context ?? []),
       machine,
+      this.d.manual?.(),
       this.d.self?.(),
       standing,
       ...(this.d.mentioned?.(item.text) ?? []),

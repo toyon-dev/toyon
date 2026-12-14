@@ -54,6 +54,15 @@ describe("readStill", () => {
         new Response(new Uint8Array(body), { headers: { "content-type": type } });
       if (path === "/still.png") return image(png(160, 144));
       if (path === "/still.jpg") return image(jpeg(960, 540), "image/jpeg");
+      // what the command says of its picture, beside it
+      const noted = (note: string) =>
+        new Response(new Uint8Array(png(160, 144)), { headers: { "content-type": "image/png", "x-toyon-note": note } });
+      if (path === "/noted") return noted("The game as the open page has it.");
+      if (path === "/noted-long") return noted(`  drawn\tfrom a cold start ${"x".repeat(400)}`);
+      // written as UTF-8, which a header hands over a byte a character
+      if (path === "/noted-utf8") return noted(Buffer.from("42 s old, à la carte").toString("latin1"));
+      if (path === "/noted-latin1") return noted("café");
+      if (path === "/noted-blank") return noted("   ");
       if (path === "/host") return image(req.headers.get("host") === `localhost:${port}` ? png(1, 1) : png(2, 2));
       if (path === "/moved") return Response.redirect("http://127.0.0.1:1/still.png", 302);
       if (path === "/page") return image(Buffer.from("<!doctype html><p>no picture here</p>"));
@@ -102,6 +111,18 @@ describe("readStill", () => {
     expect(a).toMatchObject({ mimeType: "image/png", width: 160, height: 144 });
     expect("bytes" in a && a.bytes.equals(png(160, 144))).toBe(true);
     expect(await readStill(at("/still.jpg"))).toMatchObject({ mimeType: "image/jpeg", width: 960, height: 540 });
+  });
+
+  test("what the command says of its still, in the note header, comes with it as one line", async () => {
+    expect(await readStill(at("/noted"))).toMatchObject({ width: 160, said: "The game as the open page has it." });
+    const long = await readStill(at("/noted-long"));
+    expect("said" in long && long.said).toStartWith("drawn from a cold start xxx");
+    expect("said" in long && long.said).toHaveLength(300);
+    expect(await readStill(at("/noted-utf8"))).toMatchObject({ said: "42 s old, à la carte" });
+    expect(await readStill(at("/noted-latin1"))).toMatchObject({ said: "café" });
+    // a still that says nothing, or nothing in print, has no words
+    expect(await readStill(at("/noted-blank"))).not.toHaveProperty("said");
+    expect(await readStill(at("/still.png"))).not.toHaveProperty("said");
   });
 
   test("the command is asked under the host name the proxy asks it under", async () => {

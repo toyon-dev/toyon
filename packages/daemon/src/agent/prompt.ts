@@ -625,6 +625,16 @@ export function pieceDroppedContext(title: string | undefined, reason: string): 
   return `${title ? `Your queued piece "${title}"` : "A piece you queued"} was dropped: ${reason.replace(/\.$/, "")}.`;
 }
 
+/** The paragraph for a Toyon started from its own source whose code has moved on that checkout
+ * since: the manual every agent was pointed at is read off the checkout, so it is ahead of the
+ * process that answers the agent. A tool the manual lists and this process never registered is
+ * missing from the agent's list with nothing to say why, and an agent that finds a documented
+ * tool gone reads it as a fault or a rule. Nothing like it for a packaged Toyon, whose manual
+ * ships with its code. */
+export function behindContext(docsDir: string): string {
+  return `This Toyon runs from a source checkout, and its code there has changed since it started. The manual in ${docsDir} is read from that checkout, so it can name a tool, a settings key or an answer this Toyon does not have until it is restarted. When something the manual names is missing, tell the user that restarting Toyon brings it: its top bar offers the restart.`;
+}
+
 /** where the project's preview stands as a message goes out, for the block that tells the agent */
 export interface PreviewStanding {
   /** the preview proc's status, "setup" while the worktree is still being made and has no procs,

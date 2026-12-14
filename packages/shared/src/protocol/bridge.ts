@@ -190,6 +190,12 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     moved: z.boolean().optional(),
     at: z.tuple([z.number(), z.number()]).optional(),
   }),
+  /** The page is laid out in a frame the tab put up to draw or to press in. A frame that is not
+   * displayed measures nothing, and being displayed again reaches the page's process after the
+   * ask does. Said once the page has a size, ahead of a `shot` that waits for the page to stop
+   * changing and ahead of a `press`: the shell's cue to tell a page it had told was off screen
+   * that it is on, with a box for the page to draw in by then. */
+  z.object({ type: z.literal("laid") }),
   /** The page asks for the tab's real pointer at a point of its viewport, in CSS pixels, ahead of
    * the press with this `id`. Only a press told `real` asks, and only once. Bounded, since the
    * page is untrusted and the point goes on to the app's main process. */

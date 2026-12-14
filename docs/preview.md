@@ -133,6 +133,9 @@ if (parent !== window) {
 - Toyon answers, then sends the message again each time the answer changes.
 - The preview is hidden while another chat is open, while a setup view or a file at full height is shown in its place, and on a phone while another screen is open.
 - A hidden tab or a minimised window is the browser's to report. Pause when `document.hidden` is true or `shown` is false.
+- While the preview is hidden, every element of the page measures 0 by 0.
+- Toyon takes a picture of a hidden page for the agent's [`screenshot`](agents.md#screenshot) and [`press`](agents.md#press). It sends `on: true` once the page has its size, and `on: false` after the picture.
+- The picture is taken when the page has not changed for half a second. Draw a frame in that time.
 - A page that does not ask needs no change.
 - In a tab of its own the page gets no answer, and `shown` stays true.
 

@@ -11,7 +11,7 @@
 
 import { keyEventCode, PRESS_DRAG_MS, type PressAct, parseKey } from "@toyon/shared";
 import type { McpToolResult } from "../agent/mcp.ts";
-import { readStill, type Still, type StillSource } from "./still.ts";
+import { oneLine, readStill, type Still, type StillSource } from "./still.ts";
 import type { Picture } from "./views.ts";
 
 /** where a command's input goes: the same four facts as where its still is read */
@@ -30,9 +30,8 @@ type Step = InputMessage | { wait: number };
 const WAIT_MS = 5_000;
 /** how long it has to let go of what a press cut short left down */
 const RELEASE_WAIT_MS = 1_000;
-/** the most of an answer that is read, and the most of it an agent is told */
+/** the most of an answer that is read */
 const ANSWER_MAX_BYTES = 4096;
-const SAID_MAX = 300;
 /** a finger is down this long in a tap, and a key in a press with no hold: long enough that a
  * program polling its input at 30 frames a second sees it down */
 const TAP_MS = 60;
@@ -49,9 +48,6 @@ const EDGE = 0.02;
 /** the screen is read this long after the last message, as a page's picture is taken half a
  * second after it last changed */
 const SETTLE_MS = 500;
-
-// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is taken out
-const UNPRINTED = /[\u0000-\u001f\u007f\ufffd]+/g;
 
 export const NO_TAB = "Toyon is not open in any browser tab";
 const NO_PICTURE = "A place on the program's screen is read off a picture of it. Take one with screenshot first.";
@@ -232,9 +228,7 @@ async function sentence(res: Response): Promise<string> {
     chunks.push(value);
   }
   await reader.cancel();
-  const text = Buffer.concat(chunks).subarray(0, ANSWER_MAX_BYTES).toString("utf8");
-  // one line, with nothing in it that is not print
-  return [...text.replace(UNPRINTED, " ").replace(/\s+/g, " ").trim()].slice(0, SAID_MAX).join("");
+  return oneLine(Buffer.concat(chunks).subarray(0, ANSWER_MAX_BYTES).toString("utf8"));
 }
 
 /** Hand the command one message. Any 2xx is the command saying its program has it, with what it
@@ -366,13 +360,15 @@ export async function pressScreen(
   const after = await (o.readStill ?? readStill)(still);
   if ("failed" in after) return { result: { text: `${done} No picture came after it: ${after.failed}` }, sent: true };
   // the end of the line is what the call's row reads the press's place off, to mark the picture
-  // (`pressedAt`): the place as a pixel of this still, whatever size the last one was
+  // (`pressedAt`): the place as a pixel of this still, whatever size the last one was. What the
+  // command said of the still goes before it for that reason.
+  const note = after.said ? ` \`${input.name}\` says of the still: "${after.said}".` : "";
   const landed = planned.at
     ? `, with the press at ${Math.min(after.width - 1, Math.round(planned.at[0] * after.width))}, ${Math.min(after.height - 1, Math.round(planned.at[1] * after.height))}`
     : "";
   return {
     result: {
-      text: `${done} The picture is its still (${still.path}) after it, the program's screen without the page around it, ${after.width} by ${after.height} pixels${landed}.`,
+      text: `${done}${note} The picture is its still (${still.path}) after it, the program's screen without the page around it, ${after.width} by ${after.height} pixels${landed}.`,
       images: [{ data: after.bytes.toString("base64"), mimeType: after.mimeType }],
     },
     sent: true,

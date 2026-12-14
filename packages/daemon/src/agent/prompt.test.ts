@@ -3,6 +3,7 @@ import type { ContentBlock } from "@agentclientprotocol/sdk/unstable";
 import type { PickRef } from "@toyon/shared";
 import {
   ambientBlock,
+  behindContext,
   buildPrompt,
   fileCaption,
   fixTo,
@@ -646,6 +647,15 @@ describe("tierContext", () => {
     expect(tierContext({ procs: [{ ...api, source: stage, behind: true }], mainDirty: 0 })).toContain(
       "Files api runs on have changed in this worktree; the user may want it moved to here.",
     );
+  });
+});
+
+describe("behindContext", () => {
+  test("says where the manual is read from, that it can be ahead, and what brings the rest", () => {
+    const said = behindContext("/Users/me/toyon/docs");
+    expect(said).toContain("The manual in /Users/me/toyon/docs is read from that checkout");
+    expect(said).toContain("a tool, a settings key or an answer this Toyon does not have until it is restarted");
+    expect(said).toEndWith("its top bar offers the restart.");
   });
 });
 

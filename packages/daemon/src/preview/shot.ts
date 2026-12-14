@@ -211,8 +211,9 @@ export class ShotTool implements ToolProvider {
     const said = unused.length
       ? ` ${unused.map((k) => `\`${k}\``).join(" and ")} ${unused.length > 1 ? "do" : "does"} not apply to a still.`
       : "";
+    const note = still.said ? ` \`${src.name}\` says of it: "${still.said}".` : "";
     return {
-      text: `${tabs === null ? NO_TAB : "No tab could draw this preview"}, so this is \`${src.name}\`'s own still (${src.path}), ${still.width} by ${still.height} pixels: the program's screen, without the page around it.${said}`,
+      text: `${tabs === null ? NO_TAB : "No tab could draw this preview"}, so this is \`${src.name}\`'s own still (${src.path}), ${still.width} by ${still.height} pixels: the program's screen, without the page around it.${said}${note}`,
       images: [{ data: still.bytes.toString("base64"), mimeType: still.mimeType }],
     };
   }

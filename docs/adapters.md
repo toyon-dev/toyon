@@ -61,7 +61,8 @@ bun add @toyon-dev/preview-kit
 - The kit listens on `$PORT`, serves the page, sends the frames, gives the still and stops on SIGTERM.
 - It passes keys and the pointer from the page to your code.
 - You write the part that starts the program and reads its screen.
-- The options are in the package's README.
+- The kit also exports `probeCommand`, `watchServer`, `frameFile` and `preview.setPage`. Test helpers are in `@toyon-dev/preview-kit/testing`.
+- The options and the exports are in the package's README.
 
 ## What an adapter must do
 
@@ -75,7 +76,8 @@ bun add @toyon-dev/preview-kit
 - [Take input](#input-from-the-agent) at a path if it gives a still.
 - Draw on a 2D canvas, or redraw a WebGL canvas at least ten times a second. A [picture of the page](preview.md#what-the-picture-leaves-out) leaves out a WebGL canvas that redraws less often.
 - Send a frame only after the page has drawn the ones before it. A slow page then gets fewer frames and no backlog.
-- [Ask whether the preview is hidden](preview.md#when-the-preview-is-hidden), and stop sending frames while it is.
+- [Ask whether the preview is hidden](preview.md#when-the-preview-is-hidden), and stop sending frames while it is. Send a frame as soon as it is shown again. Before a picture of a hidden page, Toyon tells the page it is shown.
+- Write to the page's DOM only when a value changes. Toyon takes a picture when the DOM has not changed for half a second. It waits 4 seconds at most. A page that sets an attribute on every frame makes each picture take 4 seconds.
 - Reconnect when the adapter restarts. Reload the page if the adapter now serves a different one.
 - Put build output in a folder git ignores. Each copy has its own.
 - Put a large download in one folder for the machine, outside the project. Every copy shares it. See [emulators and simulators](#emulators-and-simulators).
@@ -93,7 +95,7 @@ bunx @toyon-dev/preview-kit probe -- bun preview/server.ts
 - It checks `$PORT`, the page, the still and SIGTERM. It checks that frames stop for a slow page and for a hidden one.
 - It posts a touch to `/input`. For an adapter with no such path, add `--no-input`.
 - The exit code is 1 when a check fails.
-- For a program that runs in the page, add `--in-page`.
+- For a program that runs in the page, add `--in-page`. The probe then posts no touch. To check an input path as well, name it with `--input`.
 - For an adapter that gives no still, add `--no-still`.
 - `bunx @toyon-dev/preview-kit help` lists every option.
 
@@ -132,6 +134,7 @@ An adapter can give one itself. Name a path in the settings file:
 - At most 5 MB, and 2576 pixels on a side.
 - Toyon asks the command directly, with a `GET`. It waits 5 seconds. A redirect is refused.
 - Toyon asks only when no tab can draw the preview. The agent is told the picture is the program's screen and has no page around it.
+- To tell the agent something about the picture, set the `x-toyon-note` header on the answer. The agent is given its text with the picture, up to 300 characters. Use it for how old the picture is, or what it is a picture of.
 - Only the [`preview`](settings.md#keys) command's still is used, and only while that command is running.
 
 ## Input from the agent
@@ -155,7 +158,7 @@ An adapter can take the input itself. Name a path in the settings file, beside t
 - Answer with any 2xx status once the program has the input. Toyon waits 5 seconds. A redirect is refused.
 - A `text/plain` body is given to the agent, up to 300 characters. Use it for what the agent should know about the input.
 - Any other status stops the press. The agent is told the status and the `text/plain` body.
-- Half a second after the last message, Toyon reads the still.
+- Half a second after the last message, Toyon reads the still. The agent is given its [`x-toyon-note`](#a-still-for-the-agent) too.
 - Toyon posts only when no tab can make the press. A point read off the still always goes to the command.
 - Only the [`preview`](settings.md#keys) command's path is used, and only while that command is running.
 

@@ -3,7 +3,9 @@
 // names a path that answers with that picture. It is what the `screenshot` tool hands the agent
 // when no tab can draw the preview. The command is the person's own code, already run by Toyon;
 // what is guarded here is what the answer may be: an image, of a size an agent can be sent, from
-// that command and nowhere it points to.
+// that command and nowhere it points to. A picture cannot say what it is of (the screen as the
+// person left it, or one drawn from a cold start; now, or a minute old), so the command may say
+// it in a header beside the picture, and the agent is given that sentence with it.
 
 import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from "@toyon/shared";
 
@@ -23,10 +25,25 @@ export interface Still {
   mimeType: "image/png" | "image/jpeg";
   width: number;
   height: number;
+  /** what the command said of the picture, in its `STILL_NOTE` header; absent when it said nothing */
+  said?: string;
 }
 
 /** how long a command has to answer: it is asked for a frame it already has */
 const WAIT_MS = 5_000;
+/** the header a command writes a sentence about its still in, for the agent to be given */
+export const STILL_NOTE = "x-toyon-note";
+/** the most of a command's own words an agent is told, with a still or after an input */
+const SAID_MAX = 300;
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: control characters are what is taken out
+const UNPRINTED = /[\u0000-\u001f\u007f\ufffd]+/g;
+
+/** A command's own words as one line an agent can be told: nothing in it that is not print, and
+ * cut to a sentence's length. */
+export function oneLine(text: string): string {
+  return [...text.replace(UNPRINTED, " ").replace(/\s+/g, " ").trim()].slice(0, SAID_MAX).join("");
+}
 
 const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -54,6 +71,17 @@ export function imageSize(b: Uint8Array): Pick<Still, "mimeType" | "width" | "he
     }
   }
   return null;
+}
+
+/** A header's value as its sender wrote it. It arrives a byte a character, so one written as
+ * UTF-8 reads as two or three wrong characters for each of its own; bytes that are not UTF-8 are
+ * Latin-1, which is what they were read as. */
+function headerText(raw: string): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Uint8Array.from(raw, (c) => c.charCodeAt(0)));
+  } catch {
+    return raw;
+  }
 }
 
 const mb = (bytes: number) => `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -106,7 +134,8 @@ export async function readStill(src: StillSource, waitMs = WAIT_MS): Promise<Sti
         failed: `${where} is ${width} by ${height} pixels. A picture can be ${IMAGE_MAX_EDGE} on a side at most.`,
       };
     }
-    return { bytes, ...image };
+    const said = oneLine(headerText(res.headers.get(STILL_NOTE) ?? ""));
+    return { bytes, ...image, ...(said ? { said } : {}) };
   } catch {
     // a refused connection, a reset, or the wait running out: there is no picture either way
     return {

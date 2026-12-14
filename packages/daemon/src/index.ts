@@ -250,6 +250,8 @@ const runtime: RuntimeRegistry = new RuntimeRegistry({
   tools: machine,
   // a package built before the manual shipped with it has none to point at
   ...(existsSync(join(DOCS, "adapters.md")) ? { docsDir: DOCS } : {}),
+  // read as a message goes out, long after boot has built the watch below
+  behind: (): boolean => self.get()?.restart === true,
   agents,
   managed: managed.policy,
   readiness,

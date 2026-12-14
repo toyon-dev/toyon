@@ -7,12 +7,12 @@
 import type { Pt } from "@toyon/shared/press";
 import type { BridgeToShellMsg, ShellToBridgeMsg } from "@toyon/shared/protocol/bridge";
 import { snapdom } from "@zumer/snapdom";
-import { press, seenNow } from "./press.ts";
+import { laidOut, press, seenNow } from "./press.ts";
 import { standIn, stills } from "./still.ts";
 
 type Shot = Extract<ShellToBridgeMsg, { type: "shot" }>;
 type Ask = Shot | Extract<ShellToBridgeMsg, { type: "press" }>;
-type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" | "pressed" | "point" }>) => void;
+type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" | "pressed" | "point" | "laid" }>) => void;
 
 declare global {
   interface Window {
@@ -140,11 +140,24 @@ window.__toyonShot ??= (ask, post) => {
           post({ type: "point", id: ask.id, at });
         })
     : undefined;
-  void press(ask.act, ask.seen, point).then((pressed) => post({ type: "pressed", id: ask.id, ...pressed }));
+  void shown(post)
+    .then(() => press(ask.act, ask.seen, point))
+    .then((pressed) => post({ type: "pressed", id: ask.id, ...pressed }));
 };
+
+/** Say the page is laid out, once it is. The frame may have been put up for this ask, and a page
+ * that draws only while it is on screen (one that streams an emulator's picture) was told it is
+ * not: the tab tells it otherwise on this cue, when the page has a box to draw in. A page that
+ * never gets one says nothing. */
+async function shown(post: Post): Promise<void> {
+  if (await laidOut()) post({ type: "laid" });
+}
 
 async function draw(ask: Shot, post: Post): Promise<void> {
   if (ask.width) await wide(ask.width);
+  // a picture asked for unseen: the wait below is then the page's time to draw what it had
+  // stopped drawing
+  if (ask.settle) await shown(post);
   // a page laid out again for another width is one that has just changed, however it was asked
   if (ask.settle || ask.width) await settled();
   // The picture is drawn through an SVG image the renderer makes from the page, held in a data:

@@ -35,6 +35,8 @@ Toyon gives each agent seven tools over MCP.
 
 An agent gets the tools if it announces HTTP MCP support when a session starts. Claude Code and Codex do. Who can call the tools is in [trust.md](trust.md).
 
+An agent has six tools and no `press` on a machine whose [policy file](policy.md) sets `press` to `false`.
+
 ### `worktrees`
 
 Lists the project's other chats, open and archived. For each one it returns the title, the branch, the path of the chat on disk, and the first message sent there.
@@ -125,11 +127,12 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 
 - The page draws the picture in the Mac app or your browser, as it does for a [mark](preview.md#marking-the-page). Toyon must be open in the app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that there is no picture.
 - The tab can be on another chat. It then draws this chat's page out of sight, at the size of the preview it shows. The preview must be running.
+- A page that [asked whether it is hidden](preview.md#when-the-preview-is-hidden) is told it is shown while the picture is taken.
 - The picture is of the part on screen. The agent can ask for the whole page.
 - The agent can name another page of the preview. Toyon loads that page out of sight for the picture. Your preview stays on its page. The picture has nothing you typed or opened. The agent cannot press in that picture. To press on that page, it sends your preview there with [`press`](#press).
 - The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. For the page you are on, your preview is that wide for the moment of the picture, then as it was. For another page, your preview does not change.
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
-- If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page.
+- If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page. If the command sends a sentence about the picture, the agent is given it.
 - The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.
 - With a picture of the page you are on, the agent is told the errors that page has thrown since it last loaded, up to five. A page that threw none adds nothing. A picture of another page comes without errors.
 

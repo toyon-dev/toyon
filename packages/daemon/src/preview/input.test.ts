@@ -291,6 +291,15 @@ describe("pressScreen", () => {
     );
   });
 
+  test("what the command says of the still after it is passed on, ahead of the place the row reads", async () => {
+    const { press } = world({ read: { ...STILL, said: "Drawn from a cold start." } });
+    const r = await press({ do: "click", at: [540, 600] });
+    expect(r.result.text).toBe(
+      "Toyon is not open in any browser tab, so this went to `web`'s own screen (/input): tapped at 540, 600. `web` says of the still: \"Drawn from a cold start.\". The picture is its still (/still.png) after it, the program's screen without the page around it, 1080 by 2400 pixels, with the press at 540, 600.",
+    );
+    expect(pressedAt(r.result.text)).toEqual([0.5, 0.25]);
+  });
+
   test("the place of a press is said in the pixels of the still that came after it; a key has none", async () => {
     // the screen was drawn at half the size after the press
     const half = world({ read: { ...STILL, width: 540, height: 1200 } });

@@ -33,6 +33,7 @@ import type { ToyonMcp } from "../agent/mcp.ts";
 import { commandFolders, readCommandOrigins } from "../agent/origins.ts";
 import { listDoc, ownPlanPath, planEdited, writePlanDoc, writePlanDocNow } from "../agent/planDoc.ts";
 import {
+  behindContext,
   machineContext,
   type PreviewStanding,
   previewContext,
@@ -119,6 +120,9 @@ export interface RuntimeDeps {
   agents: AgentRegistry;
   /** where Toyon's manual is on this machine, for the agents to be told; absent when it is not there */
   docsDir?: string;
+  /** whether this Toyon's code is older than the checkout it was started from, which is where
+   * `docsDir` is read from: the manual then describes more than the process has. Never, when absent. */
+  behind?: () => boolean;
   /** a worktree's agent is about to be sent a turn; awaited before the prompt goes. Absent in tests */
   turnStarting?: (worktreeId: string) => Promise<void>;
   /** what the managed policy lets an agent session offer; everything when absent (tests) */
@@ -330,6 +334,7 @@ function defaultAgent(
       if (!m || (!m.stubbed() && m.has("git") && m.has("node") && m.has("npm"))) return undefined;
       return machineContext(await m.tools(), m.stubbed());
     },
+    manual: () => (d.docsDir && d.behind?.() ? behindContext(d.docsDir) : undefined),
     pageErrors: () => d.pageErrors?.(wt.id),
     // the project's other worktrees, open ones first and then the archive, read as the message
     // goes out: a row made or archived since the session opened is one the message can name. The

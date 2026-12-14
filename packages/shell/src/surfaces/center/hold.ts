@@ -9,6 +9,12 @@
 // on the same preview, opened at that page, laid out unseen the same way and gone once the page
 // is drawn. The person's own frame stays on its page, with what they typed and where they
 // scrolled.
+//
+// A page that streams its picture (an emulator's screen, a game's) stopped asking for frames when
+// it was told it left the screen, so it would be drawn as it stood then, or with nothing on it. A
+// worktree's own page counts as on screen for as long as it is held to be drawn: the centre tells
+// it so once the page says it is laid out, and the half second a picture waits for the page to
+// stop changing is its time to draw a frame.
 
 /** how long a frame put up for a picture has to say its page loaded: a server already running
  * answers in a moment, and a route that compiles first takes a few seconds */
@@ -52,13 +58,18 @@ export interface HoldDeps {
   /** the frame to keep laid out, or none: the centre puts a worktree's own up when it is down,
    * and mounts a frame of its own for as long as it is held */
   put: (held: Held | null) => void;
+  /** a worktree's own page is about to be drawn (`on`), or has been: for as long, its page is
+   * to be told it is on screen. Nobody is told when absent. */
+  drawn?: (id: string, on: boolean) => void;
   waitMs?: number;
 }
 
 export interface Holds {
   /** Keep a worktree's page drawable for as long as `run` takes, and give back what it gives.
-   * Rejects with the reason when there is no page to hold or it never loads. */
-  hold<T>(id: string, run: () => Promise<T>): Promise<T>;
+   * Rejects with the reason when there is no page to hold or it never loads. `drawn` is false for
+   * a frame put up only so its page has loaded: nothing is drawn of it, and its page is not told
+   * it is on screen. */
+  hold<T>(id: string, run: () => Promise<T>, drawn?: boolean): Promise<T>;
   /** Keep a frame of its own on a worktree's preview, opened at `path`, for as long as `run`
    * takes: `run` is given the key the frame is asked under. Rejects the same way. */
   fresh<T>(id: string, at: { path: string; width?: number }, run: (key: string) => Promise<T>): Promise<T>;
@@ -72,7 +83,7 @@ export function createHolds(d: HoldDeps): Holds {
   let waiting: { key: string; go: () => void } | null = null;
   let freshSeq = 0;
   /** one turn: the frame `held` names kept up from its page loading until `run` is done */
-  const take = <T>(held: () => Held, run: (key: string) => Promise<T>): Promise<T> => {
+  const take = <T>(held: () => Held, run: (key: string) => Promise<T>, drawn = false): Promise<T> => {
     const mine = turn.then(async () => {
       const frame = held();
       const key = frame.fresh?.key ?? frame.id;
@@ -80,6 +91,9 @@ export function createHolds(d: HoldDeps): Holds {
       const why = d.refuse(frame.id, frame.fresh !== undefined);
       if (why) throw new Error(why);
       try {
+        // before the frame goes up: a page that loads for this asks whether it is on screen as
+        // its script starts, and is answered by what was said here
+        if (drawn) d.drawn?.(frame.id, true);
         await new Promise<void>((resolve, reject) => {
           const late = setTimeout(() => {
             waiting = null;
@@ -97,6 +111,7 @@ export function createHolds(d: HoldDeps): Holds {
         });
         return await run(key);
       } finally {
+        if (drawn) d.drawn?.(frame.id, false);
         d.put(null);
       }
     });
@@ -104,7 +119,7 @@ export function createHolds(d: HoldDeps): Holds {
     return mine;
   };
   return {
-    hold: (id, run) => take(() => ({ id }), run),
+    hold: (id, run, drawn = true) => take(() => ({ id }), run, drawn),
     // a key of its own each time: the frame before it may still be answering, and nothing it
     // says is about this one
     fresh: (id, at, run) => take(() => ({ id, fresh: { key: `${FRESH}${++freshSeq}`, ...at } }), run),

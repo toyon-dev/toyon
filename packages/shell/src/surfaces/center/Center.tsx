@@ -274,6 +274,9 @@ export function Center({
   lostRef.current = lost;
   // the frame whose page a person can see (frames.ts), as its page was last told
   const seenRef = useRef<string | null>(null);
+  // the frame held to be drawn (hold.ts): its page is told it is on screen for as long, whether
+  // or not it is the one a person can see, since a page that streams its picture stops when hidden
+  const drawnRef = useRef<string | null>(null);
 
   // navigate a dead frame again: on another machine with a fresh code, since the one in its
   // address was spent by the request that opened it
@@ -319,6 +322,13 @@ export function Center({
         return areaHiddenRef.current ? NO_ROOM : null;
       },
       put: setHold,
+      drawn: (id, on) => {
+        drawnRef.current = on ? id : null;
+        // Only the end is said here. A frame that is not displayed measures nothing, and a page
+        // told it is on screen before it has a box may not draw: its page says when it is laid
+        // out (`laid`, below), and is told then. The page a person can see stays on screen.
+        if (!on && seenRef.current !== id) previewBus.post(id, { type: "visible", on: false });
+      },
     }),
   );
 
@@ -398,7 +408,9 @@ export function Center({
         if (isFresh(id)) {
           switch (d.type) {
             case "visible":
-              previewBus.post(id, { type: "visible", on: false });
+              // nobody sees it, and it is up only to be drawn: a page that streams its picture
+              // has to ask for one
+              previewBus.post(id, { type: "visible", on: true });
               break;
             case "loaded":
               // the theme the person's own frame was given, so the page is drawn as they see it
@@ -442,7 +454,7 @@ export function Center({
             break;
           case "visible":
             // the page asks: its listener was not there for anything said before its script ran
-            previewBus.post(id, { type: "visible", on: seenRef.current === id });
+            previewBus.post(id, { type: "visible", on: seenRef.current === id || drawnRef.current === id });
             break;
           case "loaded":
             // this frame has a page on it now, so it is the one to show
@@ -507,6 +519,11 @@ export function Center({
           }
           case "pick-cancel":
             dispatch({ a: "set-picking", v: false });
+            break;
+          case "laid":
+            // the page held to be drawn has a box now: one that streams its picture stopped when
+            // it was told it left the screen, and the picture waits half a second for a frame
+            if (drawnRef.current === id && seenRef.current !== id) previewBus.post(id, { type: "visible", on: true });
             break;
           case "marked":
           case "shot":
@@ -604,7 +621,7 @@ export function Center({
         warmTimers.current.delete(id);
         if (frameRefs.current.has(id)) return;
         holds.current
-          .hold(id, () => new Promise<void>((resolve) => setTimeout(resolve, WARM_SETTLE_MS)))
+          .hold(id, () => new Promise<void>((resolve) => setTimeout(resolve, WARM_SETTLE_MS)), false)
           // no page to put up (asleep, a terminal, a pane over the centre): the press loads it,
           // as it would have
           .catch(() => {});
@@ -897,7 +914,8 @@ export function Center({
     const was = seenRef.current;
     if (was === seenId) return;
     seenRef.current = seenId;
-    if (was) previewBus.post(was, { type: "visible", on: false });
+    // a page left while it is being drawn hears it once the picture is done (`drawn`, above)
+    if (was && drawnRef.current !== was) previewBus.post(was, { type: "visible", on: false });
     if (seenId) previewBus.post(seenId, { type: "visible", on: true });
   }, [seenId]);
   // what stands above the panes is a chat and not their app: the project's own with nothing to

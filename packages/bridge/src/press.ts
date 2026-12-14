@@ -915,7 +915,7 @@ const LAID_OUT_MAX_MS = 1500;
  * last had while every element in it measures nothing. Being displayed again crosses to this
  * process on its own time, and a press before it does would find the whole page hidden. By the
  * clock, since a frame nobody sees may get no frame callbacks. */
-async function laidOut(): Promise<boolean> {
+export async function laidOut(): Promise<boolean> {
   const root = document.documentElement;
   const from = performance.now();
   while (!(root.clientWidth && root.clientHeight && root.getBoundingClientRect().width)) {

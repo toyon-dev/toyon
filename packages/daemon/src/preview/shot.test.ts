@@ -308,6 +308,16 @@ describe("ShotTool", () => {
       expect(reads).toEqual([SOURCE]);
     });
 
+    test("what the command says of its still is given with it, after what does not apply", async () => {
+      const { tool } = setup({ viewers: 0, still: SOURCE, read: { ...STILL, said: "The picture is 42 seconds old." } });
+      expect((await tool.call("w1", {})).text).toEndWith(
+        'the program\'s screen, without the page around it. `web` says of it: "The picture is 42 seconds old.".',
+      );
+      expect((await tool.call("w1", { width: 390 })).text).toEndWith(
+        '`width` does not apply to a still. `web` says of it: "The picture is 42 seconds old.".',
+      );
+    });
+
     test("with every tab drawing nothing, its still is the picture", async () => {
       const { tool, asks, reads } = setup({ still: SOURCE });
       const call = tool.call("w1", {});

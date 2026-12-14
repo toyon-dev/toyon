@@ -1045,6 +1045,30 @@ describe("AcpSession", () => {
     await w.session.close();
   });
 
+  test("a manual ahead of this Toyon is said after what the machine lacks, for as long as it is", async () => {
+    const fake = fakeAgent(say("ok"));
+    let manual: string | undefined = "The manual is ahead of this Toyon.";
+    const w = world(fake, claudeSpec, 60_000, undefined, {
+      self: () => "This worktree is named.",
+      machine: async () => "This machine has no node.",
+      manual: () => manual,
+    });
+    w.session.send("press the button");
+    await w.idle();
+    // Toyon was restarted, or main went back to where it started
+    manual = undefined;
+    w.session.send("and now");
+    await w.idle();
+    expect(fake.prompts.map((p) => p.prompt.map((b) => (b as { text: string }).text))).toEqual([
+      [
+        "press the button",
+        "[Attached by Toyon:\nThis machine has no node.\n\nThe manual is ahead of this Toyon.\n\nThis worktree is named.]",
+      ],
+      ["and now", "[Attached by Toyon:\nThis machine has no node.\n\nThis worktree is named.]"],
+    ]);
+    await w.session.close();
+  });
+
   test("the worktrees a message names ride in the block after its own context and before the preview", async () => {
     const fake = fakeAgent(say("ok"));
     const w = world(fake, claudeSpec, 60_000, undefined, {

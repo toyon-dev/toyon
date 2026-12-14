@@ -79,36 +79,60 @@ export interface MenuOptions {
   commandLine?: boolean;
 }
 
+const appSection = (opts: MenuOptions, settings: boolean): MenuSection => ({
+  label: "Toyon",
+  role: "appMenu",
+  items: [
+    role("about"),
+    { kind: "act", act: "check-updates", label: "Check for Updates" },
+    { kind: "act", act: "restart-update", label: "Restart to Update", hidden: true },
+    ...(opts.commandLine
+      ? [{ kind: "act", act: "install-cli", label: "Install Command Line Tool" } satisfies MenuEntry]
+      : []),
+    sep,
+    ...(settings ? [chord("keys", "Settings"), sep] : []),
+    { kind: "act", act: "start", label: "Start Toyon" },
+    sep,
+    role("services"),
+    sep,
+    role("hide"),
+    role("hideOthers"),
+    role("unhide"),
+    sep,
+    { kind: "act", act: "stop-quit", label: "Stop Toyon and Quit" },
+    role("quit"),
+  ],
+});
+
+const EDIT: MenuEntry[] = [
+  role("undo"),
+  role("redo"),
+  sep,
+  role("cut"),
+  role("copy"),
+  role("paste"),
+  role("pasteAndMatchStyle"),
+  role("selectAll"),
+];
+
+const ZOOM: MenuEntry[] = [role("resetZoom"), role("zoomIn"), role("zoomOut"), role("togglefullscreen")];
+
+const HELP: MenuSection = {
+  label: "Help",
+  role: "help",
+  items: [
+    { kind: "act", act: "help", label: "Toyon Help" },
+    { kind: "act", act: "notes", label: "Release Notes" },
+    sep,
+    { kind: "act", act: "logs", label: "Show Logs" },
+  ],
+};
+
 /** The roles `reload` and `close` are left out on purpose: ⌘R and ⌘W are the shell's (reload the
  * preview, close a pane), and the system's would reload the whole shell and close the window. */
 export function menuTemplate(opts: MenuOptions = {}): MenuSection[] {
-  const commandLine: MenuEntry[] = opts.commandLine
-    ? [{ kind: "act", act: "install-cli", label: "Install Command Line Tool" }]
-    : [];
   return [
-    {
-      label: "Toyon",
-      role: "appMenu",
-      items: [
-        role("about"),
-        { kind: "act", act: "check-updates", label: "Check for Updates" },
-        { kind: "act", act: "restart-update", label: "Restart to Update", hidden: true },
-        ...commandLine,
-        sep,
-        chord("keys", "Settings"),
-        sep,
-        { kind: "act", act: "start", label: "Start Toyon" },
-        sep,
-        role("services"),
-        sep,
-        role("hide"),
-        role("hideOthers"),
-        role("unhide"),
-        sep,
-        { kind: "act", act: "stop-quit", label: "Stop Toyon and Quit" },
-        role("quit"),
-      ],
-    },
+    appSection(opts, true),
     {
       label: "File",
       items: [chord("new"), chord("project"), chord("quick-open"), sep, chord("close")],
@@ -116,19 +140,7 @@ export function menuTemplate(opts: MenuOptions = {}): MenuSection[] {
     {
       label: "Edit",
       role: "editMenu",
-      items: [
-        role("undo"),
-        role("redo"),
-        sep,
-        role("cut"),
-        role("copy"),
-        role("paste"),
-        role("pasteAndMatchStyle"),
-        role("selectAll"),
-        sep,
-        chord("search"),
-        chord("chats"),
-      ],
+      items: [...EDIT, sep, chord("search"), chord("chats")],
     },
     {
       label: "View",
@@ -144,25 +156,27 @@ export function menuTemplate(opts: MenuOptions = {}): MenuSection[] {
         chord("back"),
         chord("forward"),
         sep,
-        role("resetZoom"),
-        role("zoomIn"),
-        role("zoomOut"),
-        role("togglefullscreen"),
+        ...ZOOM,
         sep,
         { kind: "act", act: "reload-shell", label: "Reload Toyon" },
         { kind: "act", act: "devtools", label: "Developer Tools", accelerator: "Alt+Cmd+I" },
       ],
     },
     { label: "Window", role: "windowMenu", items: [] },
-    {
-      label: "Help",
-      role: "help",
-      items: [
-        { kind: "act", act: "help", label: "Toyon Help" },
-        { kind: "act", act: "notes", label: "Release Notes" },
-        sep,
-        { kind: "act", act: "logs", label: "Show Logs" },
-      ],
-    },
+    HELP,
+  ];
+}
+
+/** The menus while a window that shows a page is in front. A menu's keys are the app's, whichever
+ * window has the keyboard, so the shell's chords are left out: ⌘W there would close a pane in the
+ * window behind. Here ⌘W and ⌘R are the system's, and they close and reload the page in front. */
+export function pageMenuTemplate(opts: MenuOptions = {}): MenuSection[] {
+  return [
+    appSection(opts, false),
+    { label: "File", items: [role("close")] },
+    { label: "Edit", role: "editMenu", items: EDIT },
+    { label: "View", items: [role("reload"), sep, ...ZOOM] },
+    { label: "Window", role: "windowMenu", items: [] },
+    HELP,
   ];
 }

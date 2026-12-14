@@ -1,6 +1,7 @@
-// What the Mac app's window lets a page do. Electron grants every permission a page asks for
-// unless told otherwise, and a browser's own prompts are not there to ask the person, so the
-// answer is decided here by whose page is asking: the shell, or a preview it frames.
+// What a page in the Mac app may do. Electron grants every permission a page asks for unless
+// told otherwise, and a browser's own prompts are not there to ask the person, so the answer is
+// decided here by whose page is asking: the shell, a preview it frames, or a page shown in a
+// window of its own.
 
 import type { PageKind } from "./origins.ts";
 
@@ -34,11 +35,16 @@ const PREVIEW = new Set([
   "sensors",
 ]);
 
-/** Whose page is asking, from where it sits in the window. The top of the window is the shell or
- * it is nothing. Every frame under it is a page the shell framed or one nested in such a page: a
+/** a page from somewhere else, shown whole in a window: what a browser tab does without asking */
+const OUTSIDE = new Set(["clipboard-sanitized-write", "fullscreen"]);
+
+/** Whose page is asking, from where it sits. The top of the shell's window is the shell or it is
+ * nothing. Every frame under it is a page the shell framed or one nested in such a page: a
  * preview, whatever its address, since a machine listed beside this one serves its previews from
- * its own name and not from this machine. */
-export function asker(kind: PageKind, isMainFrame: boolean): PageKind {
+ * its own name and not from this machine. A window that shows a page has no shell in it: a page
+ * served from this machine is a preview there, framed or not, and any other is an outside page. */
+export function asker(kind: PageKind, isMainFrame: boolean, inShellWindow: boolean): PageKind {
+  if (!inShellWindow) return kind === "preview" ? "preview" : "external";
   if (!isMainFrame) return "preview";
   return kind === "shell" ? "shell" : "other";
 }
@@ -46,18 +52,32 @@ export function asker(kind: PageKind, isMainFrame: boolean): PageKind {
 export function allowsPermission(permission: string, asker: PageKind): boolean {
   if (asker === "shell") return SHELL.has(permission);
   if (asker === "preview") return PREVIEW.has(permission);
+  if (asker === "external") return OUTSIDE.has(permission);
   return false;
 }
 
-/** where a navigation of the window's own page goes: it stays on the shell and nowhere else */
+/** where a navigation of the shell window's own page goes: it stays on the shell and nowhere else */
 export function onNavigate(to: PageKind): "stay" | "browser" | "drop" {
   if (to === "shell") return "stay";
   // a preview opened whole belongs in the browser too: the window has no bar to come back with
   return to === "other" ? "drop" : "browser";
 }
 
-/** a new window is never the app's: a web page goes to the browser, a mail link to the mail app */
-export function onOpen(url: string, kind: PageKind): "browser" | "drop" {
-  if (kind !== "other") return "browser";
+/** Where a navigation of a page's window goes. Anywhere a sign-in sends it, which ends on an
+ * address nobody can list beforehand. Never the shell: that page reads its token from storage
+ * and would be a second Toyon, in a window made for somebody else's page. */
+export function onPageNavigate(to: PageKind): "stay" | "drop" {
+  return to === "shell" ? "drop" : "stay";
+}
+
+/** Where a page asked for in a new window goes. A popup is a window of the app's: the page that
+ * opened it waits to hear from it, and a sign-in done there is one the previews share, neither of
+ * which the browser can give. A popup may start empty and be sent to its address after. Any other
+ * web page is a link, and goes to the browser; a mail link goes to the mail app. */
+export function onOpen(url: string, kind: PageKind, disposition: string): "window" | "browser" | "drop" {
+  const popup = disposition === "new-window";
+  if (kind === "preview" || kind === "external") return popup ? "window" : "browser";
+  if (kind === "shell") return "browser";
+  if (popup && url === "about:blank") return "window";
   return url.startsWith("mailto:") ? "browser" : "drop";
 }

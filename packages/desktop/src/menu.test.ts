@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { CHORDS, chordKeydown, matchChord } from "@toyon/shared";
-import { accelerator, menuLabel, menuTemplate } from "./menu.ts";
+import { accelerator, menuLabel, menuTemplate, pageMenuTemplate } from "./menu.ts";
 
 const entries = menuTemplate().flatMap((s) => s.items);
 const chords = entries.filter((e) => e.kind === "chord");
@@ -29,6 +29,30 @@ describe("menuTemplate", () => {
     expect(roles).not.toContain("reload");
     expect(roles).not.toContain("forceReload");
     expect(roles).not.toContain("close");
+  });
+});
+
+describe("pageMenuTemplate", () => {
+  const page = pageMenuTemplate({ commandLine: true }).flatMap((s) => s.items);
+
+  test("none of the shell's chords: a key pressed over a page would act on the shell behind it", () => {
+    expect(page.filter((e) => e.kind === "chord")).toEqual([]);
+  });
+
+  test("close and reload are the system's there, for the page in front", () => {
+    const roles = page.flatMap((e) => (e.kind === "role" ? [e.role] : []));
+    expect(roles).toContain("close");
+    expect(roles).toContain("reload");
+  });
+
+  test("the app's own items stay: updates, start, stop and quit", () => {
+    const acts = page.flatMap((e) => (e.kind === "act" ? [e.act] : []));
+    for (const act of ["check-updates", "restart-update", "install-cli", "start", "stop-quit", "logs"] as const) {
+      expect(acts).toContain(act);
+    }
+    // these two act on the shell's window, which is not the one in front
+    expect(acts).not.toContain("reload-shell");
+    expect(acts).not.toContain("devtools");
   });
 });
 

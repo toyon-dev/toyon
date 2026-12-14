@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { accessSync, appendFileSync, constants, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { APP_CHORD_EVENT, type ChordMenuPress, DAEMON_FILES } from "@toyon/shared";
+import { APP_CHORD_EVENT, APP_PAGE_EVENT, type AppPageNote, type ChordMenuPress, DAEMON_FILES } from "@toyon/shared";
 import {
   app,
   BrowserWindow,
@@ -20,12 +20,12 @@ import {
 } from "electron";
 import { linkDialog, linkOffered, linkOnce, readOutcome } from "../src/cliLink.ts";
 import { cliEnv, type DaemonInfra, DaemonLink, daemonPlace } from "../src/daemon.ts";
-import { type MenuAct, type MenuEntry, menuTemplate } from "../src/menu.ts";
+import { type MenuAct, type MenuEntry, type MenuSection, menuTemplate, pageMenuTemplate } from "../src/menu.ts";
 import { locateRuntime, readBuild } from "../src/runtime.ts";
 import { AppUpdates, type Pending } from "../src/updates.ts";
 import { appUserAgent } from "../src/userAgent.ts";
 import { updaterPort } from "./updater.ts";
-import { createWindow, guardSession, startingPage } from "./window.ts";
+import { createWindow, guardSession, startingPage, tellPage } from "./window.ts";
 
 /** how often a window that is open asks whether the daemon is still there */
 const WATCH_MS = 5000;
@@ -152,8 +152,10 @@ const updates = new AppUpdates({
   log: appLog,
   // the menu offers the restart only while there is something it would install
   changed: () => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById("restart-update");
-    if (item) item.visible = updates.ready() !== null;
+    for (const menu of menus ? [menus.shell, menus.page] : []) {
+      const item = menu.getMenuItemById("restart-update");
+      if (item) item.visible = updates.ready() !== null;
+    }
   },
 });
 
@@ -333,7 +335,7 @@ function open(): void {
     if (!build.smoke) win.show();
     return;
   }
-  win = createWindow({ shells, hidden: build.smoke });
+  win = createWindow({ shells, hidden: build.smoke, pageClosed });
   win.on("closed", () => {
     win = null;
   });
@@ -364,9 +366,15 @@ async function makeLink(): Promise<{ outcome: ReturnType<typeof readOutcome>; wh
 
 /** tell the shell a menu item naming one of its chords was pressed; the page does the rest */
 function pressChord(press: ChordMenuPress): void {
-  const script = `window.dispatchEvent(new CustomEvent(${JSON.stringify(APP_CHORD_EVENT)}, { detail: ${JSON.stringify(press)} }))`;
-  // a window between pages has nothing to press
-  win?.webContents.executeJavaScript(script).catch(() => {});
+  if (win) tellPage(win.webContents, APP_CHORD_EVENT, press);
+}
+
+/** A window that showed a page was closed. The shell is told: what was done in that window, a
+ * sign-in most of all, is what a preview that went blank was waiting for. */
+function pageClosed(): void {
+  const note: AppPageNote = { t: "window-closed" };
+  if (win) tellPage(win.webContents, APP_PAGE_EVENT, note);
+  showMenu(BrowserWindow.getFocusedWindow());
 }
 
 async function act(what: MenuAct): Promise<void> {
@@ -460,14 +468,28 @@ function menuItem(entry: MenuEntry): MenuItemConstructorOptions {
   }
 }
 
+/** the shell window's menus, and the ones a window that shows a page has while it is in front */
+let menus: { shell: Menu; page: Menu } | null = null;
+
 function installMenu(): void {
-  const template = menuTemplate({ commandLine: linkable() }).map((section): MenuItemConstructorOptions => {
-    const items = section.items.map(menuItem);
-    // the window menu is the system's whole; the others carry their own items under its role
-    if (section.role === "windowMenu") return { role: "windowMenu" };
-    return { label: section.label, ...(section.role ? { role: section.role } : {}), submenu: items };
-  });
-  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  const made = (sections: MenuSection[]): Menu =>
+    Menu.buildFromTemplate(
+      sections.map((section): MenuItemConstructorOptions => {
+        const items = section.items.map(menuItem);
+        // the window menu is the system's whole; the others carry their own items under its role
+        if (section.role === "windowMenu") return { role: "windowMenu" };
+        return { label: section.label, ...(section.role ? { role: section.role } : {}), submenu: items };
+      }),
+    );
+  const opts = { commandLine: linkable() };
+  menus = { shell: made(menuTemplate(opts)), page: made(pageMenuTemplate(opts)) };
+  Menu.setApplicationMenu(menus.shell);
+}
+
+/** The menu bar follows the window in front. A menu's keys go to the app whichever window has the
+ * keyboard, and the shell's chords pressed over a page's window would act on the shell behind it. */
+function showMenu(front: BrowserWindow | null): void {
+  if (menus) Menu.setApplicationMenu(front !== null && front !== win ? menus.page : menus.shell);
 }
 
 // A build from a checkout keeps its lock, its window's place and its pages' storage apart from the
@@ -495,12 +517,13 @@ if (!app.requestSingleInstanceLock()) {
   // the app stays in the Dock with its window closed, as a Mac app does
   app.on("window-all-closed", () => {});
   app.on("activate", open);
+  app.on("browser-window-focus", (_event, front) => showMenu(front));
   void app.whenReady().then(() => {
     if (!placed()) {
       app.quit();
       return;
     }
-    guardSession(session.defaultSession, shells);
+    guardSession(session.defaultSession, shells, (contents) => contents === win?.webContents);
     installMenu();
     open();
     // A daemon that crashed is started again; one that was stopped, or is restarting itself, is

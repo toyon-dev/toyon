@@ -1,19 +1,47 @@
-// The Mac app's one window, and what a page in it may do. The window shows the shell at the top
-// and nothing else; the shell frames previews of the person's own apps, which are untrusted.
+// The Mac app's windows, and what a page in one may do. The shell's window shows the shell at the
+// top and nothing else; the shell frames previews of the person's own apps, which are untrusted.
+// A popup, from a preview or from the shell, is a window that shows one page and has no shell.
 
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { app, BrowserWindow, Menu, type Session, shell, type WebContents } from "electron";
+import { APP_PAGE_EVENT, type AppPageNote } from "@toyon/shared";
+import {
+  app,
+  BrowserWindow,
+  type BrowserWindowConstructorOptions,
+  Menu,
+  type Session,
+  shell,
+  type WebContents,
+  webFrameMain,
+} from "electron";
 import { freeName } from "../src/downloads.ts";
+import { LostFrames } from "../src/frames.ts";
 import { classify } from "../src/origins.ts";
-import { allowsPermission, asker, onNavigate, onOpen } from "../src/policy.ts";
+import { failedTitle, pageTitle } from "../src/pageWindow.ts";
+import { allowsPermission, asker, onNavigate, onOpen, onPageNavigate } from "../src/policy.ts";
 
 export interface WindowSpec {
-  /** the origins the window may show at the top */
+  /** the origins the shell's window may show at the top */
   shells: readonly string[];
   /** a window made for the smoke test is never put on screen */
   hidden: boolean;
+  /** a window that showed a page was closed */
+  pageClosed: () => void;
 }
+
+/** Chromium's code for a load this process, or the page, cut short to start another */
+const ABORTED = -3;
+
+/** what no page in any window is given: Node, a webview, or a way past the browser's own rules */
+const WEB_PREFERENCES = {
+  contextIsolation: true,
+  sandbox: true,
+  nodeIntegration: false,
+  nodeIntegrationInSubFrames: false,
+  webviewTag: false,
+  webSecurity: true,
+};
 
 /** the dark theme's ground, the literal the shell's own first paint uses (shell/index.html) */
 const GROUND = "#32302d";
@@ -51,18 +79,70 @@ export function createWindow(spec: WindowSpec): BrowserWindow {
     trafficLightPosition: { x: 14, y: (BAR_HEIGHT - 12) / 2 },
     backgroundColor: GROUND,
     show: false,
-    webPreferences: {
-      contextIsolation: true,
-      sandbox: true,
-      nodeIntegration: false,
-      nodeIntegrationInSubFrames: false,
-      webviewTag: false,
-      webSecurity: true,
-    },
+    webPreferences: WEB_PREFERENCES,
   });
   if (!spec.hidden) win.once("ready-to-show", () => win.show());
-  guard(win.webContents, spec.shells);
+  guard(win.webContents, spec, "shell");
+  watchFrames(win.webContents);
   return win;
+}
+
+/** Dispatch one of the app's events in a window's page, which does the rest. A window between
+ * pages has nothing to hear it. */
+export function tellPage(contents: WebContents, event: string, detail: unknown): void {
+  const script = `window.dispatchEvent(new CustomEvent(${JSON.stringify(event)}, { detail: ${JSON.stringify(detail)} }))`;
+  contents.executeJavaScript(script).catch(() => {});
+}
+
+/** Tell the shell which of its frames went blank, and when one has a page again (src/frames.ts). */
+function watchFrames(contents: WebContents): void {
+  const frames = new LostFrames();
+  // only a frame the shell itself made: one nested in a preview is that page's own to deal with
+  const node = (processId: number, routingId: number): number | null => {
+    const frame = webFrameMain.fromId(processId, routingId);
+    return frame && frame.parent === contents.mainFrame ? frame.frameTreeNodeId : null;
+  };
+  const tell = (note: AppPageNote | null) => {
+    if (note) tellPage(contents, APP_PAGE_EVENT, note);
+  };
+  contents.on("did-frame-navigate", (_event, url, _code, _text, isMainFrame, processId, routingId) => {
+    if (isMainFrame) return frames.reset();
+    const id = node(processId, routingId);
+    if (id !== null) tell(frames.landed(id, url));
+  });
+  contents.on("did-fail-load", (_event, code, _text, url, isMainFrame, processId, routingId) => {
+    if (isMainFrame) return;
+    const id = node(processId, routingId);
+    if (id !== null) tell(frames.failed(id, url, code));
+  });
+}
+
+/** The window a popup gets. Its size is the one the page asked for, which Electron reads off the
+ * request itself. The title bar is the system's, since the title is the only place the window
+ * says whose page it shows. */
+function pageWindowOptions(spec: WindowSpec): BrowserWindowConstructorOptions {
+  return {
+    show: !spec.hidden,
+    minWidth: 320,
+    minHeight: 240,
+    titleBarStyle: "default",
+    webPreferences: WEB_PREFERENCES,
+  };
+}
+
+/** Take on a window Electron made for a popup. */
+function adopt(win: BrowserWindow, url: string, spec: WindowSpec): void {
+  const contents = win.webContents;
+  guard(contents, spec, "page");
+  win.setTitle(pageTitle(url, ""));
+  win.on("page-title-updated", (event, title) => {
+    event.preventDefault();
+    win.setTitle(pageTitle(contents.getURL(), title));
+  });
+  contents.on("did-fail-load", (_event, code, _text, failed, isMainFrame) => {
+    if (isMainFrame && code !== ABORTED) win.setTitle(failedTitle(failed));
+  });
+  win.on("closed", spec.pageClosed);
 }
 
 /** send a page to the person's browser, or a mail link to their mail app */
@@ -71,19 +151,34 @@ function toBrowser(url: string): void {
   shell.openExternal(url).catch(() => {});
 }
 
-function guard(contents: WebContents, shells: readonly string[]): void {
-  // the window's own page stays on the shell; a frame inside it goes where it likes
+function guard(contents: WebContents, spec: WindowSpec, shows: "shell" | "page"): void {
+  const { shells } = spec;
   contents.on("will-navigate", (event, url) => {
-    const to = onNavigate(classify(url, shells));
-    if (to === "stay") return;
+    const to = classify(url, shells);
+    if (shows === "page") {
+      if (onPageNavigate(to) === "drop") event.preventDefault();
+      return;
+    }
+    // the shell window's own page stays on the shell; a frame inside it goes where it likes
+    const where = onNavigate(to);
+    if (where === "stay") return;
     event.preventDefault();
-    if (to === "browser") toBrowser(url);
+    if (where === "browser") toBrowser(url);
   });
-  // the app has one window: whatever a page opens is the browser's
-  contents.setWindowOpenHandler(({ url }) => {
-    if (onOpen(url, classify(url, shells)) === "browser") toBrowser(url);
+  // an address that answers with another one is a navigation the page never asked for by name
+  if (shows === "page") {
+    contents.on("will-redirect", (event, url, _inPlace, isMainFrame) => {
+      if (isMainFrame && onPageNavigate(classify(url, shells)) === "drop") event.preventDefault();
+    });
+  }
+  // a popup is a window of the app's; anything else a page opens is the browser's
+  contents.setWindowOpenHandler(({ url, disposition }) => {
+    const where = onOpen(url, classify(url, shells), disposition);
+    if (where === "window") return { action: "allow", overrideBrowserWindowOptions: pageWindowOptions(spec) };
+    if (where === "browser") toBrowser(url);
     return { action: "deny" };
   });
+  contents.on("did-create-window", (win, { url }) => adopt(win, url, spec));
   contents.on("will-attach-webview", (event) => event.preventDefault());
   // Electron draws no menu on a right click; this is the least a text field needs
   contents.on("context-menu", (_event, params) => {
@@ -98,13 +193,27 @@ function guard(contents: WebContents, shells: readonly string[]): void {
 }
 
 /** Electron grants a page every permission it asks for unless told otherwise, so both of its
- * hooks answer from the one table (src/policy.ts), by whose page is asking. */
-export function guardSession(session: Session, shells: readonly string[]): void {
-  session.setPermissionCheckHandler((_contents, permission, origin, details) =>
-    allowsPermission(permission, asker(classify(origin, shells), details.isMainFrame)),
+ * hooks answer from the one table (src/policy.ts), by whose page is asking. `inShell`: the page is
+ * in the shell's window, at its top or in a frame. */
+export function guardSession(
+  session: Session,
+  shells: readonly string[],
+  inShell: (contents: WebContents) => boolean,
+): void {
+  // A check with no page behind it comes from a worker. One from this machine is the shell's or a
+  // preview's; one from anywhere else gets what an outside page gets, whoever framed its page.
+  const where = (contents: WebContents | null, url: string) =>
+    contents ? inShell(contents) : classify(url, shells) !== "external";
+  session.setPermissionCheckHandler((contents, permission, origin, details) =>
+    allowsPermission(permission, asker(classify(origin, shells), details.isMainFrame, where(contents, origin))),
   );
-  session.setPermissionRequestHandler((_contents, permission, done, details) =>
-    done(allowsPermission(permission, asker(classify(details.requestingUrl, shells), details.isMainFrame))),
+  session.setPermissionRequestHandler((contents, permission, done, details) =>
+    done(
+      allowsPermission(
+        permission,
+        asker(classify(details.requestingUrl, shells), details.isMainFrame, where(contents, details.requestingUrl)),
+      ),
+    ),
   );
   // A download goes to the Downloads folder under a name no file there has, as a browser's does,
   // and the Dock says when it is there. Left alone, Electron would stop and ask where to put it.

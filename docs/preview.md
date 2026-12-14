@@ -92,6 +92,16 @@ To use one of them, open the page in its own tab. Right-click the back, forward 
 
 Sound plays after you click in the preview, as in a tab.
 
+## Sign in
+
+The Mac app keeps its own cookies. A site you are signed in to in your browser is signed out in the app.
+
+- A popup the page opens is a window of the app. A sign-in there applies to the preview.
+- A sign-in page usually cannot be shown in a frame. When the preview goes to one, Toyon shows its address in place of the page. Press "open in a window" and sign in. The preview reloads when you close the window.
+- A link that opens a new tab opens in your browser.
+
+In a browser tab, the preview uses that browser's cookies.
+
 ## When the preview is hidden
 
 A page in the preview cannot tell when Toyon hides it. The browser reports the page as visible for as long as the tab is. A page that keeps working without drawing, such as one that streams a game or polls a server, can ask Toyon:

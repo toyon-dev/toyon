@@ -16,6 +16,9 @@ export const NO_PAGE = "this worktree has no page to draw";
 export const NOT_RUNNING = "this worktree's preview is not running";
 export const NO_ROOM = "a pane has the whole centre of the tab, so the page has no room to be drawn in";
 export const NOT_LOADED = "the page did not load in the tab";
+/** the frame's last page came without Toyon's script in it, which is what draws a picture */
+export const LEFT_APP =
+  "the preview is on a page Toyon cannot draw, such as another site's, a file that is not a web page, or one that did not load";
 
 export interface HoldDeps {
   /** why this tab has no page of that worktree to hold, or null when it has one */

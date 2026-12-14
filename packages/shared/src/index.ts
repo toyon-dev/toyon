@@ -2,6 +2,7 @@
 // let the bridge bundle import one table without pulling zod or the theme data in.
 
 export * from "./agent-tools.ts";
+export * from "./appPage.ts";
 export * from "./archiveRule.ts";
 export * from "./attachment.ts";
 export * from "./cache.ts";

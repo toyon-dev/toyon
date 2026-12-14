@@ -1,4 +1,4 @@
-import { accentOf, isBusy, isLead, isOwned, parseBridgeMsg } from "@toyon/shared";
+import { APP_PAGE_EVENT, type AppPageNote, accentOf, isBusy, isLead, isOwned, parseBridgeMsg } from "@toyon/shared";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { previewBus } from "../../app/previewBus.ts";
 import { nextSeq } from "../../state/actions/file.ts";
@@ -38,7 +38,7 @@ import { cx } from "../../ui/cx.ts";
 import { useDragResize, usePersisted } from "../../ui/hooks.ts";
 import { hasToken } from "../../ws.ts";
 import { createAsks } from "./asks.ts";
-import { createHolds, NO_FRAMES, NO_PAGE, NO_ROOM, NOT_RUNNING, OTHER_MACHINE } from "./hold.ts";
+import { createHolds, LEFT_APP, NO_FRAMES, NO_PAGE, NO_ROOM, NOT_RUNNING, OTHER_MACHINE } from "./hold.ts";
 import { Mark } from "./Mark.tsx";
 import { outlined, shootPick } from "./pickShot.ts";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
@@ -108,6 +108,8 @@ import { FirstWait } from "./FirstWait.tsx";
 import { carriedFrame, FRAME_ALLOW, mountPath, seenFrame, shownFrame } from "./frames.ts";
 import { Greenfield } from "./Greenfield.tsx";
 import { Import } from "./Import.tsx";
+import { LostPage } from "./LostPage.tsx";
+import { type LostFrames, lostAfter, lostPicture, without } from "./lost.ts";
 import { NewProject } from "./NewProject.tsx";
 import { Setup } from "./Setup.tsx";
 import { useSizeReadout } from "./sizeReadout.ts";
@@ -255,6 +257,11 @@ export function Center({
   // remembered until the load that follows it consumes it.
   const deadFrames = useRef(new Set<string>());
   const helloSinceLoad = useRef(new Set<string>());
+  // Frames the Mac app says went to a page that did not load (lost.ts): its window draws nothing
+  // in one, so the centre says what happened in its place. State, since the centre is what shows it.
+  const [lost, setLost] = useState<LostFrames>({});
+  const lostRef = useRef(lost);
+  lostRef.current = lost;
   // the frame whose page a person can see (frames.ts), as its page was last told
   const seenRef = useRef<string | null>(null);
 
@@ -288,6 +295,10 @@ export function Center({
         const row = rowById(s, id);
         if (!row || !isOwned(row) || !rowHasPage(s, id)) return NO_PAGE;
         if (!row.procs.some((p) => p.status === "running")) return NOT_RUNNING;
+        // nothing in such a frame hears the ask, and the wait for it would end with no reason
+        const gone = lostRef.current[id];
+        if (gone) return lostPicture(gone);
+        if (deadFrames.current.has(id)) return LEFT_APP;
         return areaHiddenRef.current ? NO_ROOM : null;
       },
       put: (id) => setHold(id === null ? null : { id }),
@@ -320,6 +331,23 @@ export function Center({
         });
         previewBus.post(id, { type: "navigate", path });
       });
+  }, []);
+
+  // what the Mac app says of the frames and of the windows it showed pages in
+  useEffect(() => {
+    if (!inMacApp()) return;
+    const frameOf = (home: string) => {
+      for (const [id, origin] of originRefs.current) if (origin === home) return id;
+      return null;
+    };
+    const onNote = (e: Event) => {
+      const note = (e as CustomEvent<AppPageNote>).detail;
+      // whatever a blank preview was waiting on (a sign-in, most of all) may be done now
+      if (note.t === "window-closed") for (const id of Object.keys(lostRef.current)) reopen.current(id);
+      else setLost((l) => lostAfter(l, note, frameOf));
+    };
+    window.addEventListener(APP_PAGE_EVENT, onNote);
+    return () => window.removeEventListener(APP_PAGE_EVENT, onNote);
   }, []);
 
   // attribute bridge messages to their worktree via event.source, validate, dispatch
@@ -377,6 +405,7 @@ export function Center({
             deadFrames.current.delete(id);
             helloSinceLoad.current.add(id);
             setLoadedFrames((l) => (l.includes(id) ? l : [...l, id]));
+            setLost((l) => without(l, id));
             previewBus.post(id, bridgeThemeMsg(themeRef.current));
             previewBus.post(id, { type: "zen", on: zenRef.current });
             dispatch({ a: "hmr", id });
@@ -618,6 +647,7 @@ export function Center({
   // is a render of its own, and two of them are a loop.
   useEffect(() => {
     setLoadedFrames((l) => (l.every((id) => mountedIds.includes(id)) ? l : l.filter((id) => mountedIds.includes(id))));
+    setLost((l) => Object.keys(l).reduce((kept, id) => (mountedIds.includes(id) ? kept : without(kept, id)), l));
   }, [mountedIds]);
   const frames = useMemo(
     () =>
@@ -700,7 +730,10 @@ export function Center({
   });
   // a frame is on screen: nothing of toyon's own stands over the centre (the setup pane, a clone
   // being watched, the release notes) and the project has something to run
-  const frameShown = shownId !== null && !setupRepo && !watching && !notesPage && !bare && hasPage;
+  const frameDue = shownId !== null && !setupRepo && !watching && !notesPage && !bare && hasPage;
+  // a frame the Mac app's window left blank is not shown: the line about its page is
+  const lostShown = frameDue && shownId !== null ? (lost[shownId] ?? null) : null;
+  const frameShown = frameDue && !lostShown;
   // the frames' box is the app's window: its size is read off it for the bar
   const [framesEl, setFramesEl] = useState<HTMLDivElement | null>(null);
   const mark = useMark(frameShown ? shownId : null, frameRefs);
@@ -899,6 +932,7 @@ export function Center({
                     stream={termStream}
                   />
                 )}
+              {lostShown && shows && !greenfield && <LostPage lost={lostShown} />}
               {/* a stale build is the same card wherever it is noticed: here, or a chunk that failed to load */}
               {!shows &&
                 !activeDiscovered &&

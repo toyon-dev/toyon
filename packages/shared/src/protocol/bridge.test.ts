@@ -116,4 +116,16 @@ describe("bridge messages", () => {
     expect(parseBridgeMsg({ __toyon: true, type: "pressed", id: 7, did: "x".repeat(301) })).toBeNull();
     expect(parseBridgeMsg({ __toyon: true, type: "pressed", id: 7, did: "ok", at: [1] })).toBeNull();
   });
+
+  test("a page asks for the real pointer at a point of its own viewport, and nowhere past it", () => {
+    expect(parseBridgeMsg({ __toyon: true, type: "point", id: 7, at: [412.5, 300] })).toEqual({
+      type: "point",
+      id: 7,
+      at: [412.5, 300],
+    });
+    expect(parseBridgeMsg({ __toyon: true, type: "point", id: 7, at: [-1, 300] })).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "point", id: 7, at: [412, 100_001] })).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "point", id: 7, at: [Number.NaN, 0] })).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "point", id: 7, at: [412] })).toBeNull();
+  });
 });

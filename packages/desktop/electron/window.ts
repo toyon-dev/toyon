@@ -79,7 +79,9 @@ export function createWindow(spec: WindowSpec): BrowserWindow {
     trafficLightPosition: { x: 14, y: (BAR_HEIGHT - 12) / 2 },
     backgroundColor: GROUND,
     show: false,
-    webPreferences: WEB_PREFERENCES,
+    // One function for the shell's page (preload.ts), which runs in this window's top frame only.
+    // A window made for another site's page (below) is given none.
+    webPreferences: { ...WEB_PREFERENCES, preload: join(app.getAppPath(), "preload.js") },
   });
   if (!spec.hidden) win.once("ready-to-show", () => win.show());
   guard(win.webContents, spec, "shell");

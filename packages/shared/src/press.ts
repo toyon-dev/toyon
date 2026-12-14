@@ -26,9 +26,10 @@ export type PressAct =
   | { do: "key"; key: string; hold?: number }
   | ({ do: "scroll"; by: Pt } & PressTarget)
   /** pressed on the target, carried to the point `to` and let go there, taking `over` milliseconds */
-  | ({ do: "drag"; to: Pt; over?: number } & PressTarget);
+  | ({ do: "drag"; to: Pt; over?: number } & PressTarget)
+  | ({ do: "hover" } & PressTarget);
 
-export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag"] as const;
+export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag", "hover"] as const;
 
 /** the most text one call types */
 export const PRESS_TEXT_MAX = 2000;
@@ -41,6 +42,8 @@ export const PRESS_SCROLL_MAX = 10_000;
 export const PRESS_DRAG_MS = 300;
 export const PRESS_DRAG_MAX_MS = 2000;
 export const PRESS_SELECTOR_MAX = 500;
+/** the furthest from a viewport's corner a point can be, in CSS pixels: past any screen */
+export const PRESS_POINT_MAX = 100_000;
 export const PRESS_KEY_MAX = 40;
 /** the longest sentence a page says about a press. The shell's schema holds an answer to it, and
  * an answer over it is dropped whole, which would read as a page that never answered. */
@@ -56,6 +59,10 @@ export type PressMiss = (typeof PRESS_MISSES)[number];
  * the agent to take a new picture where it reads either, and passes any other reason on */
 export const PRESS_MOVED = "the page is not the view the point was read off";
 export const PRESS_ELSEWHERE = "the preview is on another page than the one in the picture";
+/** Why a tab did not hover: its pointer is script, and CSS `:hover` follows only a real one. Said
+ * before anything is sent to the page, so the daemon may ask another tab, and reads this to tell
+ * the agent where a hover does work. */
+export const PRESS_NO_POINTER = "hover needs the Mac app, where the pointer is real";
 
 const WORDS_TEXT = 40;
 const WORDS_SELECTOR = 60;
@@ -93,6 +100,8 @@ export function pressWords(input: unknown): string {
       const to = pt(a.to);
       return `drag ${on ?? at ?? "something"}${to ? ` to ${to}` : ""}`;
     }
+    case "hover":
+      return on ? `hover over ${on}` : at ? `hover at ${at}` : "hover over the preview";
     default:
       return "press something in the preview";
   }

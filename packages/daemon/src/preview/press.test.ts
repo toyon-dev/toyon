@@ -2,7 +2,15 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type PermissionMode, PRESS_ELSEWHERE, PRESS_MOVED, PRESS_TOOL, type PressAsk, type Seen } from "@toyon/shared";
+import {
+  type PermissionMode,
+  PRESS_ELSEWHERE,
+  PRESS_MOVED,
+  PRESS_NO_POINTER,
+  PRESS_TOOL,
+  type PressAsk,
+  type Seen,
+} from "@toyon/shared";
 import { UploadStore } from "../agent/uploads.ts";
 import { Hub } from "../core/hub.ts";
 import { PressTool, parse } from "./press.ts";
@@ -103,6 +111,8 @@ describe("parse", () => {
       to: [500, 600],
       over: 800,
     });
+    expect(parse({ do: "hover", on: "#menu", count: 2 })).toEqual({ do: "hover", on: "#menu" });
+    expect(parse({ do: "hover", at: [10, 20] })).toEqual({ do: "hover", at: [10, 20] });
   });
 
   test("what is no press is refused in words that say what one is", () => {
@@ -127,6 +137,7 @@ describe("parse", () => {
     expect(parse({ do: "drag", on: "#knob", to: [5] })).toContain("drag needs to");
     expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 2001 })).toContain("2000");
     expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 1.5 })).toContain("how long the drag takes");
+    expect(parse({ do: "hover" })).toContain("A hover needs a target");
   });
 });
 
@@ -417,6 +428,29 @@ describe("PressTool", () => {
     expect((await setup().tool.call("nope", { do: "click", on: "#save" })).text).toBe("unknown worktree");
   });
 
+  test("a hover goes on past a tab with no real pointer, and with none anywhere says where one is", async () => {
+    const browser = { tab: "browser" };
+    const app = { tab: "app" };
+    const both = setup({ tabs: [browser, app] });
+    const call = both.tool.call("w1", { do: "hover", on: "#menu" });
+    const first = await sent(both.asks);
+    expect(first.ask.act).toEqual({ do: "hover", on: "#menu" });
+    both.tool.failed(first.ask.ask, browser, "none", PRESS_NO_POINTER);
+    const second = await sent(both.asks, 2);
+    expect(second.tab).toBe(app);
+    both.tool.done(second.ask.ask, app, { did: 'moved the pointer onto <a#menu> "Products"', at: [80, 40], page: "/" });
+    await both.picture(second.ask.ask, app);
+    expect((await call).text).toStartWith('Moved the pointer onto <a#menu> "Products".');
+
+    const alone = setup({ tabs: [browser] });
+    const refused = alone.tool.call("w1", { do: "hover", on: "#menu" });
+    const { ask } = await sent(alone.asks);
+    alone.tool.failed(ask.ask, browser, "none", PRESS_NO_POINTER);
+    const result = await refused;
+    expect(result.isError).toBe(true);
+    expect(result.text).toStartWith("Hover needs Toyon's Mac app, where the pointer is real.");
+  });
+
   test("ask mode takes a press only with the person's yes to that very press, once", async () => {
     const tab = { tab: "a" };
     const { tool, asks } = setup({ tabs: [tab], mode: "ask" });
@@ -439,6 +473,14 @@ describe("PressTool", () => {
     // and a yes given in another worktree is not this one's
     tool.grant("w2", act);
     expect((await tool.call("w1", act)).isError).toBe(true);
+    // a hover is a press like any other here
+    const hover = { do: "hover", on: "#menu" };
+    expect((await tool.call("w1", hover)).text).toStartWith("This worktree is in ask mode");
+    tool.grant("w1", hover);
+    const hovered = tool.call("w1", hover);
+    const asked = await sent(asks, 2);
+    tool.failed(asked.ask.ask, tab, "refused", "no");
+    expect((await hovered).text).toBe("No.");
   });
 
   test("two presses of one worktree go one behind the other, and a stopped turn's second is not made", async () => {

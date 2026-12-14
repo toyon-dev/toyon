@@ -12,15 +12,20 @@ import {
   BrowserWindow,
   clipboard,
   dialog,
+  ipcMain,
   Menu,
   type MenuItemConstructorOptions,
   powerMonitor,
   session,
   shell,
+  type WebContents,
 } from "electron";
+import { POINT_CHANNEL } from "../src/channels.ts";
 import { linkDialog, linkOffered, linkOnce, readOutcome } from "../src/cliLink.ts";
 import { cliEnv, type DaemonInfra, DaemonLink, daemonPlace } from "../src/daemon.ts";
 import { type MenuAct, type MenuEntry, type MenuSection, menuTemplate, pageMenuTemplate } from "../src/menu.ts";
+import { classify } from "../src/origins.ts";
+import { type DebuggerPort, Pointer, readPoint } from "../src/pointer.ts";
 import { locateRuntime, readBuild } from "../src/runtime.ts";
 import { AppUpdates, type Pending } from "../src/updates.ts";
 import { appUserAgent } from "../src/userAgent.ts";
@@ -160,6 +165,22 @@ const updates = new AppUpdates({
 });
 
 let win: BrowserWindow | null = null;
+/** the window's real pointer, for an agent's press in a preview (src/pointer.ts) */
+let pointer: Pointer | null = null;
+
+/** The window's own debugger, as the pointer uses it. It is in this process and opens no port:
+ * nothing outside the app can reach it. */
+function debuggerOf(contents: WebContents): DebuggerPort {
+  const d = contents.debugger;
+  return {
+    attach: () => d.attach("1.3"),
+    detach: () => d.detach(),
+    send: (method, params, session) => d.sendCommand(method, params, session),
+    onMessage: (hear) => d.on("message", (_event, method, params) => hear(method, params ?? {})),
+    onDetach: (hear) => d.on("detach", () => hear()),
+  };
+}
+
 /** once per launch: the first load of the shell is when the daemon is known to be up */
 let settled = false;
 /** the person said yes to a Toyon this app did not start; not asked again while the app is open */
@@ -336,8 +357,10 @@ function open(): void {
     return;
   }
   win = createWindow({ shells, hidden: build.smoke, pageClosed });
+  pointer = new Pointer(debuggerOf(win.webContents));
   win.on("closed", () => {
     win = null;
+    pointer = null;
   });
   // A load that failed outright: the daemon is gone and the page that was showing is too. -3 is
   // a load this process cut short itself, to start another.
@@ -503,6 +526,16 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.userAgentFallback = appUserAgent(app.userAgentFallback, app.getName(), app.getVersion());
+  // The shell asks for the pointer on a point of a preview. Heard only from the page at the top
+  // of the window while that page is the shell: a frame has no way to send this, and a page the
+  // window should never be on gets no answer but no.
+  ipcMain.handle(POINT_CHANNEL, (event, raw: unknown) => {
+    const from = event.senderFrame;
+    if (!win || !pointer || !from || from !== win.webContents.mainFrame) return false;
+    if (classify(from.url, shells) !== "shell") return false;
+    const ask = readPoint(raw);
+    return ask ? pointer.move(ask) : false;
+  });
   app.on("second-instance", open);
   // both can arrive before the app is ready, as the reason it was started
   app.on("open-file", (event, path) => {

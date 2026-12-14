@@ -12,12 +12,14 @@
 import {
   type ClientMsg,
   PRESS_ELSEWHERE,
+  PRESS_NO_POINTER,
   type PressAct,
   type PressMiss,
   type Seen,
   type ServerMsg,
   type Uploaded,
 } from "@toyon/shared";
+import { appPointer } from "../../app/macApp.ts";
 import { previewBus } from "../../app/previewBus.ts";
 import type { Store } from "../../state/context.tsx";
 import { type DaemonSocket, uploadAttachment } from "../../ws.ts";
@@ -41,6 +43,8 @@ export interface PressDeps {
   /** whether the element picker is armed over that preview */
   picking: (id: string) => boolean;
   press: (id: string, act: PressAct, seen?: Seen) => Promise<Pressed>;
+  /** whether this tab has a real pointer to put on a page (the Mac app's window has) */
+  real: boolean;
   shot: (id: string, how: Shot) => Promise<{ blob: Blob; warnings: string[]; seen?: Seen }>;
   /** the picture within the bounds an image is sent under */
   prepare: (file: File) => Promise<PreparedImage>;
@@ -56,6 +60,7 @@ export const pressDeps = (store: Store, sock: DaemonSocket): PressDeps => ({
     return !!s.picking && s.activeId === id;
   },
   press: (id, act, seen) => previewBus.press(id, act, seen),
+  real: appPointer() !== null,
   shot: (id, how) => previewBus.shot(id, how),
   prepare: prepareImage,
   upload: (blob) => uploadAttachment(sock.urls, "image", blob),
@@ -76,6 +81,8 @@ export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void>
     const shot = await d.hold(id, async () => {
       if (d.picking(id)) throw new Unsent(PICKING);
       if (msg.page !== undefined && msg.page !== d.page(id)) throw new Unsent(PRESS_ELSEWHERE);
+      // a hover is the real pointer or it is nothing: a tab without one leaves it to one with
+      if (msg.act.do === "hover" && !d.real) throw new Unsent(PRESS_NO_POINTER);
       sent = true;
       const pressed = await d.press(id, msg.act, msg.seen);
       if (pressed.did === undefined) {

@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { ATTACHMENT_LIMITS } from "../attachment.ts";
-import { PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
+import { PRESS_POINT_MAX, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
 
 declare global {
@@ -48,8 +48,13 @@ export type ShellToBridgeMsg =
   /** A press on the page, for its worktree's agent: the act, with any point in the frame's own
    * CSS pixels. With `seen`, the view the point was read off: the page presses only while it is
    * still that view. The answer is a `pressed` carrying the same `id`, and is the only one: a
-   * press is never asked twice. */
-  | { type: "press"; id: number; act: PressAct; seen?: Seen }
+   * press is never asked twice. With `real` the tab can put its real pointer on the page (the Mac
+   * app can, a browser cannot): the page may ask for that once, with a `point`, before it presses. */
+  | { type: "press"; id: number; act: PressAct; seen?: Seen; real?: true }
+  /** The answer to a `point`, under the press's `id`: whether the real pointer is there now. It
+   * goes by the name `press` so that the bridge hands it to the half that presses with no case of
+   * its own, which the script every page carries has no bytes for. */
+  | { type: "press"; id: number; pointed: boolean }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }
@@ -184,6 +189,14 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     refused: z.string().max(PRESS_SAID_MAX).optional(),
     moved: z.boolean().optional(),
     at: z.tuple([z.number(), z.number()]).optional(),
+  }),
+  /** The page asks for the tab's real pointer at a point of its viewport, in CSS pixels, ahead of
+   * the press with this `id`. Only a press told `real` asks, and only once. Bounded, since the
+   * page is untrusted and the point goes on to the app's main process. */
+  z.object({
+    type: z.literal("point"),
+    id: z.number(),
+    at: z.tuple([z.number().min(0).max(PRESS_POINT_MAX), z.number().min(0).max(PRESS_POINT_MAX)]),
   }),
   z.object({
     type: z.literal("highlight-miss"),

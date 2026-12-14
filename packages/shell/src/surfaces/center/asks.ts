@@ -3,7 +3,7 @@
 // frame (the desk's centre, the phone's preview), each posting to its own frames and hearing its
 // own answers.
 
-import type { BridgeToShellMsg, PickedElement, PressAct, PressMiss, Seen, ShellToBridgeMsg } from "@toyon/shared";
+import type { BridgeToShellMsg, PickedElement, PressAct, PressMiss, Pt, Seen, ShellToBridgeMsg } from "@toyon/shared";
 
 /** how long a page has to draw its picture: the first one also fetches the renderer, and a
  * large page takes a while to walk */
@@ -72,7 +72,8 @@ export interface Asks {
   shot(id: string, how?: Shot): Promise<Drawn>;
   /** A press on a page, once, in its turn behind the pictures asked before it. Settles with what
    * the page said; rejects with a `PressMissed` when the page said nothing. With `seen`, the page
-   * presses only while it is still that view. */
+   * presses only while it is still that view. In a tab with a real pointer the page is told it
+   * may ask for it, and `hear` answers the one `point` it sends. */
   press(id: string, act: PressAct, seen?: Seen): Promise<Pressed>;
   /** whether a press is posted to that page and not yet answered */
   pressing(id: string): boolean;
@@ -80,8 +81,10 @@ export interface Asks {
    * one, since the ask went with the old document; a press is not, since it may have landed
    * before the page left. */
   loaded(id: string): void;
-  /** an answer from a page, given to the ask it belongs to; false for any other message */
-  hear(msg: BridgeToShellMsg): boolean;
+  /** an answer from a page, given to the ask it belongs to; false for any other message. `from`
+   * is the page that said it, where the caller knows: the pointer is moved only in the page that
+   * asked for it. */
+  hear(msg: BridgeToShellMsg, from?: string): boolean;
 }
 
 /** A frame held at `width` for as long as `draw` takes. Set on the element itself, over the
@@ -104,6 +107,10 @@ export function createAsks(
   post: (id: string, msg: ShellToBridgeMsg) => void,
   /** the frame a page is in, to hold at a width; none, and there is no page to draw at one */
   frameOf: (id: string) => HTMLElement | undefined = () => undefined,
+  /** The tab's real pointer, put on a point of a page's viewport: whether it is there now. Only
+   * the Mac app's window has one. With it a page is told so with each press and may ask for the
+   * pointer where the press lands; without it no page is told and none is answered. */
+  point?: (id: string, at: Pt) => Promise<boolean>,
 ): Asks {
   let seq = 0;
   // One frame is one width at a time, so everything asked of a page takes its turn behind a
@@ -112,7 +119,7 @@ export function createAsks(
   let turn: Promise<unknown> = Promise.resolve();
   const marks = new Map<number, (elements: PickedElement[]) => void>();
   const shots = new Map<number, { id: string; ask: () => void; settle: (shot: ShotAnswer | null) => void }>();
-  const presses = new Map<number, { id: string; settle: (pressed: Pressed | null) => void }>();
+  const presses = new Map<number, { id: string; pointed: boolean; settle: (pressed: Pressed | null) => void }>();
   const draw = (id: string, how: Required<Pick<Shot, "full" | "settle">> & Pick<Shot, "width" | "outline">) =>
     new Promise<ShotAnswer & { blob: Blob }>((resolve, reject) => {
       const n = ++seq;
@@ -199,6 +206,7 @@ export function createAsks(
             const late = setTimeout(() => presses.get(n)?.settle(null), PRESS_WAIT_MS);
             presses.set(n, {
               id,
+              pointed: false,
               settle: (pressed) => {
                 clearTimeout(late);
                 presses.delete(n);
@@ -206,7 +214,7 @@ export function createAsks(
                 else reject(new PressMissed("unknown", NO_PRESS_ANSWER));
               },
             });
-            post(id, { type: "press", id: n, act, ...(seen ? { seen } : {}) });
+            post(id, { type: "press", id: n, act, ...(seen ? { seen } : {}), ...(point ? { real: true } : {}) });
           }),
       );
       turn = run.catch(() => {});
@@ -220,12 +228,22 @@ export function createAsks(
       for (const p of [...presses.values()]) if (p.id === id) p.settle(null);
       for (const s of shots.values()) if (s.id === id) s.ask();
     },
-    hear(msg) {
+    hear(msg, from) {
       if (msg.type === "marked") marks.get(msg.id)?.(msg.elements);
       else if (msg.type === "shot") shots.get(msg.id)?.settle(msg);
       else if (msg.type === "pressed") {
         const { type: _type, id: _id, ...pressed } = msg;
         presses.get(msg.id)?.settle(pressed);
+      } else if (msg.type === "point") {
+        // The pointer goes once, for a press this tab posted and is still waiting on: a page is
+        // untrusted, and one that asked at will would have the pointer wherever it liked.
+        const press = presses.get(msg.id);
+        if (!point || !press || press.pointed || (from !== undefined && from !== press.id)) return true;
+        press.pointed = true;
+        const { id } = press;
+        void point(id, msg.at)
+          .catch(() => false)
+          .then((arrived) => post(id, { type: "press", id: msg.id, pointed: arrived }));
       } else return false;
       return true;
     },

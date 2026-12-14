@@ -14,3 +14,22 @@ export function inMacApp(): boolean {
 export function openInWindow(url: string): void {
   window.open(url, "_blank", APP_WINDOW_FEATURES);
 }
+
+declare global {
+  interface Window {
+    /** What the Mac app hands its own window's page and no frame inside it (desktop preload.ts):
+     * its pointer put on a point of one preview's viewport, in that page's CSS pixels. `frame` is
+     * the worktree, as the frame's `data-frame` names it. */
+    toyonApp?: { point?: (ask: { frame: string; at: [x: number, y: number] }) => Promise<boolean> };
+  }
+}
+
+/** The app's real pointer, where this page has one: the Mac app's own window can move it inside a
+ * preview, which is what makes CSS `:hover` hold there. A browser tab has none, and an app from
+ * before it could says nothing here. Given a worktree and a point of its page's viewport, the
+ * answer is whether the pointer is on the point now. */
+export function appPointer(): ((id: string, at: [x: number, y: number]) => Promise<boolean>) | null {
+  if (!inMacApp()) return null;
+  const point = globalThis.window?.toyonApp?.point;
+  return typeof point === "function" ? (id, at) => point({ frame: id, at }) : null;
+}

@@ -4,6 +4,7 @@
 // rides in the same bundle and comes in by the same door: it is as seldom asked for, its answer
 // is followed by a picture, and the bridge has no bytes for a second loader.
 
+import type { Pt } from "@toyon/shared/press";
 import type { BridgeToShellMsg, ShellToBridgeMsg } from "@toyon/shared/protocol/bridge";
 import { snapdom } from "@zumer/snapdom";
 import { press, seenNow } from "./press.ts";
@@ -11,7 +12,7 @@ import { standIn, stills } from "./still.ts";
 
 type Shot = Extract<ShellToBridgeMsg, { type: "shot" }>;
 type Ask = Shot | Extract<ShellToBridgeMsg, { type: "press" }>;
-type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" | "pressed" }>) => void;
+type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" | "pressed" | "point" }>) => void;
 
 declare global {
   interface Window {
@@ -114,9 +115,32 @@ function ours(el: Element): boolean {
   );
 }
 
+/** how long the tab has to say its real pointer is on the page before the press goes on without */
+const POINT_WAIT_MS = 1000;
+
+/** the presses waiting to hear whether the real pointer arrived, by the press's id */
+const pointing = new Map<number, (arrived: boolean) => void>();
+
 window.__toyonShot ??= (ask, post) => {
   if (ask.type === "shot") return void draw(ask, post);
-  void press(ask.act, ask.seen).then((pressed) => post({ type: "pressed", id: ask.id, ...pressed }));
+  // the tab's answer to a `point`, which comes in under the press's own name
+  if ("pointed" in ask) return void pointing.get(ask.id)?.(ask.pointed);
+  // A tab with a real pointer (the Mac app) puts it where the press lands when asked, once. One
+  // that never answers leaves the press to go on as script alone.
+  const point = ask.real
+    ? (at: Pt) =>
+        new Promise<boolean>((resolve) => {
+          const done = (arrived: boolean) => {
+            clearTimeout(late);
+            pointing.delete(ask.id);
+            resolve(arrived);
+          };
+          const late = setTimeout(() => done(false), POINT_WAIT_MS);
+          pointing.set(ask.id, done);
+          post({ type: "point", id: ask.id, at });
+        })
+    : undefined;
+  void press(ask.act, ask.seen, point).then((pressed) => post({ type: "pressed", id: ask.id, ...pressed }));
 };
 
 async function draw(ask: Shot, post: Post): Promise<void> {

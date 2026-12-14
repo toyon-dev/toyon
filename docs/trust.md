@@ -25,6 +25,7 @@ The log, `~/.toyon/daemon.log`, is readable only by your user and never contains
 - The app includes Chromium, through Electron, and Bun, git and ripgrep.
 - The window shows Toyon only. A link to another site opens in your browser.
 - A release build refuses to start with a debugging port.
+- For a press, the app attaches Chromium's debugger to its own window from inside the app, sends one pointer move to the preview, and detaches. It opens no debugging port and sends no click and no key.
 - What a preview may use in the app is in [preview.md](preview.md#permissions).
 
 ## Sandbox
@@ -125,6 +126,7 @@ What the browser refuses:
 - The browser treats a press as a script. A file chooser, a new tab, a clipboard write, fullscreen, pointer lock, a payment sheet and a passkey prompt need your own click.
 - For about 5 seconds after you click in the preview, a script on the page can use your click to open a new tab or a file chooser. This is true of any page.
 - `press` refuses file fields and download links at all times.
+- In the Mac app Toyon moves the pointer for a press. The move is real input. The click and the keys are still a script, so this list holds in the app.
 
 Limits:
 

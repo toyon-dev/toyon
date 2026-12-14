@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type ClientMsg, PRESS_ELSEWHERE, type Seen } from "@toyon/shared";
+import { type ClientMsg, PRESS_ELSEWHERE, PRESS_NO_POINTER, type Seen } from "@toyon/shared";
 import { answerPress, PICKING, type PressAskMsg, type PressDeps } from "./agentPress.ts";
 import { PressMissed } from "./asks.ts";
 
@@ -24,6 +24,7 @@ function tab(o: Partial<PressDeps> & { at?: string } = {}) {
     },
     page: () => world.at,
     picking: () => false,
+    real: false,
     press: async (id, act, seen) => {
       // pressed while its frame is held, whatever the tab has on screen
       expect(world.held).toBe(id);
@@ -111,6 +112,16 @@ describe("a tab's answer to an agent's press", () => {
     await answerPress(moved.deps, ask({ act: { do: "click", at: [1, 2] }, seen: SEEN, page: "/form" }));
     expect(moved.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PRESS_ELSEWHERE }]);
     expect([...picking.steps, ...moved.steps]).toEqual([]);
+  });
+
+  test("a hover is left to a tab with a real pointer: one without sends its page nothing", async () => {
+    const browser = tab();
+    await answerPress(browser.deps, ask({ act: { do: "hover", on: "#menu" } }));
+    expect(browser.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PRESS_NO_POINTER }]);
+    expect(browser.steps).toEqual([]);
+    const app = tab({ real: true });
+    await answerPress(app.deps, ask({ act: { do: "hover", on: "#menu" } }));
+    expect(app.steps).toEqual(['press {"do":"hover","on":"#menu"}', 'shot {"settle":true}']);
   });
 
   test("the page's no ends it: a refusal is final, and a view that moved lets another tab be asked", async () => {

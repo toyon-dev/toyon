@@ -96,6 +96,20 @@ async function main(): Promise<void> {
     for (const log of built.logs) console.error(log);
     fail("the main process did not bundle");
   }
+  // the script the window's own page is loaded with: one file as well, since a sandboxed page
+  // can load nothing beside it
+  const preload = await Bun.build({
+    entrypoints: [join(electronDir, "preload.ts")],
+    outdir: appDir,
+    naming: "preload.js",
+    target: "node",
+    format: "cjs",
+    external: ["electron"],
+  });
+  if (!preload.success) {
+    for (const log of preload.logs) console.error(log);
+    fail("the preload script did not bundle");
+  }
   cpSync(join(electronDir, "starting.html"), join(appDir, "starting.html"));
   const pkg = {
     name: "toyon",

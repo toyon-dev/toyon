@@ -153,7 +153,10 @@ Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac
 - Toyon's own shortcuts are refused.
 - A press cannot open a file chooser, a new tab, a download, fullscreen or pointer lock.
 - A press cannot reach inside a frame from another site. A disabled control and a covered element are refused.
-- CSS `:hover` does not apply. The list of a native select or date field does not open.
+- In a browser tab CSS `:hover` does not apply.
+- In the Mac app the pointer is real. It moves to each click, `:hover` applies under it, and a hover moves it without pressing.
+- The pointer stays there until you move yours over the preview.
+- The list of a native select or date field does not open.
 - It is refused in plan mode. In ask mode each press is a card.
 - It is refused while a command of the copy is pointed at a remote.
 

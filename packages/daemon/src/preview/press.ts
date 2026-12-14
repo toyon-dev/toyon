@@ -31,6 +31,7 @@ import {
   PRESS_HOLD_MAX_MS,
   PRESS_KEY_MAX,
   PRESS_MOVED,
+  PRESS_NO_POINTER,
   PRESS_SCROLL_MAX,
   PRESS_SELECTOR_MAX,
   PRESS_TEXT_MAX,
@@ -89,7 +90,7 @@ const PICTURE_MS = 30_000;
 const GRANTS_MAX = 8;
 
 const SHAPE =
-  'press takes { do: "click" | "type" | "key" | "scroll" | "drag", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], to?: [x, y], over?: number, count?: 2, button?: "right" }.';
+  'press takes { do: "click" | "type" | "key" | "scroll" | "drag" | "hover", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], to?: [x, y], over?: number, count?: 2, button?: "right" }.';
 const NOT_OPEN =
   "Toyon is not open in any browser tab, so there is no page to press in: a press happens in the person's browser. Go on without it, and say so if it mattered.";
 const STALE =
@@ -104,6 +105,8 @@ const IN_PLAN = "This worktree is in plan mode, where nothing is changed. Say in
 const NOT_ASKED =
   "This worktree is in ask mode, and nobody was asked about this press. It needs the person's yes on a card.";
 const STOPPED = "The turn this press was part of was stopped before its turn came, so nothing was pressed.";
+const NO_POINTER =
+  "Hover needs Toyon's Mac app, where the pointer is real. In a browser tab CSS :hover does not follow a press, so nothing was hovered.";
 
 const refused = (text: string): McpToolResult => ({ text, isError: true });
 /** a sentence of the page's, which starts small, as the start of the tool's own */
@@ -135,7 +138,7 @@ export class PressTool implements ToolProvider {
     return {
       name: PRESS_TOOL,
       description:
-        "Press something in this worktree's preview: click, type, press a key, scroll or drag, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. CSS :hover does not apply, a native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags.",
+        "Press something in this worktree's preview: click, type, press a key, scroll or drag, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. In a browser tab CSS :hover does not apply. In the Mac app the pointer is real: it is moved to each click, :hover applies under it and stays until the person moves theirs over the preview, and hover moves it without pressing. A native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags.",
       inputSchema: {
         type: "object",
         properties: {
@@ -143,7 +146,7 @@ export class PressTool implements ToolProvider {
             type: "string",
             enum: [...PRESS_ACTS],
             description:
-              "click: press the target. type: put `text` into the target, or where the keyboard is when none is named. key: press `key` where the keyboard is. scroll: scroll the target, or the page, `by` an amount. drag: press on the target, carry the pointer `to` a point and let go there.",
+              "click: press the target. type: put `text` into the target, or where the keyboard is when none is named. key: press `key` where the keyboard is. scroll: scroll the target, or the page, `by` an amount. drag: press on the target, carry the pointer `to` a point and let go there. hover: move the pointer onto the target and leave it there. Only the Mac app can.",
           },
           on: {
             type: "string",
@@ -296,6 +299,7 @@ export class PressTool implements ToolProvider {
     // a point's one tab is gone, or its page moved on: either way the picture is out of date
     if (pointed && (none === null || none === PRESS_MOVED || none === PRESS_ELSEWHERE)) return refused(STALE);
     if (pick.tried.size === 0) return refused(NOT_OPEN);
+    if (none === PRESS_NO_POINTER) return refused(NO_POINTER);
     return refused(`No tab could press in this preview: ${none ?? "none has its page"}.`);
   }
 
@@ -452,6 +456,10 @@ export function parse(args: unknown): PressAct | string {
         return `over is how long the drag takes, in milliseconds, up to ${PRESS_DRAG_MAX_MS}.`;
       }
       return { do: "drag", ...target, to, ...(over !== undefined ? { over } : {}) };
+    }
+    case "hover": {
+      if (!aimed) return "A hover needs a target: on, a selector, or at, a point in your last picture.";
+      return { do: "hover", ...target };
     }
     default: {
       const by = point(a.by);

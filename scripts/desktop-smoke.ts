@@ -117,6 +117,9 @@ try {
   })) as { mark?: string; bar: boolean; ua: string };
   check(seen.mark === "", "the shell knows it is in the Mac app's window");
   check(/ ToyonApp\//.test(seen.ua) && !/Electron\//.test(seen.ua), "pages are told Chrome and the app's token, and not Electron");
+  // the preload script, read from inside the app's archive
+  const point = await inPage(page.webSocketDebuggerUrl, "typeof window.toyonApp?.point");
+  check(point === "function", "the shell's page can ask for the app's pointer");
 
   const health = (await (await fetch(`http://127.0.0.1:${PORT}/health`)).json()) as { install?: string; pid?: number };
   check(health.install === "app", "the daemon reads its install as the Mac app");

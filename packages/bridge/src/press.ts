@@ -247,13 +247,15 @@ function focusOn(el: Element): void {
     document.activeElement.blur();
 }
 
-function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>): string {
+/** `arrived`: the tab's real pointer is already on the point, and the browser fired what a
+ * pointer arriving fires */
+function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>, arrived: boolean): string {
   const { el, x, y } = at;
   const right = act.do === "click" && act.button === "right";
   const times = act.do === "click" && act.count === 2 ? 2 : 1;
   const button = right ? 2 : 0;
   const buttons = right ? 2 : 1;
-  arrive(el, x, y);
+  if (!arrived) arrive(el, x, y);
   for (let n = 1; n <= times; n++) {
     const pointer = fire(el, "pointerdown", x, y, { button, buttons, detail: n });
     const mouse = fire(el, "mousedown", x, y, { button, buttons, detail: n });
@@ -431,9 +433,9 @@ function chosen(el: HTMLInputElement | HTMLSelectElement, value: string): void {
   el.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-function type(act: Extract<PressAct, { do: "type" }>, at: Landing | null): string {
+function type(act: Extract<PressAct, { do: "type" }>, at: Landing | null, arrived: boolean): string {
   if (at) {
-    click(at, act);
+    click(at, act, arrived);
     caretToEnd(document.activeElement);
   }
   const field = document.activeElement;
@@ -903,8 +905,13 @@ async function laidOut(): Promise<boolean> {
   return true;
 }
 
+/** Puts the tab's real pointer on a point of the viewport and says whether it is there. Only a
+ * tab that has one (the Mac app) lends it. It is a move and nothing more: the browser gives a
+ * pointer that moves no activation and no keyboard, so every press after it is still script. */
+export type Point = (at: Pt) => Promise<boolean>;
+
 /** One press. Never rejects: a throw from the page's own handlers is part of what happened. */
-export async function press(act: PressAct, seen?: Seen): Promise<Pressed> {
+export async function press(act: PressAct, seen?: Seen, point?: Point): Promise<Pressed> {
   if (!(await laidOut())) return { refused: "the page is not laid out in this tab, so nothing on it can be pressed" };
   if (seen && moved(seen)) return { refused: PRESS_MOVED, moved: true };
   if (act.do === "key") return key(act);
@@ -915,19 +922,31 @@ export async function press(act: PressAct, seen?: Seen): Promise<Pressed> {
   if (at && act.do === "drag") {
     const why = undraggable(at.el) ?? (onScreen(...act.to) ? null : offScreen(...act.to));
     if (why) return { refused: clip(why) };
-  } else if (at && act.do !== "scroll") {
+  } else if (at && act.do !== "scroll" && act.do !== "hover") {
+    // a hover presses nothing, so nothing a press would get wrong rules it out: a disabled control
+    // has a hover of its own, and a frame is hovered as a hand would hover it
     const why = unpressable(at.el) ?? (act.do === "type" ? untypable(at.el, act.text) : null);
     if (why) return { refused: clip(why) };
   }
   // where it landed: the point pressed, and for a drag the point it was let go at
   const landed = act.do === "drag" ? act.to : at && aimed ? [at.x, at.y] : null;
   const where: Pt | undefined = landed ? [Math.round(landed[0]!), Math.round(landed[1]!)] : undefined;
+  // The real pointer goes where a click or typed text is aimed, so CSS :hover holds under it as
+  // under a hand's. Asked for after every refusal is decided: it is the first thing done to the
+  // page. A scroll is aimed at a box, and a drag is let go somewhere else than it starts: both
+  // leave the pointer where it was.
+  const arrived = !!point && !!at && aimed && act.do !== "scroll" && act.do !== "drag" && (await point([at.x, at.y]));
+  if (act.do === "hover") {
+    // script cannot stand in for it: :hover follows the browser's own pointer and no event
+    if (!arrived) return { refused: "the pointer could not be moved in this preview, so nothing is hovered" };
+    return { did: clip(`moved the pointer onto ${describe(at!.el)}`), ...(where ? { at: where } : {}) };
+  }
   try {
     const did =
       act.do === "click"
-        ? click(at!, act)
+        ? click(at!, act, arrived)
         : act.do === "type"
-          ? type(act, at)
+          ? type(act, at, arrived)
           : act.do === "drag"
             ? await drag(at!, act)
             : scroll(act, at!);

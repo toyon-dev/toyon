@@ -93,7 +93,7 @@ function routeUrl(path: string, base: string): string | null {
   }
 }
 
-import { inMacApp } from "../../app/macApp.ts";
+import { appPointer, inMacApp } from "../../app/macApp.ts";
 import { previewsGated, useGrantedUrls } from "../../state/previewGrant.ts";
 import { View } from "../../ui/View.tsx";
 import { ChatPanel } from "../chat/ChatPanel.tsx";
@@ -272,6 +272,7 @@ export function Center({
     createAsks(
       (id, msg) => previewBus.post(id, msg),
       (id) => frameRefs.current.get(id),
+      appPointer() ?? undefined,
     ),
   );
   // the previews sent to a path whose page has yet to say it arrived, by worktree
@@ -466,7 +467,8 @@ export function Center({
             break;
           case "marked":
           case "shot":
-            asks.current.hear(d);
+          case "point":
+            asks.current.hear(d, id);
             break;
           case "pressed":
             asks.current.hear(d);
@@ -862,6 +864,8 @@ export function Center({
             return (
               <iframe
                 key={f.id}
+                // how the Mac app finds this frame's page when its pointer is asked for
+                data-frame={f.id}
                 ref={(el) => {
                   if (el) {
                     frameRefs.current.set(f.id, el);

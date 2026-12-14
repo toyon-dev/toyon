@@ -35,6 +35,12 @@ describe("pressWords", () => {
     expect(pressWords({ do: "drag", to: "there" })).toBe("drag something");
   });
 
+  test("a hover says what the pointer goes over", () => {
+    expect(pressWords({ do: "hover", on: "nav .products" })).toBe("hover over nav .products");
+    expect(pressWords({ do: "hover", at: [412, 300] })).toBe("hover at 412, 300");
+    expect(pressWords({ do: "hover" })).toBe("hover over the preview");
+  });
+
   test("an input that is not a press still reads as one", () => {
     expect(pressWords(null)).toBe("press something in the preview");
     expect(pressWords({ do: "fly" })).toBe("press something in the preview");

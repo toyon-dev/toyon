@@ -218,3 +218,76 @@ describe("what a preview's page is asked", () => {
     expect(missed.why).toBe("unknown");
   });
 });
+
+describe("a tab with a real pointer", () => {
+  function app(point: (id: string, at: [number, number]) => Promise<boolean>) {
+    const posted: Array<[string, ShellToBridgeMsg]> = [];
+    const asks = createAsks(
+      (id, msg) => void posted.push([id, msg]),
+      () => undefined,
+      point,
+    );
+    return { posted, asks };
+  }
+
+  test("tells the page it has one, and puts it where the page asks, once", async () => {
+    const moves: Array<[string, [number, number]]> = [];
+    const { posted, asks } = app(async (id, at) => {
+      moves.push([id, at]);
+      return true;
+    });
+    const pressed = asks.press("a", { do: "hover", on: "#menu" });
+    await turn();
+    expect(posted).toEqual([["a", { type: "press", id: 1, act: { do: "hover", on: "#menu" }, real: true }]]);
+    expect(asks.hear({ type: "point", id: 1, at: [80, 40] })).toBe(true);
+    // a page that asks again has had its one move
+    expect(asks.hear({ type: "point", id: 1, at: [5, 5] })).toBe(true);
+    await turn();
+    expect(moves).toEqual([["a", [80, 40]]]);
+    expect(posted.slice(1)).toEqual([["a", { type: "press", id: 1, pointed: true }]]);
+    asks.hear({ type: "pressed", id: 1, did: "moved the pointer onto <a#menu>", at: [80, 40] });
+    expect(await pressed).toEqual({ did: "moved the pointer onto <a#menu>", at: [80, 40] });
+  });
+
+  test("moves it for no press it is not waiting on", async () => {
+    const moves: string[] = [];
+    const { posted, asks } = app(async (id) => {
+      moves.push(id);
+      return true;
+    });
+    // no press was posted under this id, and one that is answered is over
+    asks.hear({ type: "point", id: 9, at: [1, 1] });
+    const pressed = asks.press("a", { do: "click", on: "#save" });
+    await turn();
+    // another preview's page naming this press moves nothing in this one
+    asks.hear({ type: "point", id: 1, at: [1, 1] }, "b");
+    await turn();
+    asks.hear({ type: "pressed", id: 1, did: "clicked <button#save>" });
+    await pressed;
+    asks.hear({ type: "point", id: 1, at: [1, 1] });
+    await turn();
+    expect(moves).toEqual([]);
+    expect(posted).toHaveLength(1);
+  });
+
+  test("says the pointer is not there when the app could not put it", async () => {
+    const { posted, asks } = app(async () => {
+      throw new Error("no such frame");
+    });
+    void asks.press("a", { do: "click", on: "#save" }).catch(() => {});
+    await turn();
+    asks.hear({ type: "point", id: 1, at: [80, 40] });
+    await turn();
+    expect(posted[1]).toEqual(["a", { type: "press", id: 1, pointed: false }]);
+  });
+
+  test("a tab without one tells no page it has, and answers no page that asks", async () => {
+    const { posted, asks } = page();
+    void asks.press("a", { do: "click", on: "#save" }).catch(() => {});
+    await turn();
+    expect(posted).toEqual([["a", { type: "press", id: 1, act: { do: "click", on: "#save" } }]]);
+    expect(asks.hear({ type: "point", id: 1, at: [80, 40] })).toBe(true);
+    await turn();
+    expect(posted).toHaveLength(1);
+  });
+});

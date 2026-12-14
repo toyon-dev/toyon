@@ -4,7 +4,9 @@
 // picture the way a chip's image is uploaded and names the upload, and the tool's result carries
 // the bytes. A person who sent a message and went on to another row is the usual case, so with no
 // tab showing the row, or none of those drawing, every other tab is asked: one holds the page
-// unseen behind what it shows and draws it there. With no tab open there is no page to draw, and
+// unseen behind what it shows and draws it there. A page the person's preview is not on is loaded
+// for the picture in a frame of its own, in the same tab, and their preview stays where it is:
+// the answer says which of the two the picture is of. With no tab open there is no page to draw, and
 // the tool says so, unless the preview's command gives a still of its own screen (still.ts): then
 // that is the picture, and the answer says which it is. No card: it reads what the person's own
 // browser already holds. The call's row in the chat is where the person sees that a picture was
@@ -42,6 +44,8 @@ export interface ShotTaken {
   ask: string;
   upload: string;
   page: string;
+  /** the page was loaded for the picture in a frame of its own, and is not the person's own */
+  fresh: boolean;
   width: number;
   height: number;
   leftOut: string[];
@@ -97,14 +101,14 @@ export class ShotTool implements ToolProvider {
           path: {
             type: "string",
             description:
-              "A page to open first, as a path on the preview: /settings, /orders?tab=open. The person's preview goes there too, so name one only when the page it is on is not the one to look at. The picture is taken once the page has stopped changing for half a second; if it shows a page still loading, ask again without a path.",
+              "The page to draw when it is not the one the person's preview is on, as a path on the preview: /settings, /orders?tab=open. It is loaded for the picture in a frame the person does not see, and their preview stays on its page, so nothing they typed or opened is in the picture and nothing in it can be pressed: a press is made in their own preview. Leave it out to see the page as they have it; a path that names the page they are on draws that one as it stands. The picture is taken once the page has stopped changing for half a second, so a page that takes longer than that to bring its data is drawn without it.",
           },
           width: {
             type: "integer",
             minimum: WIDTH_MIN,
             maximum: WIDTH_MAX,
             description:
-              "Draw the page as it lays itself out on a screen this many CSS pixels wide: 390 for a phone, 768 for a tablet, 1280 for a desk. The person's preview is that wide for the moment of the picture and then as it was. Leave it out for the width they have it at.",
+              "Draw the page as it lays itself out on a screen this many CSS pixels wide: 390 for a phone, 768 for a tablet, 1280 for a desk. With no path the person's preview is that wide for the moment of the picture and then as it was; with one, only the frame they do not see is. Leave it out for the width they have it at.",
           },
         },
         additionalProperties: false,
@@ -127,12 +131,17 @@ export class ShotTool implements ToolProvider {
       }
       const { taken } = drawn;
       this.note(worktreeId, drawn);
-      const what = `${asked.full ? "The whole page" : "The part on screen"}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
+      // a frame of its own is on no screen: what it shows is the page as it opens
+      const part = asked.full ? "The whole page" : taken.fresh ? "The first screen" : "The part on screen";
+      const what = `${part}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
+      const apart = taken.fresh
+        ? " It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed."
+        : "";
       const left = taken.leftOut.length
         ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
         : "";
       return {
-        text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${left}`,
+        text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${apart}${left}`,
         images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
       };
     }
@@ -199,12 +208,15 @@ export class ShotTool implements ToolProvider {
   }
 
   /** The picture a worktree's agent now has, kept for a press: with the view it showed when it
-   * is of the part on screen, and as none when it is not. */
+   * is of the part on screen, and as none when it is not. One of a frame of its own is none
+   * whatever it says: that frame is gone, and a press is made in the person's own. */
   note(worktreeId: string, drawn: Extract<Drawn, { taken: ShotTaken }>): void {
     const { taken, tab } = drawn;
     this.d.views?.note(
       worktreeId,
-      taken.seen && tab ? { width: taken.width, height: taken.height, seen: taken.seen, page: taken.page, tab } : null,
+      taken.seen && !taken.fresh && tab
+        ? { width: taken.width, height: taken.height, seen: taken.seen, page: taken.page, tab }
+        : null,
     );
   }
 

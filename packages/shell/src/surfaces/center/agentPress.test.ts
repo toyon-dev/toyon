@@ -64,6 +64,7 @@ describe("a tab's answer to an agent's press", () => {
         ask: "k",
         upload: "u1",
         page: "/form",
+        fresh: false,
         width: 1400,
         height: 900,
         leftOut: ["a frame from another site"],

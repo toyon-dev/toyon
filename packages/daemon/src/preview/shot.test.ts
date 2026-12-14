@@ -58,8 +58,8 @@ function setup(
   });
   /** a tab's picture, uploaded the way the shell uploads one */
   const drawn = async () => (await uploads.put("image", "image/png", [PNG])).upload;
-  const taken = (ask: string, upload: string, leftOut: string[] = []) =>
-    tool.taken({ ask, upload, page: "/settings", width: 1400, height: 900, leftOut });
+  const taken = (ask: string, upload: string, leftOut: string[] = [], fresh = false) =>
+    tool.taken({ ask, upload, page: "/settings", fresh, width: 1400, height: 900, leftOut });
   return { tool, uploads, asks, world, drawn, taken, dir, reads };
 }
 
@@ -103,6 +103,17 @@ describe("ShotTool", () => {
     expect(ask).toEqual({ ask: ask.ask });
     await taken(ask.ask, await drawn());
     expect((await call).text).toBe("The part on screen of the preview at /settings, 1400 by 900 pixels.");
+  });
+
+  test("a picture of a page loaded in a frame of its own says the person's preview did not move", async () => {
+    const { tool, asks, drawn, taken } = setup();
+    const call = tool.call("w1", { path: "/settings", width: 390 });
+    const ask = await sent(asks);
+    expect(ask).toEqual({ ask: ask.ask, path: "/settings", width: 390 });
+    await taken(ask.ask, await drawn(), ["a backdrop blur"], true);
+    expect((await call).text).toBe(
+      "The first screen, laid out 390 wide, of the preview at /settings, 1400 by 900 pixels. It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed. Not in the picture: a backdrop blur. That is what the page could not draw of itself, and no fault in the page.",
+    );
   });
 
   test("with no tab open nobody is asked and the answer says why", async () => {

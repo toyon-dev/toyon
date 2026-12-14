@@ -112,6 +112,8 @@ export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void>
         ask,
         upload: up.upload,
         page: d.page(id),
+        // a press is made in the person's own frame, and so is its picture
+        fresh: false,
         width: image.width,
         height: image.height,
         leftOut: leftOutParts(shot.warnings),

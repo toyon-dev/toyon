@@ -49,6 +49,10 @@ export class PressMissed extends Error {
 /** how a picture is asked for. `outline` is the selector of an element to be found in it. */
 export type Shot = { full?: boolean; settle?: boolean; width?: number; outline?: string };
 
+/** a picture asked of a frame of its own (hold.ts): the page it opens at, as a path on the
+ * preview, and how it is drawn there */
+export type FreshShot = { path: string } & Pick<Shot, "full" | "width">;
+
 /** A picture as the page drew it: the PNG and the renderer's codes for what it left out. Asked
  * with an `outline`, `box` is where that element stands (left, top, width, height in CSS pixels)
  * when the page found exactly one, and `across` is the picture's width in those pixels, which is

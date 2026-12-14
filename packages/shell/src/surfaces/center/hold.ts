@@ -4,6 +4,11 @@
 // size, and a page with no size has nothing to draw: for as long as the picture takes, the frame
 // is put up if it is down and laid out at the centre's size behind what the centre shows, where
 // nobody sees it. One at a time, since each one is a frame the centre keeps laid out.
+//
+// A picture of a page the person's preview is not on is drawn in a frame of its own: a second one
+// on the same preview, opened at that page, laid out unseen the same way and gone once the page
+// is drawn. The person's own frame stays on its page, with what they typed and where they
+// scrolled.
 
 /** how long a frame put up for a picture has to say its page loaded: a server already running
  * answers in a moment, and a route that compiles first takes a few seconds */
@@ -20,11 +25,33 @@ export const NOT_LOADED = "the page did not load in the tab";
 export const LEFT_APP =
   "the preview is on a page Toyon cannot draw, such as another site's, a file that is not a web page, or one that did not load";
 
+const FRESH = "fresh:";
+
+/** whether a frame's key names a frame of its own (a worktree's own frame goes by the worktree) */
+export const isFresh = (key: string): boolean => key.startsWith(FRESH);
+
+/** A frame of its own, by the key it is mounted and heard under: the page it opens at, as a path
+ * on the preview, and the width it is laid out at when that is not the centre's. */
+export interface Fresh {
+  key: string;
+  path: string;
+  width?: number;
+}
+
+/** what the centre keeps laid out: a worktree's own frame, or with `fresh` one of its own on
+ * that worktree's preview */
+export interface Held {
+  id: string;
+  fresh?: Fresh;
+}
+
 export interface HoldDeps {
-  /** why this tab has no page of that worktree to hold, or null when it has one */
-  refuse: (id: string) => string | null;
-  /** the frame to keep laid out, or none: the centre puts it up when it is down */
-  put: (id: string | null) => void;
+  /** why this tab has no page of that worktree to hold, or null when it has one. A frame of its
+   * own is asked about apart: where the worktree's own frame has got to is nothing to it. */
+  refuse: (id: string, fresh: boolean) => string | null;
+  /** the frame to keep laid out, or none: the centre puts a worktree's own up when it is down,
+   * and mounts a frame of its own for as long as it is held */
+  put: (held: Held | null) => void;
   waitMs?: number;
 }
 
@@ -32,45 +59,57 @@ export interface Holds {
   /** Keep a worktree's page drawable for as long as `run` takes, and give back what it gives.
    * Rejects with the reason when there is no page to hold or it never loads. */
   hold<T>(id: string, run: () => Promise<T>): Promise<T>;
-  /** the centre saying a frame is up, laid out, and has a page on it */
-  ready(id: string): void;
+  /** Keep a frame of its own on a worktree's preview, opened at `path`, for as long as `run`
+   * takes: `run` is given the key the frame is asked under. Rejects the same way. */
+  fresh<T>(id: string, at: { path: string; width?: number }, run: (key: string) => Promise<T>): Promise<T>;
+  /** the centre saying a frame is up, laid out, and has a page on it: a worktree's own by the
+   * worktree, a frame of its own by its key */
+  ready(key: string): void;
 }
 
 export function createHolds(d: HoldDeps): Holds {
   let turn: Promise<unknown> = Promise.resolve();
-  let waiting: { id: string; go: () => void } | null = null;
-  return {
-    hold(id, run) {
-      const mine = turn.then(async () => {
-        // read at its turn: the row may have gone to sleep behind the picture before it
-        const why = d.refuse(id);
-        if (why) throw new Error(why);
-        try {
-          await new Promise<void>((resolve, reject) => {
-            const late = setTimeout(() => {
+  let waiting: { key: string; go: () => void } | null = null;
+  let freshSeq = 0;
+  /** one turn: the frame `held` names kept up from its page loading until `run` is done */
+  const take = <T>(held: () => Held, run: (key: string) => Promise<T>): Promise<T> => {
+    const mine = turn.then(async () => {
+      const frame = held();
+      const key = frame.fresh?.key ?? frame.id;
+      // read at its turn: the row may have gone to sleep behind the picture before it
+      const why = d.refuse(frame.id, frame.fresh !== undefined);
+      if (why) throw new Error(why);
+      try {
+        await new Promise<void>((resolve, reject) => {
+          const late = setTimeout(() => {
+            waiting = null;
+            reject(new Error(NOT_LOADED));
+          }, d.waitMs ?? LOAD_WAIT_MS);
+          waiting = {
+            key,
+            go: () => {
+              clearTimeout(late);
               waiting = null;
-              reject(new Error(NOT_LOADED));
-            }, d.waitMs ?? LOAD_WAIT_MS);
-            waiting = {
-              id,
-              go: () => {
-                clearTimeout(late);
-                waiting = null;
-                resolve();
-              },
-            };
-            d.put(id);
-          });
-          return await run();
-        } finally {
-          d.put(null);
-        }
-      });
-      turn = mine.catch(() => {});
-      return mine;
-    },
-    ready(id) {
-      if (waiting?.id === id) waiting.go();
+              resolve();
+            },
+          };
+          d.put(frame);
+        });
+        return await run(key);
+      } finally {
+        d.put(null);
+      }
+    });
+    turn = mine.catch(() => {});
+    return mine;
+  };
+  return {
+    hold: (id, run) => take(() => ({ id }), run),
+    // a key of its own each time: the frame before it may still be answering, and nothing it
+    // says is about this one
+    fresh: (id, at, run) => take(() => ({ id, fresh: { key: `${FRESH}${++freshSeq}`, ...at } }), run),
+    ready(key) {
+      if (waiting?.key === key) waiting.go();
     },
   };
 }

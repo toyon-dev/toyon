@@ -419,9 +419,9 @@ export interface QueuedMessage {
 }
 
 /** A picture of a preview asked of the tabs showing it, on an agent's behalf: the name its answers
- * come back under, whether the whole document is wanted rather than the part on screen, a page
- * to open first, as a path on the preview's own origin, and a width to draw it at, in CSS pixels,
- * when that is not the width the person has it at. */
+ * come back under, whether the whole document is wanted rather than the part on screen, the page
+ * to draw when it is not the one the preview is on, as a path on the preview's own origin, and a
+ * width to draw it at, in CSS pixels, when that is not the width the person has it at. */
 export interface ShotAsk {
   ask: string;
   full?: boolean;
@@ -975,13 +975,15 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
   /** the preview's page started over, or hot-swapped what it runs: what it threw before is gone */
   z.object({ t: z.literal("page-loaded"), worktreeId: id }),
   /** the answer to a `shot-ask`: the picture, uploaded as an image already within the image
-   * bounds, the page it is of (path, query and hash), its size in pixels, and what the renderer
-   * could not draw as it stands on screen, each in a few words */
+   * bounds, the page it is of (path, query and hash), whether that page was loaded for the
+   * picture in a frame of its own rather than drawn as the person has it, its size in pixels,
+   * and what the renderer could not draw as it stands on screen, each in a few words */
   z.object({
     t: z.literal("shot-taken"),
     ask: id,
     upload: uploadId,
     page: routePath,
+    fresh: z.boolean(),
     width: z.number().int().min(1).max(IMAGE_MAX_EDGE),
     height: z.number().int().min(1).max(IMAGE_MAX_EDGE),
     leftOut: z.array(z.string().min(1).max(80)).max(12),

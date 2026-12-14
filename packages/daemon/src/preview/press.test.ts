@@ -70,6 +70,7 @@ function setup(
       {
         ask,
         upload: (await uploads.put("image", "image/png", [PNG])).upload,
+        fresh: false,
         page: extra.page ?? "/done",
         width: 1400,
         height: 900,
@@ -245,6 +246,22 @@ describe("PressTool", () => {
     const silent = setup({ tabs: [a, b], outcomeMs: 30 });
     expect((await silent.tool.call("w1", { do: "click", on: "#save" })).text).toContain("may or may not have landed");
     expect(silent.asks).toHaveLength(1);
+  });
+
+  test("a picture of a page loaded in a frame of its own leaves no picture to read a point off", async () => {
+    const tab = { tab: "a" };
+    const { tool, shots, views, asks } = setup({ tabs: [tab] });
+    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
+    const taken = { ask: "k", upload: "u", page: "/settings", width: 1400, height: 900, leftOut: [] };
+    // the frame it was drawn in is gone, whatever view its picture names
+    shots.note("w1", { bytes: PNG, mimeType: "image/png", taken: { ...taken, fresh: true, seen: SEEN }, tab });
+    expect(views.of("w1")).toBeUndefined();
+    const refused = await tool.call("w1", { do: "click", at: [10, 10] });
+    expect(refused.isError).toBe(true);
+    expect(asks).toEqual([]);
+    // the person's own page, drawn as it stands, is one again
+    shots.note("w1", { bytes: PNG, mimeType: "image/png", taken: { ...taken, fresh: false, seen: SEEN }, tab });
+    expect(views.of("w1")).toMatchObject({ page: "/settings", tab });
   });
 
   test("a press with no picture after it is still told, and leaves no picture to read a point off", async () => {

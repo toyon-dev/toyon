@@ -38,15 +38,22 @@ import { cx } from "../../ui/cx.ts";
 import { useDragResize, usePersisted } from "../../ui/hooks.ts";
 import { hasToken } from "../../ws.ts";
 import { createAsks } from "./asks.ts";
-import { createHolds, LEFT_APP, NO_FRAMES, NO_PAGE, NO_ROOM, NOT_RUNNING, OTHER_MACHINE } from "./hold.ts";
+import {
+  createHolds,
+  type Held,
+  isFresh,
+  LEFT_APP,
+  NO_FRAMES,
+  NO_PAGE,
+  NO_ROOM,
+  NOT_RUNNING,
+  OTHER_MACHINE,
+} from "./hold.ts";
 import { Mark } from "./Mark.tsx";
 import { outlined, shootPick } from "./pickShot.ts";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
 import { TerminalView } from "./TerminalView.tsx";
 import { terminalUp } from "./terminalView.ts";
-
-/** how long a preview sent to a path has to say it got there: a cold route compiles first */
-const ARRIVE_WAIT_MS = 8000;
 
 /** How long after a turn ends its preview is reloaded, or its frame put up: long enough for a
  * backend's --watch restart to settle first. */
@@ -275,13 +282,16 @@ export function Center({
       appPointer() ?? undefined,
     ),
   );
-  // the previews sent to a path whose page has yet to say it arrived, by worktree
-  const arrivals = useRef(new Map<string, () => void>());
-  // The frame held for a picture (hold.ts): kept laid out whether or not it is the one on screen,
-  // and put up when it is down. A fresh object for each hold, so the effect that answers "is it
-  // up" runs for a frame held twice in a row.
-  const [hold, setHold] = useState<{ id: string } | null>(null);
-  const heldId = hold?.id ?? null;
+  // The frame held for a picture (hold.ts): a worktree's own, kept laid out whether or not it is
+  // the one on screen and put up when it is down, or one of its own on that worktree's preview,
+  // mounted for the picture. A fresh object for each hold, so the effect that answers "is it up"
+  // runs for a frame held twice in a row.
+  const [hold, setHold] = useState<Held | null>(null);
+  const heldId = hold && !hold.fresh ? hold.id : null;
+  const fresh = hold?.fresh;
+  const freshOf = fresh ? hold.id : null;
+  // where a frame of its own is, as its page last told: what its picture is said to be of
+  const freshPage = useRef<{ key: string; url: string } | null>(null);
   const heldRef = useRef<string | null>(null);
   heldRef.current = heldId;
   // frames whose time hidden ran out while they were held: they come down when let go
@@ -291,18 +301,19 @@ export function Center({
   storeRef.current = store;
   const holds = useRef(
     createHolds({
-      refuse: (id) => {
+      refuse: (id, ofItsOwn) => {
         const s = storeRef.current.getState();
         const row = rowById(s, id);
         if (!row || !isOwned(row) || !rowHasPage(s, id)) return NO_PAGE;
         if (!row.procs.some((p) => p.status === "running")) return NOT_RUNNING;
-        // nothing in such a frame hears the ask, and the wait for it would end with no reason
-        const gone = lostRef.current[id];
+        // Nothing in such a frame hears the ask, and the wait for it would end with no reason.
+        // A frame of its own opens the page it was asked for, wherever the worktree's has got to.
+        const gone = ofItsOwn ? undefined : lostRef.current[id];
         if (gone) return lostPicture(gone);
-        if (deadFrames.current.has(id)) return LEFT_APP;
+        if (!ofItsOwn && deadFrames.current.has(id)) return LEFT_APP;
         return areaHiddenRef.current ? NO_ROOM : null;
       },
-      put: (id) => setHold(id === null ? null : { id }),
+      put: setHold,
     }),
   );
 
@@ -319,19 +330,6 @@ export function Center({
     previewBus.marked = asks.current.marked;
     previewBus.shot = asks.current.shot;
     previewBus.press = asks.current.press;
-    previewBus.go = (id, path) =>
-      new Promise((resolve, reject) => {
-        const late = setTimeout(() => {
-          arrivals.current.delete(id);
-          reject(new Error("the preview did not open that page"));
-        }, ARRIVE_WAIT_MS);
-        arrivals.current.set(id, () => {
-          clearTimeout(late);
-          arrivals.current.delete(id);
-          resolve();
-        });
-        previewBus.post(id, { type: "navigate", path });
-      });
   }, []);
 
   // what the Mac app says of the frames and of the windows it showed pages in
@@ -376,6 +374,33 @@ export function Center({
         if (e.origin !== originRefs.current.get(id)) return;
         const d = parseBridgeMsg(e.data);
         if (!d) return;
+        // A frame of its own is there to be drawn and nothing else. Its page is not the one the
+        // person is on, so where it is, what it threw and what it links to stay out of the store
+        // and the daemon, and a key or a drop cannot come from a frame no hand reaches.
+        if (isFresh(id)) {
+          switch (d.type) {
+            case "visible":
+              previewBus.post(id, { type: "visible", on: false });
+              break;
+            case "loaded":
+              // the theme the person's own frame was given, so the page is drawn as they see it
+              previewBus.post(id, bridgeThemeMsg(themeRef.current));
+              freshPage.current = { key: id, url: d.url };
+              holds.current.ready(id);
+              break;
+            case "navigated":
+              freshPage.current = { key: id, url: d.url };
+              break;
+            case "shot":
+              asks.current.hear(d);
+              break;
+            case "focus":
+              // a field focused on load takes the keyboard from whoever is typing: back it goes
+              if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
+              break;
+          }
+          return;
+        }
         switch (d.type) {
           case "key":
             // bridge chord forwarding: replay as a real keydown so the app's handler sees it, and
@@ -414,13 +439,11 @@ export function Center({
             // the page started over: what it threw before is the daemon's to forget
             sockRef.current?.send({ t: "page-loaded", worktreeId: id });
             visits.note(id, d.url, d.title);
-            arrivals.current.get(id)?.();
             asks.current.loaded(id);
             break;
           case "navigated":
             dispatch({ a: "page", id, url: d.url, ...(d.title !== undefined ? { title: d.title } : {}) });
             visits.note(id, d.url, d.title);
-            arrivals.current.get(id)?.();
             break;
           case "title":
             dispatch({ a: "page", id, title: d.title });
@@ -606,7 +629,8 @@ export function Center({
   // the hold is told once its frame is up with a page on it; the frame is laid out by then, since
   // this runs after the render that held it
   useEffect(() => {
-    if (hold && mountedIds.includes(hold.id) && loadedFrames.includes(hold.id)) holds.current.ready(hold.id);
+    if (hold && !hold.fresh && mountedIds.includes(hold.id) && loadedFrames.includes(hold.id))
+      holds.current.ready(hold.id);
   }, [hold, mountedIds, loadedFrames]);
   // a sleeping worktree's frame comes down: its page would keep asking the proxy for things, and
   // a request is what wakes a worktree. It mounts again through the ready path when looked at.
@@ -655,19 +679,19 @@ export function Center({
     () =>
       rows.filter(isOwned).flatMap((w) => {
         const m = mounted.find((f) => f.id === w.id);
-        if (!m) return [];
         const base = previewUrl(w.worktree.id, w.worktree.proxyPort, remote, host);
-        // a remembered route that would leave the preview's origin opens the root instead
+        const frame = { port: w.worktree.proxyPort, title: w.worktree.title };
         return [
-          {
-            id: w.worktree.id,
-            port: w.worktree.proxyPort,
-            title: w.worktree.title,
-            url: routeUrl(m.path, base) ?? base,
-          },
+          // a remembered route that would leave the preview's origin opens the root instead
+          ...(m ? [{ ...frame, id: w.worktree.id, url: routeUrl(m.path, base) ?? base, fresh: undefined }] : []),
+          // one of its own on the same preview, under its own key: every ask of it mounts a new
+          // frame, and the address it gets on another machine is its own too
+          ...(fresh && freshOf === w.id
+            ? [{ ...frame, id: fresh.key, url: routeUrl(fresh.path, base) ?? base, fresh }]
+            : []),
         ];
       }),
-    [rows, mounted, remote, host],
+    [rows, mounted, fresh, freshOf, remote, host],
   );
   // each frame's address: as built here, or carrying a one-time code for another machine
   const gated = previewsGated(machine, remote);
@@ -746,9 +770,20 @@ export function Center({
     previewBus.shown = (s) => (s === store ? onScreen.current : null);
     previewBus.hold = (s, id, run) =>
       s === store ? holds.current.hold(id, run) : Promise.reject(new Error(OTHER_MACHINE));
+    previewBus.fresh = (s, id, how) =>
+      s === store
+        ? holds.current.fresh(id, { path: how.path, width: how.width }, async (key) => {
+            // laid out at the width already, and asked at it all the same: the page then says
+            // how wide it was when it drew
+            const drawn = await asks.current.shot(key, { full: how.full, settle: true, width: how.width });
+            const at = freshPage.current?.key === key ? freshPage.current.url : undefined;
+            return { ...drawn, page: at ? mountPath(at) : how.path };
+          })
+        : Promise.reject(new Error(OTHER_MACHINE));
     return () => {
       previewBus.shown = () => null;
       previewBus.hold = () => Promise.reject(new Error(NO_FRAMES));
+      previewBus.fresh = () => Promise.reject(new Error(NO_FRAMES));
     };
   }, [store]);
   const sayPreviewSize = useCallback((text: string | null) => dispatch({ a: "preview-size", text }), [dispatch]);
@@ -861,6 +896,7 @@ export function Center({
         <div className="frames-wrap" ref={setFramesEl}>
           {frames.map((f) => {
             const shown = frameShown && f.id === shownId;
+            const held = f.id === heldId || f.fresh !== undefined;
             return (
               <iframe
                 key={f.id}
@@ -878,6 +914,8 @@ export function Center({
                   }
                 }}
                 onLoad={() => {
+                  // one of its own is never reloaded: a page that did not come is a picture not taken
+                  if (f.fresh) return;
                   if (helloSinceLoad.current.delete(f.id)) deadFrames.current.delete(f.id);
                   else deadFrames.current.add(f.id);
                 }}
@@ -886,9 +924,15 @@ export function Center({
                 src={granted.urlOf(f.id) ?? undefined}
                 title={f.title}
                 allow={FRAME_ALLOW}
-                // one held for a picture is laid out too, behind what the centre shows
-                className={!shown && f.id === heldId ? "frame-held" : undefined}
-                style={{ display: shown || f.id === heldId ? "block" : "none" }}
+                // one held for a picture is laid out too, behind what the centre shows; one of
+                // its own at the width asked for, and what runs past the centre is clipped by it
+                className={!shown && held ? "frame-held" : undefined}
+                style={{
+                  display: shown || held ? "block" : "none",
+                  ...(f.fresh?.width ? { width: f.fresh.width, maxWidth: "none" } : {}),
+                }}
+                // nothing in a frame nobody sees is a stop for the Tab key
+                tabIndex={f.fresh ? -1 : undefined}
               />
             );
           })}

@@ -380,7 +380,16 @@ describe("parseClientMsg", () => {
   });
 
   test("a picture's answer names an upload within the image bounds, or says why there is none", () => {
-    const taken = { t: "shot-taken", ask: "k", upload: "u1", page: "/a?b#c", width: 1400, height: 900, leftOut: [] };
+    const taken = {
+      t: "shot-taken",
+      ask: "k",
+      upload: "u1",
+      page: "/a?b#c",
+      fresh: false,
+      width: 1400,
+      height: 900,
+      leftOut: [],
+    };
     expect(parseClientMsg(taken).ok).toBe(true);
     expect(parseClientMsg({ ...taken, leftOut: ["a frame from another site"] }).ok).toBe(true);
     expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "There is no picture." }).ok).toBe(true);
@@ -393,7 +402,16 @@ describe("parseClientMsg", () => {
   });
 
   test("a picture of the part on screen may say the view it showed", () => {
-    const taken = { t: "shot-taken", ask: "k", upload: "u1", page: "/", width: 1400, height: 900, leftOut: [] };
+    const taken = {
+      t: "shot-taken",
+      ask: "k",
+      upload: "u1",
+      page: "/",
+      fresh: false,
+      width: 1400,
+      height: 900,
+      leftOut: [],
+    };
     expect(parseClientMsg({ ...taken, seen: [700, 450, 0, 120, 1765670000000] }).ok).toBe(true);
     expect(parseClientMsg({ ...taken, seen: [700, 450, 0, 120] }).ok).toBe(false);
   });

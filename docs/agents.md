@@ -126,8 +126,8 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 - The page draws the picture in the Mac app or your browser, as it does for a [mark](preview.md#marking-the-page). Toyon must be open in the app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that there is no picture.
 - The tab can be on another chat. It then draws this chat's page out of sight, at the size of the preview it shows. The preview must be running.
 - The picture is of the part on screen. The agent can ask for the whole page.
-- The agent can name a page to open first. Your preview goes to that page.
-- The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. Your preview is that wide for the moment of the picture, then as it was.
+- The agent can name another page of the preview. Toyon loads that page out of sight for the picture. Your preview stays on its page. The picture has nothing you typed or opened.
+- The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. For the page you are on, your preview is that wide for the moment of the picture, then as it was. For another page, your preview does not change.
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
 - If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page.
 - The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.

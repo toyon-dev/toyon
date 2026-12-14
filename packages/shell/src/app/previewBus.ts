@@ -1,7 +1,7 @@
 import type { PickedElement, PickVerb, PressAct, Seen, ShellToBridgeMsg } from "@toyon/shared";
 import type { Store } from "../state/context.tsx";
 import type { Action, MarkMode } from "../state/store.ts";
-import { type Drawn, type Pressed, PressMissed, type Shot } from "../surfaces/center/asks.ts";
+import { type Drawn, type FreshShot, type Pressed, PressMissed, type Shot } from "../surfaces/center/asks.ts";
 import { NO_FRAMES } from "../surfaces/center/hold.ts";
 
 /** Posts typed commands into preview iframes. Center registers the implementations once it owns
@@ -31,8 +31,13 @@ export const previewBus = {
    * the frame on screen as it stands, any other put up if it is down and laid out unseen at the
    * centre's size. Rejects with the reason when this tab has no page of it to hold. */
   hold: <T>(_store: Store, _id: string, _run: () => Promise<T>): Promise<T> => Promise.reject(new Error(NO_FRAMES)),
-  /** send a preview to a path and settle once its page says it arrived; rejects when none does */
-  go: (_id: string, _path: string): Promise<void> => Promise.reject(new Error("no preview on screen")),
+  /** A picture of a page of a preview the person's own frame is not on, on the machine holding
+   * `store`: the page is loaded in a frame of its own, laid out unseen at the centre's size or at
+   * `width`, drawn once it has settled, and the frame is gone. `page` is where it ended (path,
+   * query and hash), which a redirect makes another than the one asked for. Rejects with the
+   * reason when this tab has no page of that worktree to draw. */
+  fresh: (_store: Store, _id: string, _how: FreshShot): Promise<Drawn & { page: string }> =>
+    Promise.reject(new Error(NO_FRAMES)),
 };
 
 /** arm the element picker in a preview with a verb, or disarm it, and mirror it in the store. The

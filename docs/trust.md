@@ -107,7 +107,7 @@ Limits:
 - `own` starts a command in the copy. It is refused in plan mode.
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
 - `restart` restarts a run command of the calling chat's copy, or starts that copy's commands when they are not running. It runs only commands the settings file names, and never a shared command on main. It changes no files. It is refused in plan mode, and in a new project with no settings file yet.
-- `screenshot` gives the agent a picture of its chat's preview as it is in your browser, with what you typed into the page. The agent can call it at any time, and each call is a row in the chat with the picture under it. It can open another page of the same preview first. It changes no files, and it cannot take a picture of anything outside the preview.
+- `screenshot` gives the agent a picture of its chat's preview as it is in your browser, with what you typed into the page. The agent can call it at any time, and each call is a row in the chat with the picture under it. It can load another page of the same preview out of sight for a picture. Your preview stays on its page. It changes no files, and it cannot take a picture of anything outside the preview.
 - `press` clicks, types, scrolls and drags in the calling chat's preview. See below.
 
 ### What `press` can do

@@ -1525,7 +1525,16 @@ describe("handlers", () => {
     const uploads = services.attachments.uploads;
     const up = await uploads.put("image", "image/png", [Buffer.from("png bytes")]);
     await dispatch(
-      { t: "shot-taken", ask: asks[1]!.ask, upload: up.upload, page: "/a", width: 800, height: 600, leftOut: [] },
+      {
+        t: "shot-taken",
+        ask: asks[1]!.ask,
+        upload: up.upload,
+        page: "/a",
+        fresh: false,
+        width: 800,
+        height: 600,
+        leftOut: [],
+      },
       ctx,
       services,
     );

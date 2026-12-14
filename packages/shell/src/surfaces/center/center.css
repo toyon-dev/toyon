@@ -99,12 +99,15 @@
     /* A frame held for a picture while something else has the centre (hold.ts): the centre's own
        box, so its page is laid out at the size a person would see it at, out of the flow the
        frame on screen stands in, and painted at nothing. Not `visibility: hidden`, which a
-       browser may take as leave to stop laying a frame from another origin out. It takes no
-       press: what is under it is what the person is using. */
+       browser may take as leave to stop laying a frame from another origin out, and not
+       `opacity: 0`, which Chromium takes the same way: it stops giving the frame rendering
+       updates, and a page that is still changing then takes seconds to draw its picture where
+       it takes a thirtieth of one. A filter is applied to a frame that was rendered. It takes
+       no press: what is under it is what the person is using. */
     & iframe.frame-held {
       position: absolute;
       inset: 0;
-      opacity: 0;
+      filter: opacity(0);
       pointer-events: none;
     }
   }

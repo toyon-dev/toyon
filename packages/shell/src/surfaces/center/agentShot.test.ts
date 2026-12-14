@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import type { ClientMsg } from "@toyon/shared";
 import { answerShot, type ShotAskMsg, type ShotDeps } from "./agentShot.ts";
 
-// One tab's answer to an agent's ask for a picture of the preview: what it draws, where it sends
-// the page first, and the words it answers with when it draws nothing.
+// One tab's answer to an agent's ask for a picture of the preview: what it draws, which frame it
+// draws it in, and the words it answers with when it draws nothing.
 
 const png = () => new Blob(["png"], { type: "image/png" });
 
@@ -21,15 +21,17 @@ function tab(o: Partial<ShotDeps> & { at?: string } = {}) {
       }
     },
     page: () => world.at,
-    go: async (_id, path) => {
-      steps.push(`go ${path}`);
-      world.at = path;
-    },
     shot: async (id, how) => {
       // drawn while its frame is held, whatever the tab has on screen
       expect(world.held).toBe(id);
       steps.push(`shot ${JSON.stringify(how)}`);
       return { blob: png(), warnings: ["iframe-cross-origin", "raster-clamp"] };
+    },
+    fresh: async (_id, how) => {
+      // a frame of its own: the worktree's is not held, and stays on its page
+      expect(world.held).toBeNull();
+      steps.push(`fresh ${JSON.stringify(how)}`);
+      return { blob: png(), warnings: [], page: how.path };
     },
     prepare: async (file) => {
       steps.push(`prepare ${file.name} ${file.type}`);
@@ -55,6 +57,7 @@ describe("a tab's answer to an agent's picture", () => {
         ask: "k",
         upload: "u1",
         page: "/orders?tab=open",
+        fresh: false,
         width: 1400,
         height: 900,
         leftOut: ["a frame from another site"],
@@ -62,11 +65,26 @@ describe("a tab's answer to an agent's picture", () => {
     ]);
   });
 
-  test("a path opens that page first, and the answer names where the preview landed", async () => {
+  test("another page is drawn in a frame of its own, and the preview stays where it is", async () => {
     const t = tab({ at: "/" });
-    await answerShot(t.deps, ask({ path: "/settings", full: true }));
-    expect(t.steps).toEqual(["go /settings", 'shot {"full":true,"settle":true}', "prepare preview.png image/png"]);
-    expect(t.sent[0]).toMatchObject({ t: "shot-taken", page: "/settings" });
+    await answerShot(t.deps, ask({ path: "/settings", full: true, width: 390 }));
+    expect(t.steps).toEqual(['fresh {"path":"/settings","full":true,"width":390}', "prepare preview.png image/png"]);
+    expect(t.sent[0]).toMatchObject({ t: "shot-taken", page: "/settings", fresh: true });
+    expect(t.world.at).toBe("/");
+  });
+
+  test("a picture from a frame of its own names no view for a press to read a point off", async () => {
+    const seen = [0, 0, 1400, 900, 1];
+    const t = tab({ at: "/", fresh: async (_id, how) => ({ blob: png(), warnings: [], page: how.path, seen }) });
+    await answerShot(t.deps, ask({ path: "/settings" }));
+    expect(t.sent[0]).toMatchObject({ t: "shot-taken", fresh: true });
+    expect(t.sent[0]).not.toHaveProperty("seen");
+  });
+
+  test("the answer names the page that frame ended on, which a redirect makes another", async () => {
+    const t = tab({ at: "/", fresh: async () => ({ blob: png(), warnings: [], page: "/login?next=%2Fsettings" }) });
+    await answerShot(t.deps, ask({ path: "/settings" }));
+    expect(t.sent[0]).toMatchObject({ t: "shot-taken", page: "/login?next=%2Fsettings", fresh: true });
   });
 
   test("a width asked for is the width the page is drawn at", async () => {
@@ -79,6 +97,7 @@ describe("a tab's answer to an agent's picture", () => {
     const t = tab({ at: "/settings" });
     await answerShot(t.deps, ask({ path: "/settings" }));
     expect(t.steps[0]).toBe('shot {"settle":true}');
+    expect(t.sent[0]).toMatchObject({ t: "shot-taken", page: "/settings", fresh: false });
   });
 
   test("a tab with no page of that worktree to hold draws nothing and says why", async () => {
@@ -87,7 +106,7 @@ describe("a tab's answer to an agent's picture", () => {
         throw new Error("this worktree's preview is not running");
       },
     });
-    await answerShot(t.deps, ask({ path: "/settings" }));
+    await answerShot(t.deps, ask());
     expect(t.steps).toEqual([]);
     expect(t.sent).toEqual([
       { t: "shot-failed", ask: "k", reason: "There is no picture: this worktree's preview is not running." },
@@ -115,13 +134,13 @@ describe("a tab's answer to an agent's picture", () => {
       { t: "shot-failed", ask: "k", reason: "There is no picture: the page did not draw its picture." },
     ]);
     const opened = tab({
-      go: async () => {
-        throw new Error("the preview did not open that page");
+      fresh: async () => {
+        throw new Error("the page did not load in the tab");
       },
     });
     await answerShot(opened.deps, ask({ path: "/nope" }));
     expect(opened.sent).toEqual([
-      { t: "shot-failed", ask: "k", reason: "There is no picture: the preview did not open that page." },
+      { t: "shot-failed", ask: "k", reason: "There is no picture: the page did not load in the tab." },
     ]);
   });
 

@@ -4,6 +4,7 @@
     "daemon": { "cmd": "./scripts/dev.sh daemon", "from": "copy" },
     "web": "./scripts/dev.sh shell"
   },
+  "teardown": ["./scripts/dev.sh clean"],
   "afterLand": ["./scripts/after-land.sh"],
   "land": { "method": "rebase" }
 }

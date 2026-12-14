@@ -1,6 +1,6 @@
 #!/bin/sh
 # The daemon or the Vite shell as a toyon proc, so toyon can run toyon: `dev.sh daemon` or
-# `dev.sh shell`.
+# `dev.sh shell`. `dev.sh clean` is the worktree's teardown.
 #
 # Two things have to move for a nested daemon. It binds $PORT, the port the supervisor polls to
 # call the proc up and the preview proxy forwards to; the default 4141 belongs to whichever daemon
@@ -18,15 +18,27 @@
 # every one again, minutes before the nested composer takes a message. The nested daemon links
 # each adapter from the running daemon's dir while both pin the same version, and fetches its own
 # only once this worktree moves a pin.
+#
+# The state dir is named after the worktree and nothing else knows it exists, so it has to leave
+# with the worktree: an adapter that moved a pin is hundreds of megabytes, and a dir per worktree
+# ever made adds up. A restored worktree starts a nested daemon with no state, which is what a new
+# one gets. A home named by TOYON_DEV_HOME was made by whoever named it and is left alone.
 set -eu
-: "${PORT:?no PORT in the environment: run this through Toyon, not by hand}"
 home="${TOYON_DEV_HOME:-$HOME/.toyon-dev/$(basename "$(pwd)")}"
 agents_from="${TOYON_AGENTS_FROM:-$HOME/.toyon/agents}"
+need_port() {
+  : "${PORT:?no PORT in the environment: run this through Toyon, not by hand}"
+}
 case "${1:-}" in
-  daemon) exec env TOYON_PORT="$PORT" TOYON_HOME="$home" TOYON_AGENTS_FROM="$agents_from" bun run --cwd packages/daemon dev ;;
+  daemon)
+    need_port
+    exec env TOYON_PORT="$PORT" TOYON_HOME="$home" TOYON_AGENTS_FROM="$agents_from" bun run --cwd packages/daemon dev
+    ;;
   shell)
+    need_port
     : "${DAEMON_URL:?no DAEMON_URL in the environment: the daemon proc has to run beside this one}"
     exec env TOYON_DAEMON_URL="$DAEMON_URL" TOYON_HOME="$home" bun run --cwd packages/shell dev
     ;;
-  *) echo "usage: scripts/dev.sh daemon|shell" >&2; exit 2 ;;
+  clean) [ -n "${TOYON_DEV_HOME:-}" ] || rm -rf "$home" ;;
+  *) echo "usage: scripts/dev.sh daemon|shell|clean" >&2; exit 2 ;;
 esac

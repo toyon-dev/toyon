@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { carriedFrame, FRAME_ALLOW, mountPath, seenFrame, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mayFrame, mountPath, seenFrame, shownFrame } from "./frames.ts";
 
 // the rows these cases stand on: two worktrees of one project, and one of another
 const REPO: Record<string, string> = { main: "r", task: "r", elsewhere: "other" };
@@ -25,6 +25,26 @@ describe("the frame a switch carries", () => {
     expect(carriedFrame({ ...sent, leaving: null })).toBeNull();
     expect(carriedFrame({ ...sent, arriving: null, carryTo: null })).toBeNull();
     expect(carriedFrame({ ...sent, leaving: "task" })).toBeNull();
+  });
+});
+
+describe("the rows that may have a frame", () => {
+  const procs = (...statuses: string[]) => statuses.map((status) => ({ status }));
+
+  test("one whose commands are up, answering or not: the proxy at its port is its own", () => {
+    expect(mayFrame(procs("running"))).toBe(true);
+    expect(mayFrame(procs("starting", "preparing"))).toBe(true);
+    // a server that fell over is still behind this row's proxy, and its frame waits for it
+    expect(mayFrame(procs("crashed", "stopped"))).toBe(true);
+  });
+
+  test("none with nothing running: stopped, or back from the archive, its port may be another row's", () => {
+    expect(mayFrame([])).toBe(false);
+  });
+
+  test("none asleep: it gave its port up, and its page would wake it", () => {
+    expect(mayFrame(procs("asleep", "asleep"))).toBe(false);
+    expect(mayFrame(procs("running", "asleep"))).toBe(false);
   });
 });
 

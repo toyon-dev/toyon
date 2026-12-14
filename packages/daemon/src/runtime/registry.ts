@@ -979,6 +979,10 @@ export class RuntimeRegistry {
     if (!this.settingUp.has(wt.id))
       for (const line of settingsLines(cfg, repo)) this.deps.hub.emit("log", wt.id, "setup", line);
 
+    // before a command starts: a shell frames a row at the port it names once one of its commands
+    // answers, which is before the proxy opens
+    if (leads) this.ownPort(wt.id);
+
     const procs = (this.deps.makeProcs ?? defaultProcs)(wt, this.deps);
     rt.procs = procs;
     rt.cfg = cfg;
@@ -1022,6 +1026,7 @@ export class RuntimeRegistry {
     const procs = rt.procs!;
     rt.previewName = run.preview;
     const up = new Set(procs.states().map((p) => p.name));
+    this.ownPort(wt.id);
     await this.bringUp(
       rt,
       wt,
@@ -1335,6 +1340,19 @@ export class RuntimeRegistry {
       await rt.procs.drop(name);
       rt.forwards.get(name)?.retarget();
     }
+    this.deps.hub.emit("worktreesChanged");
+  }
+
+  /** The record names the port its proxy will listen on, and the shells are told, ahead of the
+   * proxy itself. A record from when a copy's one port was its range port still names that one,
+   * where another copy's forwarded listener may answer by now. */
+  private ownPort(id: string): void {
+    const live = this.deps.state.worktree(id);
+    if (!live) return;
+    const port = this.ports.own(live.proxyPort);
+    if (port === live.proxyPort) return;
+    live.proxyPort = port;
+    this.deps.state.save();
     this.deps.hub.emit("worktreesChanged");
   }
 

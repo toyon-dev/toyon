@@ -116,7 +116,7 @@ import { TerminalPane } from "../terminal/TerminalPane.tsx";
 import { chord, pageErrorText, previewPorts, previewUrl, relFile } from "../util.ts";
 import { Boot } from "./Boot.tsx";
 import { FirstWait } from "./FirstWait.tsx";
-import { carriedFrame, FRAME_ALLOW, mountPath, NO_PORT_TEXT, seenFrame, shownFrame } from "./frames.ts";
+import { carriedFrame, FRAME_ALLOW, mayFrame, mountPath, NO_PORT_TEXT, seenFrame, shownFrame } from "./frames.ts";
 import { Greenfield } from "./Greenfield.tsx";
 import { Import } from "./Import.tsx";
 import { LostPage } from "./LostPage.tsx";
@@ -652,38 +652,40 @@ export function Center({
   // a draft shows its base's own preview, which is the active row's
   const previewId = usePreviewId();
   const previewReady = previewId !== null && previewId === activeId && activeReady;
-  // the frame opens on the page the store remembers for its worktree (the one it was on when its
-  // last frame came down), read here and not in render: the route is the mount's, not the page's
+  // The rows that may have a frame (frames.ts): every other row's comes down, and goes up again
+  // through the ready path when it is looked at. A row that left the list goes with them, so one
+  // back from the archive starts with no frame, on a port that may not be its own any more.
+  const framedKey = rows
+    .filter((w) => isOwned(w) && mayFrame(w.procs))
+    .map((w) => w.id)
+    .join(" ");
   useEffect(() => {
-    if (previewId && previewReady && !mountedIds.includes(previewId)) {
+    const framed = new Set(framedKey.split(" ").filter(Boolean));
+    if (mountedIds.some((id) => !framed.has(id))) setMounted((m) => m.filter((f) => framed.has(f.id)));
+  }, [framedKey, mountedIds]);
+  // the frame opens on the page the store remembers for its worktree (the one it was on when its
+  // last frame came down), read here and not in render: the route is the mount's, not the page's.
+  // Never for a row whose frame the effect above takes down, or the two would take turns.
+  useEffect(() => {
+    if (previewId && previewReady && !mountedIds.includes(previewId) && framedKey.split(" ").includes(previewId)) {
       const path = mountPath(store.getState().local[previewId]?.page.url);
       setMounted((m) => [...m, { id: previewId, path }]);
     }
-  }, [previewId, previewReady, mountedIds, store]);
+  }, [previewId, previewReady, mountedIds, framedKey, store]);
   // and a frame held for a picture goes up the same way when it is down: its server was running
-  // when the hold was taken
+  // when the hold was taken. One whose row went down under the hold stays down.
   useEffect(() => {
-    if (heldId && !mountedIds.includes(heldId)) {
+    if (heldId && !mountedIds.includes(heldId) && framedKey.split(" ").includes(heldId)) {
       const path = mountPath(store.getState().local[heldId]?.page.url);
       setMounted((m) => [...m, { id: heldId, path }]);
     }
-  }, [heldId, mountedIds, store]);
+  }, [heldId, mountedIds, framedKey, store]);
   // the hold is told once its frame is up with a page on it; the frame is laid out by then, since
   // this runs after the render that held it
   useEffect(() => {
     if (hold && !hold.fresh && mountedIds.includes(hold.id) && loadedFrames.includes(hold.id))
       holds.current.ready(hold.id);
   }, [hold, mountedIds, loadedFrames]);
-  // a sleeping worktree's frame comes down: its page would keep asking the proxy for things, and
-  // a request is what wakes a worktree. It mounts again through the ready path when looked at.
-  const asleepKey = rows
-    .filter((w) => isOwned(w) && w.procs.some((p) => p.status === "asleep"))
-    .map((w) => w.id)
-    .join(" ");
-  useEffect(() => {
-    const asleep = new Set(asleepKey.split(" ").filter(Boolean));
-    if (mountedIds.some((id) => asleep.has(id))) setMounted((m) => m.filter((f) => !asleep.has(f.id)));
-  }, [asleepKey, mountedIds]);
   // a frame that has been hidden a while comes down; the timers start over on every switch, so
   // "a while" counts from the last time the set of hidden frames changed (a frame sent back to
   // its page keeps its clock: the set is the same)
@@ -720,6 +722,9 @@ export function Center({
   const frames = useMemo(
     () =>
       rows.filter(isOwned).flatMap((w) => {
+        // not waiting for the effect that takes it off the mounted list: the frame is gone in the
+        // render that learns its row's port may be another's
+        if (!mayFrame(w.procs)) return [];
         const m = mounted.find((f) => f.id === w.id);
         const base = previewUrl(w.worktree.id, previewPorts(w), remote, host);
         // on another device with no forwarded port for it: no frame, and the centre says why

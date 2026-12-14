@@ -1070,6 +1070,17 @@ describe("RuntimeRegistry sleep and wake", () => {
       expect(registry.frontOf(a.id)).toBe(1);
     });
 
+    test("it names that port before its commands start, so no shell frames the range port meanwhile", async () => {
+      const ports = fewPorts();
+      const { registry, procs, state, hub } = make({ worktrees: [{ ...a, proxyPort: 2 }], ports });
+      const told: Array<{ port: number | undefined; started: number }> = [];
+      hub.on("worktreesChanged", () =>
+        told.push({ port: state.worktree(a.id)?.proxyPort, started: procs.get(a.id)?.started.length ?? 0 }),
+      );
+      await registry.start(a, repo);
+      expect(told[0]).toEqual({ port: 50002, started: 0 });
+    });
+
     test("sleep gives the forwarded port back and keeps the proxy; wake takes one again", async () => {
       const ports = fewPorts();
       const { registry, proxies, fronts, procs } = make({ worktrees: [a, b], ports });

@@ -10,7 +10,7 @@ import {
   useNewProject,
   useTouch,
 } from "../../state/selectors.ts";
-import { backFace, firstRunView, type Screen } from "../../state/store.ts";
+import { backFace, firstRunView, previewUp, type Screen } from "../../state/store.ts";
 import { IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
 import { useVisibleHeight, useZoomMark } from "../../ui/hooks.ts";
@@ -249,8 +249,9 @@ export function PhoneFrame() {
             label: "preview",
             // the one control beside the thing it opens: the app in the browser's own tab, for the
             // address bar, a reload, or a keyboard the frame cannot have. None while the app has
-            // no address this phone can open.
-            ...(url
+            // no address this phone can open, and none while it is down: nothing of this row's
+            // answers at its address then, and another row's may.
+            ...(url && previewUp(previewed)
               ? {
                   trail: (
                     <IconButton

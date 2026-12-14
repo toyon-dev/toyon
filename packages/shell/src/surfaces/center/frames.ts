@@ -91,6 +91,17 @@ export function mountPath(pageUrl: string | undefined): string {
 export const NO_PORT_TEXT =
   "no port is free to show this preview on this device.\nToyon forwards a few previews to other devices at a time, and each of them is on screen in a tab. this one is running, and shows here when one of those tabs closes or opens another chat";
 
+/** Whether a row may have a frame at all: its commands are up, in whatever state, so its proxy
+ * listens at the port it names. A row with none (never started, stopped, back from the archive)
+ * has no proxy, and nothing says the port on its record is still its own: a record from when a
+ * copy's one port was one of the few a front forwards names that port until its proxy next
+ * starts, and another row's preview may answer there. A frame left on it shows that row's app,
+ * another project's as readily as this one's. A page left up over a sleeping row would keep
+ * asking the proxy for things, and a request is what wakes a worktree. */
+export function mayFrame(procs: ReadonlyArray<{ status: string }>): boolean {
+  return procs.length > 0 && !procs.some((p) => p.status === "asleep");
+}
+
 /** what is painted: the selected worktree's frame once it has drawn a page, else the frame being
  * carried while it is still mounted (it comes down on its own timer), else nothing */
 export function shownFrame(o: {

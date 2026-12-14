@@ -48,6 +48,7 @@ These were tried in the preview, on a Mac with Apple silicon:
 | A Game Boy emulator with a ROM built from source | in the page |
 | A Bevy game built for the Mac | on your machine |
 | The Android emulator running an Expo app | on your machine |
+| The iOS Simulator running an Expo app | on your machine |
 
 ## What an adapter must do
 
@@ -62,7 +63,8 @@ These were tried in the preview, on a Mac with Apple silicon:
 - Send a frame only after the page has drawn the ones before it. A slow page then gets fewer frames and no backlog.
 - [Ask whether the preview is hidden](preview.md#when-the-preview-is-hidden), and stop sending frames while it is.
 - Reconnect when the adapter restarts. Reload the page if the adapter now serves a different one.
-- Put downloads and build output in a folder git ignores. Each copy has its own.
+- Put build output in a folder git ignores. Each copy has its own.
+- Put a large download in one folder for the machine, outside the project. Every copy shares it. See [emulators and simulators](#emulators-and-simulators).
 - Ask before a large download, and before accepting a licence for you.
 
 ## What Toyon gives it
@@ -111,6 +113,47 @@ How a change reaches the screen is up to the adapter.
 
 Some changes need the command to start again, such as startup code. The agent restarts a command with its [`restart`](agents.md#restart) tool. To restart one yourself, open the command palette and choose "restart" and the command's name.
 
+## Emulators and simulators
+
+A phone emulator takes seconds to start and gigabytes of disk. Run it as a command beside the adapter:
+
+```json
+{
+  "run": {
+    "web": { "cmd": "bun preview/server.ts", "from": "copy", "still": "/still.png" },
+    "device": {
+      "cmd": "bun preview/device.ts",
+      "from": "copy",
+      "stopTimeout": "20s",
+      "teardown": ["bun preview/device.ts remove"]
+    },
+    "metro": { "cmd": "bunx expo start --localhost --port $PORT", "from": "copy" }
+  }
+}
+```
+
+- `web` is the adapter. It serves the page and sends touches to the copy's device.
+- `device` starts the copy's device with no window. It must listen on `$PORT`, as every run command does. It can answer there with the device's state.
+- `metro` is the app's dev server. The adapter reads its address from `METRO_URL`.
+
+For the device:
+
+- Keep it in a command of its own. The adapter then restarts in under a second and the device stays up. A device restart took 10 seconds and lost the app's state.
+- Set `"from": "copy"` on each command. Each copy then has its own device and its own dev server.
+- Name the device after the copy. `TOYON_WORKTREE` is the copy's id.
+- Keep the emulator and its system images in one folder for the machine. Make each copy's device a clone of one template device. On APFS a clone takes disk only for what it changes. Without this, each copy of the Android project took 6.6 GB.
+- Delete the copy's device in [`teardown`](settings.md#run).
+- Set [`stopTimeout`](settings.md#run) if the device takes more than 3 seconds to shut down.
+- Shut the device down when the command gets SIGTERM. The iOS Simulator is started by a macOS service. It is not a child of the command, and the signal does not reach it.
+- If the first download has to ask you something, such as a licence, do it in a command you run in a terminal. You cannot type an answer to a `setup` command.
+
+Measured on a Mac with Apple silicon, at the size of the preview:
+
+| | Frames a second | A touch to its frame | A saved change on screen |
+|---|---|---|---|
+| Android emulator | 59 | 27 ms | 160-190 ms |
+| iOS Simulator | 58 | 28 ms | 137-177 ms |
+
 ## A slow first build
 
 A game engine or an emulator can take minutes to build, and each new copy builds it again. List the build folder under [`cache`](settings.md#cache), and a new copy starts with the last build.
@@ -139,5 +182,7 @@ Measured on a Bevy game, with the build folder copied the way the cache copies i
 - Over Tailscale, eight copies can have a preview at once. A copy that gives up its preview to another stops its commands.
 - Sound from a program on your machine plays on that machine. It does not reach a phone or another computer.
 - A stream of JPEG frames was measured at 2 to 7 MB a second at the size of the preview. Use it on the same machine or the same network.
+- A running phone emulator takes about 3 GB of memory. Measured: 3 GB for the Android emulator, 3.4 GB for the iOS Simulator.
+- `simctl` cannot stream the iOS Simulator's screen or send it a touch. The adapter tried here used Xcode's private frameworks. An Xcode update can break it.
 - No `SharedArrayBuffer` in the preview. A WebAssembly build with threads runs in its own tab.
 - On a Mac, the agent's shell has no GPU. The agent cannot start a native game there to check it. It checks the preview with its [`screenshot`](agents.md#screenshot) tool.

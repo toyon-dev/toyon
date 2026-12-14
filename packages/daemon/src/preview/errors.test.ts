@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Hub } from "../core/hub.ts";
-import { PageErrorService } from "./errors.ts";
+import { PageErrorService, thrown } from "./errors.ts";
 
 function setup() {
   const hub = new Hub();
@@ -50,5 +50,56 @@ describe("PageErrorService", () => {
     known.delete("w1");
     hub.emit("worktreesChanged");
     expect(svc.recent("w1")).toEqual([]);
+  });
+
+  test("what was thrown after a moment leaves out what came before, and a load leaves only the new page's", () => {
+    const { svc, tick } = setup();
+    svc.report("w1", "before");
+    svc.report("w1", "in the same millisecond");
+    const from = svc.now();
+    expect(svc.since("w1", from)).toEqual([]);
+    tick(100);
+    svc.report("w1", "after");
+    tick(10);
+    svc.report("w1", "later");
+    expect(svc.since("w1", from)).toEqual(["after", "later"]);
+    svc.loaded("w1");
+    expect(svc.since("w1", from)).toEqual([]);
+    svc.report("w1", "the new page's");
+    expect(svc.since("w1", from)).toEqual(["the new page's"]);
+    expect(svc.since("w9", from)).toEqual([]);
+  });
+
+  test("a throw heard again within the second is still one, and counts from when it was heard again", () => {
+    const { svc, tick } = setup();
+    svc.report("w1", "boom");
+    tick(600);
+    const from = svc.now();
+    tick(100);
+    svc.report("w1", "boom");
+    expect(svc.recent("w1")).toEqual(["boom"]);
+    expect(svc.since("w1", from)).toEqual(["boom"]);
+  });
+});
+
+describe("thrown", () => {
+  test("no throws add nothing, and some are lines of their own under the sentence that leads them in", () => {
+    expect(thrown("The page has thrown since the press", [])).toBe("");
+    expect(thrown("The page has thrown since the press", ["a (src/a.ts:1)", "b"])).toBe(
+      "\nThe page has thrown since the press:\n- a (src/a.ts:1)\n- b",
+    );
+  });
+
+  test("a throw is one line, and a long one is cut before where it was thrown", () => {
+    expect(thrown("Thrown", ["Failed to resolve\n  import  './x'"])).toBe(
+      "\nThrown:\n- Failed to resolve import './x'",
+    );
+    const long = thrown("Thrown", [`${"x".repeat(900)} (src/a.tsx:12)`]).slice("\nThrown:\n- ".length);
+    expect(long).toHaveLength(300);
+    expect(long).toStartWith("xxx");
+    expect(long).toEndWith("x\u2026 (src/a.tsx:12)");
+    const bare = thrown("Thrown", [`unhandled rejection: ${"y".repeat(900)}`]).slice("\nThrown:\n- ".length);
+    expect(bare).toHaveLength(300);
+    expect(bare).toEndWith("y\u2026");
   });
 });

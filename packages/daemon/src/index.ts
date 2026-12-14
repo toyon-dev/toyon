@@ -480,6 +480,7 @@ const shots = new ShotTool({
   uploads,
   still: (id) => runtime.stillOf(id),
   views,
+  errors: pageErrors,
 });
 tools.add(shots);
 // a press in that preview, made by the page in one such tab. A machine whose policy turns it
@@ -496,6 +497,7 @@ const presses = new PressTool({
   turning: (id) => runtime.busy(id),
   shots,
   views,
+  errors: pageErrors,
 });
 if (managed.policy.press) tools.add(presses);
 // worktrees that finished with nothing to keep go into the archive on their own, after a while

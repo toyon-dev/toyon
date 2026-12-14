@@ -13,7 +13,9 @@ With every message, Toyon tells the agent:
 - the preview's address, so the agent checks its work there instead of starting another server,
 - any `!` commands you ran since your last message, without their output.
 
-Toyon reads the page when you press send. A reload clears the errors. Errors are not saved to the transcript, because a half-written edit throws errors while the dev server reloads it.
+Toyon reads the page when you press send. A reload clears the errors. The errors sent with a message are not saved to the transcript, because a half-written edit throws errors while the dev server reloads it.
+
+The agent is also told the errors when it uses a preview tool. A picture of the page you are on comes with the errors that page has thrown since it last loaded. A press comes with the errors the page threw after the press. They are in the tool's answer, in the call's row in the chat.
 
 A message that is only a slash command is sent without any of this, so the command still runs.
 

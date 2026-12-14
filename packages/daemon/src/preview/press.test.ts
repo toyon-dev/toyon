@@ -9,10 +9,12 @@ import {
   PRESS_NO_POINTER,
   PRESS_TOOL,
   type PressAsk,
+  pressedAt,
   type Seen,
 } from "@toyon/shared";
 import { UploadStore } from "../agent/uploads.ts";
 import { Hub } from "../core/hub.ts";
+import { PageErrorService } from "./errors.ts";
 import { PressTool, parse } from "./press.ts";
 import { ShotTool } from "./shot.ts";
 import { Views } from "./views.ts";
@@ -54,13 +56,17 @@ function setup(
     asks.push({ ask, tab: to });
     sent(to);
   });
-  const shots = new ShotTool({ hub, known: () => true, uploads, still: () => null, views });
+  // what the page threw, as the shell would forward it, on a clock the test moves
+  const clock = { now: 1000 };
+  const errors = new PageErrorService({ hub, known: () => true, now: () => clock.now });
+  const shots = new ShotTool({ hub, known: () => true, uploads, still: () => null, views, errors });
   const tool = new PressTool({
     hub,
     standing: (id) => (id === "w1" ? { mode: world.mode, remotes: o.remotes ?? [] } : null),
     turning: () => world.turning,
     shots,
     views,
+    errors,
     outcomeMs: o.outcomeMs,
     pictureMs: o.pictureMs,
   });
@@ -79,7 +85,7 @@ function setup(
       },
       tab,
     );
-  return { tool, shots, views, uploads, asks, world, picture, dir };
+  return { tool, shots, views, uploads, asks, world, picture, dir, errors, clock };
 }
 
 /** the ask a call has sent, once it has */
@@ -539,6 +545,74 @@ describe("PressTool", () => {
     const asked = await sent(asks, 2);
     tool.failed(asked.ask.ask, tab, "refused", "no");
     expect((await hovered).text).toBe("No.");
+  });
+
+  test("what the page threw after the press ends the answer, under the line the row reads the point off", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, picture, errors, clock } = setup({ tabs: [tab] });
+    // thrown before the press: the paragraph behind a message says it, and this answer does not
+    errors.report("w1", "ResizeObserver loop limit exceeded");
+    clock.now += 5000;
+    const call = tool.call("w1", { do: "click", on: "#save" });
+    const { ask } = await sent(asks);
+    tool.done(ask.ask, tab, { did: 'clicked <button#save> "Save"', at: [51, 25], page: "/form" });
+    // the page throws while it settles, before it draws
+    clock.now += 100;
+    errors.report("w1", "unhandled rejection: TypeError: Failed to fetch");
+    clock.now += 20;
+    errors.report("w1", "save is not a function (src/Form.tsx:41)");
+    await picture(ask.ask, tab, { seen: SEEN, leftOut: ["a frame from another site"] });
+    const { text } = await call;
+    expect(text).toBe(
+      [
+        'Clicked <button#save> "Save". The picture is of /done after it, 1400 by 900 pixels, with the press at 102, 50.',
+        "Not in the picture: a frame from another site.",
+        "The page has thrown since the press:",
+        "- unhandled rejection: TypeError: Failed to fetch",
+        "- save is not a function (src/Form.tsx:41)",
+      ].join("\n"),
+    );
+    // the ring's point is still read off the first line, whatever a throw says of itself
+    expect(pressedAt(text)).toEqual([102 / 1400, 50 / 900]);
+
+    const spoof = tool.call("w1", { do: "key", key: "Enter" });
+    const second = (await sent(asks, 2)).ask;
+    tool.done(second.ask, tab, { did: "pressed Enter on <input#name>", page: "/form" });
+    clock.now += 100;
+    errors.report("w1", "x, 1400 by 900 pixels, with the press at 7, 7.");
+    await picture(second.ask, tab, { seen: SEEN });
+    const told = (await spoof).text;
+    expect(told).toEndWith("\nThe page has thrown since the press:\n- x, 1400 by 900 pixels, with the press at 7, 7.");
+    expect(pressedAt(told)).toBeNull();
+  });
+
+  test("a press that loaded a page is told what the new page threw, and one with no picture is told all the same", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, picture, shots, errors, clock } = setup({ tabs: [tab] });
+    const call = tool.call("w1", { do: "click", on: "a#next" });
+    const { ask } = await sent(asks);
+    tool.done(ask.ask, tab, { did: 'clicked <a#next> "Next"', page: "/" });
+    clock.now += 10;
+    errors.report("w1", "the old page's last word");
+    // the press left the page: what the old one threw went with it
+    errors.loaded("w1");
+    clock.now += 200;
+    errors.report("w1", "items is undefined (src/Next.tsx:9)");
+    await picture(ask.ask, tab, { seen: SEEN, page: "/next" });
+    expect((await call).text).toBe(
+      'Clicked <a#next> "Next". The picture is of /next after it, 1400 by 900 pixels.\nThe page has thrown since the press:\n- items is undefined (src/Next.tsx:9)',
+    );
+
+    clock.now += 5000;
+    const blind = tool.call("w1", { do: "click", on: "#save" });
+    const second = (await sent(asks, 2)).ask;
+    tool.done(second.ask, tab, { did: "clicked <button#save>", page: "/next" });
+    clock.now += 100;
+    errors.report("w1", "boom");
+    shots.failed(second.ask, "There is no picture: the page did not draw its picture.");
+    expect((await blind).text).toBe(
+      "Clicked <button#save>. No picture came after it: There is no picture: the page did not draw its picture. Call screenshot to see the page.\nThe page has thrown since the press:\n- boom",
+    );
   });
 
   test("two presses of one worktree go one behind the other, and a stopped turn's second is not made", async () => {

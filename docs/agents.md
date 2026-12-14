@@ -131,6 +131,7 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
 - If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page.
 - The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.
+- With a picture of the page you are on, the agent is told the errors that page has thrown since it last loaded, up to five. A page that threw none adds nothing. A picture of another page comes without errors.
 
 ### `press`
 
@@ -146,6 +147,7 @@ Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac
 - A point is refused if the page scrolled, changed size, reloaded or went to another page after that picture. The agent takes a new picture.
 - The agent is told which element was pressed. The picture is taken when the page has not changed for half a second.
 - The picture in the chat has a ring where the press landed. For a drag, the ring is where it was let go.
+- The agent is told the errors the page threw after the press, up to five. An error thrown after the picture is taken is not in the answer.
 - Typed text goes in at the end of a field. The agent can empty the field first. On a select, the text is the option's label. On a date, time, colour or range field, the text is the value.
 - Enter, Space, Tab, Escape and Backspace do what they do in a browser. Any other key reaches only the page's own key handlers.
 - A key can be pressed with Shift, Control, Alt or Meta.

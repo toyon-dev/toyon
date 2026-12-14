@@ -10,7 +10,10 @@
 // the tool says so, unless the preview's command gives a still of its own screen (still.ts): then
 // that is the picture, and the answer says which it is. No card: it reads what the person's own
 // browser already holds. The call's row in the chat is where the person sees that a picture was
-// taken, with the picture under it.
+// taken, with the picture under it. A picture of the person's own page comes with what that page
+// has thrown since it last loaded: a page that looks right, or blank, does not show that it
+// threw. A page loaded in a frame of its own tells nobody what it threw, so its picture comes
+// with nothing: what is held is of another page.
 
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -19,6 +22,7 @@ import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { UploadStore } from "../agent/uploads.ts";
 import type { Hub, ShotAudience } from "../core/hub.ts";
 import { log } from "../core/log.ts";
+import { type PageErrorService, thrown } from "./errors.ts";
 import { readStill, type StillSource } from "./still.ts";
 import type { Views } from "./views.ts";
 
@@ -31,6 +35,8 @@ export interface ShotDeps {
   /** where the preview command's own still is: null when it names none, `down` when it names one
    * and is not running */
   still: (worktreeId: string) => StillSource | "down" | null;
+  /** what the page threw, for the answer to say what it holds of the page in the picture */
+  errors: Pick<PageErrorService, "recent">;
   /** where the last picture given of each worktree is kept, for a press to read a point off */
   views?: Views;
   /** the fetch of a still; the real one when absent */
@@ -140,8 +146,12 @@ export class ShotTool implements ToolProvider {
       const left = taken.leftOut.length
         ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
         : "";
+      // what is held is what the person's own page threw, which a frame of its own is not
+      const threw = taken.fresh
+        ? ""
+        : thrown("The preview has thrown since it last loaded", this.d.errors.recent(worktreeId));
       return {
-        text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${apart}${left}`,
+        text: `${what} of the preview at ${taken.page}, ${taken.width} by ${taken.height} pixels.${apart}${left}${threw}`,
         images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
       };
     }

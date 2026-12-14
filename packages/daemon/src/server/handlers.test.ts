@@ -264,6 +264,7 @@ function make() {
     uploads,
     still: () => null,
     views: pictures,
+    errors: pageErrors,
   });
   const presses = new PressTool({
     hub,
@@ -274,6 +275,7 @@ function make() {
     turning: () => true,
     shots,
     views: pictures,
+    errors: pageErrors,
   });
   // a gh that asks for its code and then waits, as the real one waits on a browser
   const github = new GithubService({

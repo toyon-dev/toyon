@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { SHOT_TOOL, type ShotAsk } from "@toyon/shared";
 import { UploadStore } from "../agent/uploads.ts";
 import { Hub, type ShotAudience } from "../core/hub.ts";
+import { PageErrorService } from "./errors.ts";
 import { ShotTool } from "./shot.ts";
 import type { Still, StillSource } from "./still.ts";
 
@@ -45,11 +46,14 @@ function setup(
     sent(tabs);
   });
   const reads: StillSource[] = [];
+  // what the page threw, as the shell would forward it
+  const errors = new PageErrorService({ hub, known: (id) => id === "w1" });
   const tool = new ShotTool({
     hub,
     known: (id) => id === "w1",
     uploads,
     still: () => o.still ?? null,
+    errors,
     readStill: async (src) => {
       reads.push(src);
       return o.read ?? STILL;
@@ -60,7 +64,7 @@ function setup(
   const drawn = async () => (await uploads.put("image", "image/png", [PNG])).upload;
   const taken = (ask: string, upload: string, leftOut: string[] = [], fresh = false) =>
     tool.taken({ ask, upload, page: "/settings", fresh, width: 1400, height: 900, leftOut });
-  return { tool, uploads, asks, world, drawn, taken, dir, reads };
+  return { tool, uploads, asks, world, drawn, taken, dir, reads, errors };
 }
 
 /** the ask a call has sent, once it has */
@@ -114,6 +118,38 @@ describe("ShotTool", () => {
     expect((await call).text).toBe(
       "The first screen, laid out 390 wide, of the preview at /settings, 1400 by 900 pixels. It was loaded for this picture in a frame the person does not see: their own preview has not moved, and nothing they typed or opened is in the picture. A press is made in their preview, so nothing in this picture can be pressed until press sends it there with do: go. Not in the picture: a backdrop blur. That is what the page could not draw of itself, and no fault in the page.",
     );
+  });
+
+  test("a picture of a page that threw says what it has thrown since it loaded, after what it says of the picture", async () => {
+    const { tool, asks, drawn, taken, errors } = setup();
+    errors.report("w1", "the page before's");
+    // the page loaded: what the one before threw went with the load
+    errors.loaded("w1");
+    const call = tool.call("w1", {});
+    const ask = await sent(asks);
+    errors.report("w1", "theme is not defined (src/Settings.tsx:12)");
+    errors.report("w1", "unhandled rejection: TypeError: Failed to fetch");
+    await taken(ask.ask, await drawn(), ["a frame from another site"]);
+    expect((await call).text).toBe(
+      [
+        "The part on screen of the preview at /settings, 1400 by 900 pixels. Not in the picture: a frame from another site. That is what the page could not draw of itself, and no fault in the page.",
+        "The preview has thrown since it last loaded:",
+        "- theme is not defined (src/Settings.tsx:12)",
+        "- unhandled rejection: TypeError: Failed to fetch",
+      ].join("\n"),
+    );
+    // it is what the page holds, so the next picture says it again, until the page loads
+    const again = tool.call("w1", {});
+    await taken((await sent(asks, 2)).ask, await drawn());
+    expect((await again).text).toContain("\n- theme is not defined (src/Settings.tsx:12)\n");
+    // a page loaded in a frame of its own is not the one that threw them
+    const apart = tool.call("w1", { path: "/settings" });
+    await taken((await sent(asks, 3)).ask, await drawn(), [], true);
+    expect((await apart).text).not.toContain("thrown");
+    errors.loaded("w1");
+    const clean = tool.call("w1", {});
+    await taken((await sent(asks, 4)).ask, await drawn());
+    expect((await clean).text).toBe("The part on screen of the preview at /settings, 1400 by 900 pixels.");
   });
 
   test("with no tab open nobody is asked and the answer says why", async () => {
@@ -315,6 +351,12 @@ describe("ShotTool", () => {
       expect((await call).text).toBe(
         `The tab does not have its preview on screen. The command's own still did not come either: ${failed}`,
       );
+    });
+
+    test("a still is the program's screen and not the page, so it says nothing of what a page threw", async () => {
+      const { tool, errors } = setup({ viewers: 0, still: SOURCE });
+      errors.report("w1", "boom");
+      expect((await tool.call("w1", {})).text).not.toContain("thrown");
     });
 
     test("a command that is not running has no still to give, and is not asked", async () => {

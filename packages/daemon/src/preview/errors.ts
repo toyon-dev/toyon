@@ -4,7 +4,9 @@
 // thrown since it last loaded; a load wipes it, so a page that comes back clean after a fix has
 // nothing to say. Nothing goes on the transcript and nothing goes to the agent unasked: the dev
 // server hot-swaps every file the agent writes, a half-written edit throws as a matter of course,
-// and a row for each would fill the chat with the turn's rough drafts.
+// and a row for each would fill the chat with the turn's rough drafts. The agent's own look at
+// the page is asked: the answer to a picture or a press carries what the page threw (`thrown`),
+// since a throw a moment after a press leaves the picture as it was and says nothing of why.
 
 import type { Hub } from "../core/hub.ts";
 import { log } from "../core/log.ts";
@@ -21,9 +23,31 @@ export interface PageErrorDeps {
 const KEPT = 5;
 /** two tabs showing one preview forward the same throw twice; closer than this, it is one */
 const TWICE_MS = 1000;
+/** how much of one throw a tool's answer carries */
+const SAID_MAX = 300;
+/** where in the source a throw was, as the shell words it at the end of the message */
+const WHERE = / \([^() ]{1,120}:(?:\d+|\?)\)$/;
+
+/** One throw on one line, cut to length for a tool's answer. The cut is before the end, which
+ * says where in the source it was thrown. */
+function said(error: string): string {
+  const s = error.replace(/\s+/g, " ").trim();
+  if (s.length <= SAID_MAX) return s;
+  const where = WHERE.exec(s)?.[0] ?? "";
+  return `${s.slice(0, SAID_MAX - where.length - 1)}…${where}`;
+}
+
+/** What a tool's answer says of the throws, as lines to end it with: the sentence that leads
+ * them in, then one line each, oldest first. Nothing for no throws, so a page that threw nothing
+ * adds no words to the answer. */
+export function thrown(lead: string, errors: string[]): string {
+  if (errors.length === 0) return "";
+  return `\n${lead}:\n${errors.map((e) => `- ${said(e)}`).join("\n")}`;
+}
 
 export class PageErrorService {
-  private held = new Map<string, Array<{ message: string; ts: number }>>();
+  /** `again` is when a throw was last heard a second time and taken for the one before it */
+  private held = new Map<string, Array<{ message: string; ts: number; again?: number }>>();
 
   constructor(private d: PageErrorDeps) {
     // a worktree that went takes what its page threw with it
@@ -43,9 +67,12 @@ export class PageErrorService {
       h = [];
       this.held.set(worktreeId, h);
     }
-    const now = this.d.now?.() ?? Date.now();
+    const now = this.now();
     const last = h.at(-1);
-    if (last && last.message === message && now - last.ts < TWICE_MS) return;
+    if (last && last.message === message && now - last.ts < TWICE_MS) {
+      last.again = now;
+      return;
+    }
     h.push({ message, ts: now });
     if (h.length > KEPT) h.splice(0, h.length - KEPT);
   }
@@ -59,6 +86,20 @@ export class PageErrorService {
   /** what the page has thrown since it last loaded, oldest first */
   recent(worktreeId: string): string[] {
     return this.held.get(worktreeId)?.map((e) => e.message) ?? [];
+  }
+
+  /** the moment on the clock the throws are stamped with, to ask `since` about later */
+  now(): number {
+    return this.d.now?.() ?? Date.now();
+  }
+
+  /** What the page has thrown after that moment, oldest first. Not at it: what a call set off
+   * comes back from a browser, never in the millisecond the call began. A page that loaded in
+   * between holds only what it threw since. A throw heard twice counts by the second hearing: the
+   * same press made twice in a second throws the same thing, and the second call is told so too. */
+  since(worktreeId: string, from: number): string[] {
+    const held = this.held.get(worktreeId) ?? [];
+    return held.filter((e) => (e.again ?? e.ts) > from).map((e) => e.message);
   }
 
   /** the paragraph behind a message that says what the page has thrown, or nothing */

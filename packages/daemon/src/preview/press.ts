@@ -20,7 +20,9 @@
 // A point is in the pixels of the last picture the agent was given (views.ts), and is pressed
 // only in the tab that drew that picture, while its page is still the view the picture showed.
 // The answer says where the press landed in the pixels of the picture that comes with it, in a
-// line the call's row reads back to mark that picture (`pressedLine`).
+// line the call's row reads back to mark that picture (`pressedLine`). It ends with what the page
+// threw since the press: a handler that fails a moment later leaves the picture as it was, and
+// the agent has no other way to hear why before the person's next message.
 
 import { randomBytes } from "node:crypto";
 import {
@@ -49,6 +51,7 @@ import {
 } from "@toyon/shared";
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { Hub } from "../core/hub.ts";
+import { type PageErrorService, thrown } from "./errors.ts";
 import type { Drawn } from "./shot.ts";
 import type { Views } from "./views.ts";
 
@@ -78,6 +81,8 @@ export interface PressDeps {
   /** the picture a tab sends after a press arrives the way an asked-for picture does */
   shots: { expect(ask: string, waitMs?: number): Promise<Drawn>; drop(ask: string): void };
   views: Views;
+  /** what the page threw, for the answer to say what it has thrown since the press */
+  errors: Pick<PageErrorService, "now" | "since">;
   /** how long a tab has to say what became of a press */
   outcomeMs?: number;
   /** and how long the picture has to follow */
@@ -264,6 +269,7 @@ export class PressTool implements ToolProvider {
   private async press(worktreeId: string, act: PressAct): Promise<McpToolResult> {
     if (!this.d.turning(worktreeId)) return refused(STOPPED);
     const view = this.d.views.of(worktreeId);
+    const from = this.d.errors.now();
     const at = "at" in act ? act.at : undefined;
     const to = act.do === "drag" ? act.to : undefined;
     // a drag is held to the picture whatever names its start: its end is a point
@@ -294,7 +300,7 @@ export class PressTool implements ToolProvider {
       // waited for from before the ask goes out: the picture is the tab's to send, unasked
       const picture = this.d.shots.expect(ask.ask, (this.d.outcomeMs ?? OUTCOME_MS) + (this.d.pictureMs ?? PICTURE_MS));
       const outcome = await this.ask(worktreeId, ask, pick);
-      if ("did" in outcome) return this.told(worktreeId, outcome, await picture);
+      if ("did" in outcome) return this.told(worktreeId, outcome, await picture, from);
       this.d.shots.drop(ask.ask);
       if (outcome.kind === "nobody") break;
       if (outcome.kind === "refused") return refused(sentence(outcome.reason));
@@ -313,22 +319,32 @@ export class PressTool implements ToolProvider {
     return refused(`No tab could press in this preview: ${none ?? "none has its page"}.`);
   }
 
-  /** the answer for a press that landed: what the page said, and the picture after it */
-  private told(worktreeId: string, done: Extract<Outcome, { kind: "done" }>, drawn: Drawn): McpToolResult {
+  /** The answer for a press that landed: what the page said, the picture after it, and what the
+   * page has thrown since `from`, when the press began. A press that reloaded the page or left it
+   * wiped what the old page threw, so that is what the new one threw since it loaded. Read once
+   * the picture is in: the page settles before it draws, and a throw reaches here on a socket the
+   * moment it happens, so what the press set off has been heard by then. */
+  private told(
+    worktreeId: string,
+    done: Extract<Outcome, { kind: "done" }>,
+    drawn: Drawn,
+    from: number,
+  ): McpToolResult {
     const did = sentence(done.did);
+    const threw = thrown("The page has thrown since the press", this.d.errors.since(worktreeId, from));
     if ("failed" in drawn) {
       this.d.views.note(worktreeId, null);
-      return { text: `${did} No picture came after it: ${drawn.failed} Call screenshot to see the page.` };
+      return { text: `${did} No picture came after it: ${drawn.failed} Call screenshot to see the page.${threw}` };
     }
     const { taken, tab } = drawn;
     this.d.views.note(
       worktreeId,
       taken.seen && tab ? { width: taken.width, height: taken.height, seen: taken.seen, page: taken.page, tab } : null,
     );
-    // on a line of its own: the row reads the point off the end of the first
+    // each on lines of its own: the row reads the point off the end of the first
     const left = taken.leftOut.length ? `\nNot in the picture: ${taken.leftOut.join(", ")}.` : "";
     return {
-      text: `${pressedLine(did, taken, landed(done.at, taken))}${left}`,
+      text: `${pressedLine(did, taken, landed(done.at, taken))}${left}${threw}`,
       images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
     };
   }

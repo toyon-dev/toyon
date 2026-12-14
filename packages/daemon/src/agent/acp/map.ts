@@ -25,7 +25,7 @@ import {
 } from "@toyon/shared";
 import { log } from "../../core/log.ts";
 import { toolImage } from "../attachments.ts";
-import { OUTPUT_CAP } from "../output.ts";
+import { fenceFor, OUTPUT_CAP } from "../output.ts";
 import { type BackgroundStart, backgroundStart, spawnDetached, stoppedTask } from "./background.ts";
 import { unifiedDiff } from "./diff.ts";
 import { currentValues, readOptions } from "./options.ts";
@@ -646,16 +646,6 @@ function printedBlock(memo: ToolMemo, status: "completed" | "failed"): string {
   const kept = truncateEnd(printed, KEPT, (memo.over ?? 0) - past.length);
   const fence = fenceFor(kept);
   return `${fence}${status === "failed" ? "" : "console"}\n${kept}\n${fence}`;
-}
-
-/** The fence for text that may hold fences of its own: one backtick longer than the longest run
- * opening a line of it, where three spaces of indent still open a line, as markdown reads them.
- * A command that prints a markdown file would otherwise close its own block at the file's first
- * fence. The Claude adapter's rule for the content block it fences (`markdownEscape`). */
-function fenceFor(text: string): string {
-  let ticks = 3;
-  for (const [, run] of text.matchAll(/^ {0,3}(`{3,})/gm)) ticks = Math.max(ticks, run!.length + 1);
-  return "`".repeat(ticks);
 }
 
 /** every word the call returned, uncut */

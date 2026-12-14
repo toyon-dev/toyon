@@ -319,6 +319,18 @@ describe("ExecService.exec", () => {
     expect(agent.recorded.at(-1)).toMatchObject({ type: "tool-end", output: "```\none\ntwo\n```", isError: false });
   });
 
+  test("a command that prints a fence of its own gets a longer one around the lot", async () => {
+    const { exec, agent } = world();
+    // a `cat` of a markdown file: its first fence would close a triple one around it
+    const readme = "# readme\n```sh\nbun install\n```\nthen run it";
+    await exec.exec("w1", `cat <<'EOF'\n${readme}\nEOF`);
+    expect(agent.recorded.at(-1)).toMatchObject({
+      type: "tool-end",
+      output: `\`\`\`\`\n${readme}\n\`\`\`\``,
+      isError: false,
+    });
+  });
+
   test("a quiet run leaves no rows when it passes, and both when it fails", async () => {
     const { exec, agent } = world();
     expect((await exec.exec("w1", "true", CHECK_TOOL, { quiet: true })).exit).toBe(0);

@@ -634,6 +634,14 @@
     & > summary:focus-visible {
       outline-offset: -2px;
     }
+    /* the row itself takes focus on a press (Fold), so Escape and the arrows reach the row being
+       read, and the keyboard never lands on it: Tab goes to the summary. A focus moved by script
+       shows the ring whenever the element it left showed one, and the composer's field always
+       does, so a ring here is drawn by a click or a right-click on the row, around the whole
+       band and clipped at both sides into an accent line over the row and another under it. */
+    &:focus-visible {
+      outline: none;
+    }
     /* a fill under the pointer, and the picked one held while the row is open, since the header is
    the control you are still holding. The seat lifts the ladder a rung and every child rides it:
    the icon, the name and the shine all name the skip tier, and on element1 the colour itself

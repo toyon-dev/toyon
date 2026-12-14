@@ -18,6 +18,7 @@ The agent can click and type in the preview, and the Mac app replaces the browse
 
 ### Fixed
 - A git lock file left on main made land report that the branch had diverged. Land now reports the lock, and reports a diverged branch only when the histories differ.
+- A git command stopped at the ten minute limit left a lock file behind, and later git commands in that checkout were refused. Git is now given time to clean up before it is stopped.
 
 ## 0.32.0 (2026-12-14)
 

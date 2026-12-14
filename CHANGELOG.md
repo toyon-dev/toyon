@@ -7,7 +7,7 @@ What changed in each release of Toyon, newest first.
 The agent can click and type in the preview, and the Mac app replaces the browser's install button on a desktop.
 
 ### New
-- The agent has a `press` tool that clicks, types, presses a key, scrolls or drags in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it and a ring where a drag was let go. In ask mode every press needs your approval. To turn the tool off, set `press` to `false` in the settings.
+- The agent has a `press` tool that clicks, types, presses a key, scrolls or drags in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it and a ring where a drag was let go. In ask mode every press needs your approval. To turn the tool off, set `press` to `false` in the policy file.
 - In the Mac app, a preview page that a signed-out site refuses shows a notice with an "open in a window" button. Sign in there, and every copy that points at that site works afterward. The app keeps its own cookies, so a site you are signed in to in your browser starts signed out in the app.
 
 ### Changed

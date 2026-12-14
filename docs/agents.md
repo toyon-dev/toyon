@@ -123,7 +123,7 @@ Restarts one run command of the copy, by its name in the settings file. The agen
 
 Takes a picture of the copy's preview and gives it to the agent. The chat shows the picture under the call.
 
-- The page draws the picture in your browser, as it does for a [mark](preview.md#marking-the-page). Toyon must be open in a browser tab. If no tab is open, the agent is told that there is no picture.
+- The page draws the picture in the Mac app or your browser, as it does for a [mark](preview.md#marking-the-page). Toyon must be open in the app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that there is no picture.
 - The tab can be on another chat. It then draws this chat's page out of sight, at the size of the preview it shows. The preview must be running.
 - The picture is of the part on screen. The agent can ask for the whole page.
 - The agent can name a page to open first. Your preview goes to that page.
@@ -134,17 +134,19 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 
 ### `press`
 
-Clicks, types, presses a key, scrolls or drags in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it.
+Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac app or your browser. The chat shows what was pressed, with a picture of the page after it.
 
-- The page does the pressing, in one Toyon tab. Toyon must be open in a browser tab. If no tab is open, the agent is told that nothing was pressed.
+- The page does the pressing, in one Toyon tab. Toyon must be open in the Mac app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that nothing was pressed.
 - The tab can be on another chat. The preview must be running. A tab on a phone does not press.
 - A press is real. A form it submits is submitted.
-- The agent names an element with a CSS selector, or a point in the last picture it was given.
+- The agent names an element with a CSS selector, or a point in the last picture it was given. An element off screen is scrolled to first.
+- A click can be a double click or a right click. A right click reaches the page's own menu. The browser's menu does not open.
 - A point is refused if the page scrolled, changed size, reloaded or went to another page after that picture. The agent takes a new picture.
 - The agent is told which element was pressed. The picture is taken when the page has not changed for half a second.
 - The picture in the chat has a ring where the press landed. For a drag, the ring is where it was let go.
-- Typed text goes in at the end of a field. On a select, the text is the option's label. On a date, time, colour or range field, the text is the value.
+- Typed text goes in at the end of a field. The agent can empty the field first. On a select, the text is the option's label. On a date, time, colour or range field, the text is the value.
 - Enter, Space, Tab, Escape and Backspace do what they do in a browser. Any other key reaches only the page's own key handlers.
+- A key can be pressed with Shift, Control, Alt or Meta.
 - A key can be held for up to 2 seconds, for a game.
 - A drag starts on an element or a point and ends at a second point in the picture. It takes 300 milliseconds unless the agent sets a time, up to 2 seconds.
 - A drag sends pointer and mouse events. An element that captures the pointer follows it. A drag does not select text, move a native range field or move an element marked `draggable`.

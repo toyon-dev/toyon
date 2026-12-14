@@ -24,7 +24,7 @@ The agent has two tools for the preview.
 - [`screenshot`](agents.md#screenshot) takes a picture of the page.
 - [`press`](agents.md#press) clicks, types, presses a key, scrolls or drags in the page.
 
-Both run in your browser. The chat shows each call as a row, with the picture under it. The limits of `press` are in [trust.md](trust.md#what-press-can-do).
+Both run in the Mac app or your browser. The chat shows each call as a row, with the picture under it. The limits of `press` are in [trust.md](trust.md#what-press-can-do).
 
 ## How the picker finds the line
 

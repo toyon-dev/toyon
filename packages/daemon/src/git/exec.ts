@@ -9,7 +9,7 @@ import { describeDuration } from "@toyon/shared";
 import { gitBinary } from "@toyon/shared/tool-path";
 import { fireAndForget, log } from "../core/log.ts";
 import { lastGit, noteSpawn } from "../core/metrics.ts";
-import { killGroup } from "../runtime/kill.ts";
+import { killChild, killGroup } from "../runtime/kill.ts";
 
 /** the files that pin what an install produces, in every ecosystem toyon has met */
 export const LOCKFILES = [
@@ -136,14 +136,16 @@ export const RUN_CEILING_MS = 10 * 60_000;
 /** run a command to completion without blocking the event loop (a proxy request or agent stream
  * keeps flowing while git works). A spawn failure (cwd gone, binary missing) is a result, not a throw.
  * `env` is merged over the daemon's own, for the few commands that must be told not to ask. A
- * command still running at the ceiling is killed and comes back with `exit: "timeout"`, said in
- * the log, since its caller has no way to tell a hang from a slow repo. */
+ * command still running at the ceiling is ended and comes back with `exit: "timeout"`, said in
+ * the log, since its caller has no way to tell a hang from a slow repo. Ended is SIGTERM, with
+ * SIGKILL only for one still there `graceMs` later (the default grace when unnamed): a git that
+ * holds `index.lock` removes it on the first and leaves it for good on the second. */
 export async function run(
   cmd: string,
   args: string[],
   cwd: string,
   env?: Record<string, string>,
-  opts: { timeoutMs?: number } = {},
+  opts: { timeoutMs?: number; graceMs?: number } = {},
 ): Promise<GitResult & { rawOut: string }> {
   const started = Date.now();
   const ceiling = opts.timeoutMs ?? RUN_CEILING_MS;
@@ -168,18 +170,22 @@ export async function run(
       const exit = p.signalCode ?? status;
       return { ok: status === 0, out: rawOut.trim(), rawOut, err: err.trim(), exit };
     })();
-    // resolved on the kill and not on the pipes closing: a hook child of the killed git may hold
-    // them open until it is done on its own, and the caller has waited long enough
-    const gaveUp = new Promise<GitResult & { rawOut: string }>((resolve) => {
-      timer = setTimeout(() => {
-        const what = `${cmd === GIT ? "git" : cmd} ${args.slice(0, 3).join(" ")}`;
-        const msg = `gave up after ${describeDuration(ceiling)}`;
-        log.warn("git", `${what} ${msg} in ${cwd}`);
-        p.kill("SIGKILL");
-        resolve({ ok: false, out: "", rawOut: "", err: msg, exit: "timeout" });
-      }, ceiling);
+    const atCeiling = new Promise<"ceiling">((resolve) => {
+      timer = setTimeout(() => resolve("ceiling"), ceiling);
     });
-    return await Promise.race([done, gaveUp]);
+    const first = await Promise.race([done, atCeiling]);
+    if (first !== "ceiling") return first;
+    const what = `${cmd === GIT ? "git" : cmd} ${args.slice(0, 3).join(" ")}`;
+    const msg = `gave up after ${describeDuration(ceiling)}`;
+    log.warn("git", `${what} ${msg} in ${cwd}`);
+    // The wait is for the process's exit and not for `done`, whose pipes a hook child of the ended
+    // git may hold open until it is finished on its own. The exit is worth the grace it can take:
+    // the caller's next git command in this checkout finds the lock released, and not a git still
+    // on its way out holding it. From here the answer is the timeout, whichever settles first.
+    const sig = await killChild(p, p.exited, opts.graceMs);
+    // the one end that can leave a lock file behind, so the log names it
+    if (sig === "SIGKILL") log.warn("git", `${what} did not exit on SIGTERM and was killed in ${cwd}`);
+    return { ok: false, out: "", rawOut: "", err: msg, exit: "timeout" };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     return { ok: false, out: "", rawOut: "", err: msg, exit: msg };

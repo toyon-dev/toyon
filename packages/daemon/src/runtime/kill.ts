@@ -28,6 +28,22 @@ export async function killGroup(
   return "SIGKILL";
 }
 
+/** The same policy for one process that leads no group (a `Bun.spawn` child): SIGTERM, SIGKILL
+ * after the grace. Resolves on its exit, or shortly after the SIGKILL, with the signal sent last.
+ * A process that cleans up in a signal handler gets to: git removes its lock files on SIGTERM and
+ * cannot on SIGKILL, which leaves `index.lock` to refuse every later write in that checkout. */
+export async function killChild(
+  child: { kill(sig: NodeJS.Signals): void },
+  exited: Promise<unknown>,
+  graceMs = KILL_GRACE_MS,
+): Promise<"SIGTERM" | "SIGKILL"> {
+  child.kill("SIGTERM");
+  if (await within(exited, graceMs)) return "SIGTERM";
+  child.kill("SIGKILL");
+  await within(exited, EXIT_GRACE_MS);
+  return "SIGKILL";
+}
+
 /** the same policy for a node child, which carries its own exit event and liveness */
 export async function killProcessGroup(child: ChildProcess | undefined): Promise<void> {
   const pid = child?.pid;
@@ -47,7 +63,7 @@ function signalGroup(pid: number, sig: NodeJS.Signals): boolean {
 }
 
 /** true if `p` settled inside `ms` */
-async function within(p: Promise<void>, ms: number): Promise<boolean> {
+async function within(p: Promise<unknown>, ms: number): Promise<boolean> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<boolean>((r) => {
     timer = setTimeout(() => r(false), ms);

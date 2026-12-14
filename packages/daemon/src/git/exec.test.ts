@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { sh, tmpRepo } from "../../test/helpers/tmp-repo.ts";
 import { GIT, lockfileHash, lockfiles, run, runRows, runWatched, spawnEnv } from "./exec.ts";
@@ -145,6 +145,76 @@ describe("run", () => {
   test("a command inside the ceiling comes back as before", async () => {
     const r = await run("echo", ["hi"], "/", undefined, { timeoutMs: 5_000 });
     expect(r).toMatchObject({ ok: true, out: "hi", exit: 0 });
+  });
+
+  describe("at the ceiling", () => {
+    let t: ReturnType<typeof tmpRepo>;
+    /** what the command under test left running, ended with the test */
+    let strays: string[];
+    beforeEach(() => {
+      t = tmpRepo();
+      strays = [];
+    });
+    afterEach(() => {
+      for (const file of strays) {
+        try {
+          process.kill(Number(readFileSync(file, "utf8")), "SIGKILL");
+        } catch {
+          // never started, or already gone
+        }
+      }
+      t.cleanup();
+    });
+    const alive = (pid: number) => {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    test("a git that holds index.lock takes the lock with it", async () => {
+      // a fast-forward whose checkout waits on a smudge filter: git holds index.lock for as long
+      // as the filter runs, which is a landing's merge stuck past its ceiling
+      const lock = join(t.repo, ".git", "index.lock");
+      const held = join(t.paths.home, "held");
+      const pid = join(t.paths.home, "filter.pid");
+      strays.push(pid);
+      sh(t.repo, GIT, "checkout", "-q", "-b", "next");
+      writeFileSync(join(t.repo, ".gitattributes"), "*.slow filter=slow\n");
+      writeFileSync(join(t.repo, "a.slow"), "a\n");
+      sh(t.repo, GIT, "add", "-A");
+      sh(t.repo, GIT, "commit", "-q", "-m", "slow");
+      sh(t.repo, GIT, "checkout", "-q", "main");
+      // the filter says whether the lock was there when it ran, so a pass is never an early kill
+      sh(
+        t.repo,
+        GIT,
+        "config",
+        "filter.slow.smudge",
+        `test -f '${lock}' && : > '${held}'; echo $$ > '${pid}'; exec sleep 30`,
+      );
+      const r = await run(GIT, ["merge", "--ff-only", "next"], t.repo, undefined, { timeoutMs: 1000 });
+      expect(r.exit).toBe("timeout");
+      expect(existsSync(held)).toBe(true);
+      expect(existsSync(lock)).toBe(false);
+      // and the next write to the index in that checkout is not refused
+      sh(t.repo, GIT, "reset", "-q", "--hard");
+    }, 15_000);
+
+    test("a command that ignores SIGTERM is killed after the grace", async () => {
+      const file = join(t.paths.home, "deaf.pid");
+      strays.push(file);
+      const started = Date.now();
+      const r = await run("sh", ["-c", `trap "" TERM; echo $$ > '${file}'; exec sleep 30`], "/", undefined, {
+        timeoutMs: 300,
+        graceMs: 200,
+      });
+      expect(r.exit).toBe("timeout");
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect(alive(Number(readFileSync(file, "utf8")))).toBe(false);
+    });
   });
 });
 

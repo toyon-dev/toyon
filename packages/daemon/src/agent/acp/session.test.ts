@@ -4506,6 +4506,44 @@ describe("AcpSession permission modes", () => {
     await w.session.close();
   });
 
+  test("ask: a press is a card that says what it presses, and only a yes is put on record for the tool", async () => {
+    const input = { do: "click", on: "#save" };
+    const fake = fakeAgent(async (p, client) => {
+      const r = await client.request(acp.methods.client.session.requestPermission, {
+        ...editRequest(p, join(wt, "a.ts")),
+        toolCall: {
+          toolCallId: "t-press",
+          name: "mcp__toyon__press",
+          title: "toyon: press",
+          kind: "other",
+          rawInput: input,
+        },
+      });
+      await client.notify(acp.methods.client.session.update, {
+        sessionId: p.sessionId,
+        update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: JSON.stringify(r) } },
+      });
+      return { stopReason: "end_turn" };
+    });
+    for (const [choiceId, granted] of [
+      ["reject", []],
+      ["allow-once", [input]],
+    ] as const) {
+      const said: unknown[] = [];
+      const w = world(fake, claudeSpec, 60_000, undefined, { mode: () => "ask", onPressGranted: (i) => said.push(i) });
+      w.session.send("press save");
+      await waitFor(() => !!openAsk(w.events));
+      const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
+      // the person reads what would be pressed, not the tool's name
+      expect(card.title).toBe("press #save in the preview");
+      expect(said).toEqual([]);
+      w.session.answer(card.id, { kind: "choice", choiceId });
+      await w.idle();
+      expect(said).toEqual([...granted]);
+      await w.session.close();
+    }
+  });
+
   test("auto: the same edit is allowed by policy with no card", async () => {
     const fake = fakeAgent(async (p, client) => {
       const r = await client.request(acp.methods.client.session.requestPermission, editRequest(p, join(wt, "a.ts")));
@@ -5269,6 +5307,31 @@ describe("permissionParts", () => {
         }),
       ),
     ).toEqual({ title: "Edit a.ts", detail: "`a.ts`\n\n```\ny\n```" });
+  });
+
+  test("a press reads as what it presses, under every name an adapter gives the tool", () => {
+    const rawInput = { do: "type", text: "Ada", on: "#name" };
+    const title = 'type "Ada" into #name in the preview';
+    expect(permissionParts(request({ toolCallId: "t1", name: "mcp__toyon__press", kind: "other", rawInput }))).toEqual({
+      title,
+    });
+    expect(
+      permissionParts(
+        request({
+          toolCallId: "t1",
+          title: "toyon: press",
+          kind: "other",
+          rawInput,
+          _meta: { claudeCode: { toolName: "mcp__toyon__press" } },
+        }),
+      ),
+    ).toEqual({ title });
+    // another server's tool of the same name is not Toyon's, and keeps its own title
+    expect(
+      permissionParts(
+        request({ toolCallId: "t1", name: "mcp__other__press", title: "other: press", kind: "other", rawInput }),
+      ).title,
+    ).toBe("other: press");
   });
 });
 

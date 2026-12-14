@@ -10,6 +10,7 @@ import type {
   LandMark,
   LastTurn,
   ModelChoice,
+  PressAsk,
   ProcState,
   QueuedMessage,
   ShotAsk,
@@ -18,6 +19,7 @@ import type {
 } from "@toyon/shared";
 import type { OptionCategory } from "../agent/acp/options.ts";
 import type { OpenedOutside } from "../files/open.ts";
+import type { PressPick } from "../preview/press.ts";
 import { log } from "./log.ts";
 
 /** Which tabs an ask for a picture goes to: the ones `showing` the row, whose page is the one
@@ -126,6 +128,10 @@ export interface HubEvents {
    * to draw it, or the other tabs that are open (preview/shot.ts). Whoever sends the ask says how
    * many tabs it went to through `sent`, before returning. */
   shotAsk: (worktreeId: string, ask: ShotAsk, to: ShotAudience, sent: (tabs: number) => void) => void;
+  /** an agent asked for a press in its worktree's preview: one tab is asked, picked as `pick`
+   * says (preview/press.ts). Whoever sends the ask says which tab it went to through `sent`,
+   * before returning, by that tab's socket; null when no tab is left to ask. */
+  pressAsk: (worktreeId: string, ask: PressAsk, pick: PressPick, sent: (tab: object | null) => void) => void;
   /** a path from outside was refused, in the words the person should read: the Dock icon has no
    * screen of its own, so a shell says it */
   openRefused: (message: string) => void;

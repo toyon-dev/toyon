@@ -32,6 +32,8 @@ export interface ManagedPolicy {
   planSignIn: boolean;
   /** false: no model reviews a command that would leave the sandbox; it is always a card */
   reviewer: boolean;
+  /** false: agents are not given the `press` tool, so none acts in a preview */
+  press: boolean;
 }
 
 export const MANAGED_DEFAULTS: ManagedPolicy = {
@@ -43,6 +45,7 @@ export const MANAGED_DEFAULTS: ManagedPolicy = {
   brandedListener: true,
   planSignIn: true,
   reviewer: true,
+  press: true,
 };
 
 /** what a file that cannot be read safely means. `agents` stays open: an empty allowlist would
@@ -56,6 +59,7 @@ export const MANAGED_STRICTEST: ManagedPolicy = {
   brandedListener: false,
   planSignIn: false,
   reviewer: false,
+  press: false,
 };
 
 const managedFileSchema = z.object({
@@ -67,6 +71,7 @@ const managedFileSchema = z.object({
   brandedListener: z.boolean().optional(),
   planSignIn: z.boolean().optional(),
   reviewer: z.boolean().optional(),
+  press: z.boolean().optional(),
 });
 
 /** what the shell is told: the policy, where it came from, and what went wrong when it did */
@@ -135,6 +140,7 @@ const KEYS = [
   "brandedListener",
   "planSignIn",
   "reviewer",
+  "press",
 ] as const;
 
 /** the stricter of two values of one key */
@@ -249,5 +255,6 @@ export function describeManaged(p: ManagedPolicy): string[] {
   if (!p.brandedListener) out.push("toyon.localhost listener off");
   if (!p.planSignIn) out.push("plan sign-in off");
   if (!p.reviewer) out.push("reviewer off");
+  if (!p.press) out.push("press off");
   return out;
 }

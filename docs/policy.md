@@ -30,6 +30,7 @@ Every key is optional. A missing key means the feature is allowed. Unknown keys 
 | `brandedListener` | boolean | `false`: Toyon does not listen on port 80 for `http://toyon.localhost`. It is available at `http://toyon.localhost:4141` only. |
 | `planSignIn` | boolean | `false`: signing in with a personal Claude plan is not offered in the chat, and is refused if requested. API keys and gateways still work. |
 | `reviewer` | boolean | `false`: no command that would run outside the sandbox is reviewed. In sandbox mode each one asks for approval. See [trust.md](trust.md#reviewer). |
+| `press` | boolean | `false`: agents do not get the `press` tool, so no agent clicks or types in a preview. See [trust.md](trust.md#what-press-can-do). |
 
 This example keeps company laptops off the public internet and on company accounts:
 

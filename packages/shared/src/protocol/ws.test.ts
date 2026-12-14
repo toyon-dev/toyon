@@ -392,6 +392,29 @@ describe("parseClientMsg", () => {
     expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "x".repeat(201) }).ok).toBe(false);
   });
 
+  test("a picture of the part on screen may say the view it showed", () => {
+    const taken = { t: "shot-taken", ask: "k", upload: "u1", page: "/", width: 1400, height: 900, leftOut: [] };
+    expect(parseClientMsg({ ...taken, seen: [700, 450, 0, 120, 1765670000000] }).ok).toBe(true);
+    expect(parseClientMsg({ ...taken, seen: [700, 450, 0, 120] }).ok).toBe(false);
+  });
+
+  test("a press's answer is what the page did, or which way nothing is known to have been done", () => {
+    const done = { t: "press-done", ask: "k", did: 'clicked <button#save> "Save"', page: "/a?b#c" };
+    expect(parseClientMsg(done).ok).toBe(true);
+    expect(parseClientMsg({ ...done, at: [412, 300] }).ok).toBe(true);
+    expect(parseClientMsg({ ...done, did: "" }).ok).toBe(false);
+    expect(parseClientMsg({ ...done, did: "x".repeat(301) }).ok).toBe(false);
+    expect(parseClientMsg({ ...done, at: [412] }).ok).toBe(false);
+    for (const why of ["none", "refused", "unknown"]) {
+      expect(parseClientMsg({ t: "press-failed", ask: "k", why, reason: "this tab cannot draw that preview" }).ok).toBe(
+        true,
+      );
+    }
+    // a tab says which of the three, never a way of its own
+    expect(parseClientMsg({ t: "press-failed", ask: "k", why: "maybe", reason: "x" }).ok).toBe(false);
+    expect(parseClientMsg({ t: "press-failed", ask: "k", why: "none", reason: "" }).ok).toBe(false);
+  });
+
   test("unknown extra fields are dropped, not rejected", () => {
     const r = parseClientMsg({ t: "subscribe", worktreeId: "a", extra: 1 });
     expect(r.ok).toBe(true);

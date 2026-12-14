@@ -35,7 +35,9 @@ import { GIT } from "../git/exec.ts";
 import { statusFiles } from "../git/status.ts";
 import { GithubService } from "../github/service.ts";
 import { PageErrorService } from "../preview/errors.ts";
+import { PressTool } from "../preview/press.ts";
 import { ShotTool } from "../preview/shot.ts";
+import { Views } from "../preview/views.ts";
 import { AfterLand } from "../repos/afterLand.ts";
 import { RepoRegistry } from "../repos/registry.ts";
 import { type RouteFs, RouteService } from "../routes/service.ts";
@@ -245,11 +247,23 @@ function make() {
     sleepMs: null,
     setInterval: () => {},
   });
+  const pictures = new Views();
   const shots = new ShotTool({
     hub,
     known: (id) => state.worktree(id) !== undefined,
     uploads,
     still: () => null,
+    views: pictures,
+  });
+  const presses = new PressTool({
+    hub,
+    standing: (id) => {
+      const wt = state.worktree(id);
+      return wt ? { mode: wt.mode, remotes: [] } : null;
+    },
+    turning: () => true,
+    shots,
+    views: pictures,
   });
   // a gh that asks for its code and then waits, as the real one waits on a browser
   const github = new GithubService({
@@ -300,6 +314,7 @@ function make() {
     fix,
     pageErrors,
     shots,
+    presses,
     handoff,
     mcp,
     themes,

@@ -306,6 +306,7 @@ export function Center({
     };
     previewBus.marked = asks.current.marked;
     previewBus.shot = asks.current.shot;
+    previewBus.press = asks.current.press;
     previewBus.go = (id, path) =>
       new Promise((resolve, reject) => {
         const late = setTimeout(() => {
@@ -384,6 +385,7 @@ export function Center({
             sockRef.current?.send({ t: "page-loaded", worktreeId: id });
             visits.note(id, d.url, d.title);
             arrivals.current.get(id)?.();
+            asks.current.loaded(id);
             break;
           case "navigated":
             dispatch({ a: "page", id, url: d.url, ...(d.title !== undefined ? { title: d.title } : {}) });
@@ -437,6 +439,15 @@ export function Center({
           case "shot":
             asks.current.hear(d);
             break;
+          case "pressed":
+            asks.current.hear(d);
+            // A press that gave a field of the page the keyboard took it from the seat here, and
+            // the page's `focus` that hands it back (below) only comes while this window has the
+            // system's focus. With the person in another app nothing says so, and they would come
+            // back to a chat box that no longer takes what they type. A person who put the
+            // keyboard in the page themselves left no seat held, and keeps it there.
+            if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
+            break;
           case "drag-files":
             // the pointer is inside a preview, which is the centre, or just left it for another
             // app or the shell; the shell's own window sees no dragover or dragleave in here to
@@ -454,8 +465,9 @@ export function Center({
             // a hand clicked or typed in the page: the keyboard is the page's and the seat is
             // released. Taken with no hand in it (a field focused on load, an app reloading under
             // someone typing in the terminal), it goes back to the seat that held it; with none
-            // held, the page keeps it
-            if (d.gesture) held = null;
+            // held, the page keeps it. A field an agent's press focused is no hand's doing either,
+            // even in the seconds after a real click, when the page still counts as activated
+            if (d.gesture && !asks.current.pressing(id)) held = null;
             else if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
             break;
           case "highlight-miss":

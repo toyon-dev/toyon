@@ -27,6 +27,7 @@ import type { OpenedOutside, OpenService } from "../files/open.ts";
 import { type FileService, keptRead } from "../files/service.ts";
 import type { GithubService } from "../github/service.ts";
 import type { PageErrorService } from "../preview/errors.ts";
+import type { PressTool } from "../preview/press.ts";
 import type { ShotTool } from "../preview/shot.ts";
 import type { AfterLand } from "../repos/afterLand.ts";
 import { browsePath, describeFolder } from "../repos/browse.ts";
@@ -97,6 +98,8 @@ export interface Services {
   pageErrors: Pick<PageErrorService, "report" | "loaded">;
   /** the pictures of a preview the agents asked for, as the tabs that drew them answer */
   shots: Pick<ShotTool, "taken" | "failed">;
+  /** the presses in a preview the agents asked for, as the one tab asked for each answers */
+  presses: Pick<PressTool, "done" | "failed" | "gone">;
   /** a plan's pieces across worktrees: a fate moved on the list, the answer to Toyon's card, and
    * the verb that asks for a new worktree here or in another project */
   handoff: Pick<HandoffService, "fate" | "answer" | "ask">;
@@ -315,13 +318,22 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
     s.pageErrors.loaded(msg.worktreeId);
   },
 
-  async "shot-taken"(msg, _ctx, s) {
+  async "shot-taken"(msg, ctx, s) {
     const { t: _t, ...taken } = msg;
-    await s.shots.taken(taken);
+    // with the tab it came from: a point read off this picture is pressed in that tab alone
+    await s.shots.taken(taken, ctx.socket);
   },
 
   "shot-failed"(msg, _ctx, s) {
     s.shots.failed(msg.ask, msg.reason);
+  },
+
+  "press-done"(msg, ctx, s) {
+    s.presses.done(msg.ask, ctx.socket, { did: msg.did, ...(msg.at ? { at: msg.at } : {}), page: msg.page });
+  },
+
+  "press-failed"(msg, ctx, s) {
+    s.presses.failed(msg.ask, ctx.socket, msg.why, msg.reason);
   },
 
   async chat(msg, ctx, s) {

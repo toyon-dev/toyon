@@ -326,6 +326,18 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     }
     sent(tabs);
   });
+  // an agent's ask for a press in its preview: to one tab, since each one asked would press. The
+  // tab a point is bound to, or else the one that drew the agent's last picture, then the ones
+  // with the row on screen, then the rest; never one already tried
+  s.hub.on("pressAsk", (worktreeId, ask, pick, sent) => {
+    const open = [...sockets].filter((ws) => ws.data.helloed && !pick.tried.has(ws.data));
+    const rank = (ws: ServerWebSocket<WsData>) => (ws.data === pick.prefer ? 0 : ws.data.view === worktreeId ? 1 : 2);
+    const to = pick.only ? open.find((ws) => ws.data === pick.only) : open.sort((a, b) => rank(a) - rank(b))[0];
+    if (!to) return sent(null);
+    pick.tried.add(to.data);
+    send(to, { t: "press-ask", worktreeId, ...ask });
+    sent(to.data);
+  });
   // a refused open names no worktree, so the shell says it under the composer on screen
   s.hub.on("openRefused", (message) => broadcast({ t: "error", message }));
   // a worktree's pages ride behind its git status: the same pushes, sent only when they moved, so the
@@ -561,6 +573,8 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
           s.interest.drop(ws.data);
         }
         s.files.stopSearch(ws.data);
+        // a press this tab was asked for and never answered may have landed
+        s.presses.gone(ws.data);
         sockets.delete(ws);
         unlink(ws);
       },

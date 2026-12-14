@@ -45,6 +45,7 @@ import type {
   WorktreeStatus,
 } from "../model.ts";
 import { KEEP_AWAKE_MODES, LOGIN_STREAM, PROC_VIEWS, SHELL_STREAM } from "../model.ts";
+import { PRESS_MISSES, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
 import type { PageEntry, WorktreePages } from "../routes.ts";
 import type { AgentCommand, AgentEvent, AskAnswer, PasteSource, PickMeta, PickRef, ToolOutput } from "./events.ts";
 import {
@@ -217,6 +218,11 @@ export type ServerMsg =
    * row, and when none of those draws it to every other tab, which holds the page unseen to draw
    * it. A tab answers with `shot-taken` or `shot-failed` under the same `ask`. */
   | ({ t: "shot-ask"; worktreeId: string } & ShotAsk)
+  /** The worktree's agent asked for a press in its preview: sent to one tab, never to several,
+   * since each would press. The tab answers `press-done` once the page says what it did, and the
+   * picture of the page after it follows as a `shot-taken` or `shot-failed` under the same `ask`;
+   * or it answers `press-failed`, saying whether anything was sent to the page. */
+  | ({ t: "press-ask"; worktreeId: string } & PressAsk)
   /** clones in flight: shown in the switcher and watched in the import pane */
   | { t: "pending-repos"; pending: PendingRepo[] }
   /** directories matching what the project picker has typed so far, plus what the typed path
@@ -419,6 +425,17 @@ export interface ShotAsk {
   full?: boolean;
   path?: string;
   width?: number;
+}
+
+/** A press asked of one tab, on an agent's behalf: the name its answers come back under and the
+ * act, with any point already in the frame's CSS pixels. A point comes with the view it was read
+ * off and the page that view was of (path, query and hash): the tab presses only while both
+ * still hold. */
+export interface PressAsk {
+  ask: string;
+  act: PressAct;
+  seen?: Seen;
+  page?: string;
 }
 
 /** the terminal stream: bytes for xterm, which the shell routes around its store */
@@ -966,9 +983,30 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
     width: z.number().int().min(1).max(IMAGE_MAX_EDGE),
     height: z.number().int().min(1).max(IMAGE_MAX_EDGE),
     leftOut: z.array(z.string().min(1).max(80)).max(12),
+    /** the view the picture shows (`Seen`), when it is of the part on screen as the person has
+     * it: what a point the agent reads off the picture is good for */
+    seen: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()]).optional(),
   }),
   /** the other answer: this tab drew no picture, and why, in words the agent reads */
   z.object({ t: z.literal("shot-failed"), ask: id, reason: z.string().min(1).max(200) }),
+  /** the answer to a `press-ask`, sent the moment the page says what it did: the page's sentence,
+   * where the press landed in the frame's viewport, and the page it was on. The picture comes
+   * after it, as a `shot-taken` or a `shot-failed` under the same `ask`. */
+  z.object({
+    t: z.literal("press-done"),
+    ask: id,
+    did: z.string().min(1).max(PRESS_SAID_MAX),
+    at: z.tuple([z.number(), z.number()]).optional(),
+    page: routePath,
+  }),
+  /** the other answer: this tab did not press, or cannot say that it did. `why` is which
+   * (`PressMiss`), since only a tab that sent the page nothing leaves another free to be asked. */
+  z.object({
+    t: z.literal("press-failed"),
+    ask: id,
+    why: z.enum(PRESS_MISSES),
+    reason: z.string().min(1).max(PRESS_SAID_MAX),
+  }),
   /** take a waiting message out of the queue; with `edit`, back into the worktree's box, words and chips */
   z.object({
     t: z.literal("unqueue"),

@@ -21,7 +21,7 @@ Sign in to an agent from the chat, with that agent's account. MCP servers run th
 
 ## Tools
 
-Toyon gives each agent six tools over MCP.
+Toyon gives each agent seven tools over MCP.
 
 | Tool | What it does |
 |---|---|
@@ -31,6 +31,7 @@ Toyon gives each agent six tools over MCP.
 | [`stop`](#stop) | Stops the turn of a chat started from one of this chat's tasks. |
 | [`restart`](#restart) | Restarts one of the copy's run commands. |
 | [`screenshot`](#screenshot) | Takes a picture of the copy's preview. |
+| [`press`](#press) | Clicks, types or scrolls in the copy's preview. |
 
 An agent gets the tools if it announces HTTP MCP support when a session starts. Claude Code and Codex do. Who can call the tools is in [trust.md](trust.md).
 
@@ -130,6 +131,28 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
 - If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page.
 - The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.
+
+### `press`
+
+Clicks, types, presses a key or scrolls in the copy's preview, in your browser. The chat shows what was pressed, with a picture of the page after it.
+
+- The page does the pressing, in one Toyon tab. Toyon must be open in a browser tab. If no tab is open, the agent is told that nothing was pressed.
+- The tab can be on another chat. The preview must be running. A tab on a phone does not press.
+- A press is real. A form it submits is submitted.
+- The agent names an element with a CSS selector, or a point in the last picture it was given.
+- A point is refused if the page scrolled, changed size, reloaded or went to another page after that picture. The agent takes a new picture.
+- The agent is told which element was pressed. The picture is taken when the page has not changed for half a second.
+- Typed text goes in at the end of a field. On a select, the text is the option's label. On a date, time, colour or range field, the text is the value.
+- Enter, Space, Tab, Escape and Backspace do what they do in a browser. Any other key reaches only the page's own key handlers.
+- A key can be held for up to 2 seconds, for a game.
+- Toyon's own shortcuts are refused.
+- A press cannot open a file chooser, a new tab, a download, fullscreen or pointer lock.
+- A press cannot reach inside a frame from another site. A disabled control and a covered element are refused.
+- CSS `:hover` does not apply. The list of a native select or date field does not open.
+- It is refused in plan mode. In ask mode each press is a card.
+- It is refused while a command of the copy is pointed at a remote.
+
+The limits are in [trust.md](trust.md#what-press-can-do).
 
 ## Claude Code
 

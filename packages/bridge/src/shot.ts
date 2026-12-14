@@ -1,13 +1,17 @@
 // The preview's picture of itself: the page drawn from its own DOM, with nothing asked of the
 // browser. Its own bundle, which bridge.ts loads the first time a picture is asked for: the
-// renderer is twenty times the bridge's size, and most pages never need it.
+// renderer is twenty times the bridge's size, and most pages never need it. A press (press.ts)
+// rides in the same bundle and comes in by the same door: it is as seldom asked for, its answer
+// is followed by a picture, and the bridge has no bytes for a second loader.
 
 import type { BridgeToShellMsg, ShellToBridgeMsg } from "@toyon/shared/protocol/bridge";
 import { snapdom } from "@zumer/snapdom";
+import { press, seenNow } from "./press.ts";
 import { standIn, stills } from "./still.ts";
 
-type Ask = Extract<ShellToBridgeMsg, { type: "shot" }>;
-type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" }>) => void;
+type Shot = Extract<ShellToBridgeMsg, { type: "shot" }>;
+type Ask = Shot | Extract<ShellToBridgeMsg, { type: "press" }>;
+type Post = (msg: Extract<BridgeToShellMsg, { type: "shot" | "pressed" }>) => void;
 
 declare global {
   interface Window {
@@ -110,7 +114,12 @@ function ours(el: Element): boolean {
   );
 }
 
-window.__toyonShot ??= async (ask, post) => {
+window.__toyonShot ??= (ask, post) => {
+  if (ask.type === "shot") return void draw(ask, post);
+  void press(ask.act, ask.seen).then((pressed) => post({ type: "pressed", id: ask.id, ...pressed }));
+};
+
+async function draw(ask: Shot, post: Post): Promise<void> {
   if (ask.width) await wide(ask.width);
   // a page laid out again for another width is one that has just changed, however it was asked
   if (ask.settle || ask.width) await settled();
@@ -129,6 +138,8 @@ window.__toyonShot ??= async (ask, post) => {
     // picture of what is on screen is as wide as the root's client box, which leaves a scrollbar
     // out, and a box is only placed on that picture: the whole document's has another origin.
     const across = document.documentElement.clientWidth;
+    // the view the picture is of, for a point read off it later: the whole document shows none
+    const seen = ask.full ? {} : { seen: seenNow() };
     const box = ask.outline && !ask.full ? boxOf(ask.outline) : undefined;
     const shot = await snapdom(document.documentElement, {
       clip: ask.full ? null : "viewport",
@@ -155,7 +166,7 @@ window.__toyonShot ??= async (ask, post) => {
     // a frame resized while it was drawn (the chat opening beside it) laid the page out again
     // under the box: no box, rather than one in the wrong place
     const held = box && document.documentElement.clientWidth === across ? { box } : {};
-    post({ type: "shot", id: ask.id, blob, wide: window.innerWidth, across, ...held, warnings });
+    post({ type: "shot", id: ask.id, blob, wide: window.innerWidth, across, ...seen, ...held, warnings });
   } catch (e) {
     // the refusal is an event of its own, queued behind the failure it caused
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -164,4 +175,4 @@ window.__toyonShot ??= async (ask, post) => {
   } finally {
     document.removeEventListener("securitypolicyviolation", onRefusal);
   }
-};
+}

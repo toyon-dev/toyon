@@ -66,14 +66,18 @@ import { findPr, ghLogin, readPrComments, viewPr } from "./git/gh.ts";
 import { reaches, remoteHead } from "./git/status.ts";
 import { GithubService } from "./github/service.ts";
 import { PageErrorService } from "./preview/errors.ts";
+import { PressTool, pointedAt } from "./preview/press.ts";
 import { ShotTool } from "./preview/shot.ts";
+import { Views } from "./preview/views.ts";
 import { AfterLand } from "./repos/afterLand.ts";
+import { configFor } from "./repos/config.ts";
 import { RepoRegistry } from "./repos/registry.ts";
 import { RouteService } from "./routes/service.ts";
 import { RunService } from "./runs/service.ts";
 import { BridgeScript } from "./runtime/bridge-script.ts";
 import { IdlePolicy } from "./runtime/idle.ts";
 import { RuntimeRegistry } from "./runtime/registry.ts";
+import { resolveRun } from "./runtime/run.ts";
 import { FrameListener, frameHandler, frameOriginFor } from "./server/frames.ts";
 import { Interest } from "./server/interest.ts";
 import { startServer } from "./server/ws.ts";
@@ -243,6 +247,7 @@ const runtime: RuntimeRegistry = new RuntimeRegistry({
   archived: (repoId): ArchivedWorktree[] => worktrees.archived(repoId),
   chatFile: (id) => worktrees.chatFile(id),
   handoffSays: (id, listId) => handoff.says(id, listId),
+  pressGranted: (id, input) => presses.grant(id, input),
   atRest: (id) => handoff.atRest(id),
   standing: (id): Promise<WorkStanding | null> => worktrees.standing(id),
   tier: (id) => worktrees.tierStanding(id),
@@ -453,13 +458,31 @@ const idle = new IdlePolicy({
   warmSpare: (repoId) => repos.warm(repoId),
 });
 // a picture of a worktree's preview for its agent, drawn by a tab that has Toyon open
+const views = new Views();
 const shots = new ShotTool({
   hub,
   known: (id) => state.worktree(id) !== undefined,
   uploads,
   still: (id) => runtime.stillOf(id),
+  views,
 });
 tools.add(shots);
+// a press in that preview, made by the page in one such tab. A machine whose policy turns it
+// off never lists the tool, so no agent there is told it exists.
+const presses = new PressTool({
+  hub,
+  standing: (id) => {
+    const wt = state.worktree(id);
+    const repo = wt && state.repo(wt.repoId);
+    if (!wt || !repo) return null;
+    const pointed = repo.needsSetup ? {} : resolveRun(configFor(wt, repo), wt, repo.tier ?? {}).pointed;
+    return { mode: wt.mode, remotes: pointedAt(pointed, wt.sources) };
+  },
+  turning: (id) => runtime.busy(id),
+  shots,
+  views,
+});
+if (managed.policy.press) tools.add(presses);
 // worktrees that finished with nothing to keep go into the archive on their own, after a while
 const sweep = new ArchiveSweep({
   state,
@@ -613,6 +636,7 @@ const {
     fix,
     pageErrors,
     shots,
+    presses,
     handoff,
     mcp,
     themes,

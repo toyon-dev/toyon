@@ -1,8 +1,9 @@
 // What a preview's page is asked through its bridge and answers in its own time: the elements
-// under a mark, and its picture. One set of asks per place that holds a frame (the desk's centre,
-// the phone's preview), each posting to its own frames and hearing its own answers.
+// under a mark, its picture, and a press for its agent. One set of asks per place that holds a
+// frame (the desk's centre, the phone's preview), each posting to its own frames and hearing its
+// own answers.
 
-import type { BridgeToShellMsg, PickedElement, ShellToBridgeMsg } from "@toyon/shared";
+import type { BridgeToShellMsg, PickedElement, PressAct, PressMiss, Seen, ShellToBridgeMsg } from "@toyon/shared";
 
 /** how long a page has to draw its picture: the first one also fetches the renderer, and a
  * large page takes a while to walk */
@@ -20,8 +21,30 @@ export const NOT_SHOWN = "the preview is not on screen, so there is no page to d
 const TURN_MAX_MS = 15_000;
 /** said of a picture given up in the queue */
 const BUSY = "the preview was busy with other pictures";
+/** said when a page that was sent a press said nothing back */
+const NO_PRESS_ANSWER = "the page did not say what the press did";
+
+/** how long a page has to say what a press did once it is posted: the first also fetches the
+ * bundle that presses, and a key can be held two seconds */
+const PRESS_WAIT_MS = 8_000;
+/** how long a press waits its turn behind pictures before it is given up unsent: whoever asked
+ * stops waiting, and a press that lands after that is one they will ask for again */
+const PRESS_TURN_MAX_MS = 10_000;
 
 type ShotAnswer = Extract<BridgeToShellMsg, { type: "shot" }>;
+/** what a page said of a press: what it did, or why it did nothing */
+export type Pressed = Omit<Extract<BridgeToShellMsg, { type: "pressed" }>, "type" | "id">;
+
+/** A press with no answer from the page. `none`: it was never posted. `unknown`: it was, and the
+ * page said nothing, so it may have landed. */
+export class PressMissed extends Error {
+  constructor(
+    readonly why: Exclude<PressMiss, "refused">,
+    message: string,
+  ) {
+    super(message);
+  }
+}
 
 /** how a picture is asked for. `outline` is the selector of an element to be found in it. */
 export type Shot = { full?: boolean; settle?: boolean; width?: number; outline?: string };
@@ -29,12 +52,14 @@ export type Shot = { full?: boolean; settle?: boolean; width?: number; outline?:
 /** A picture as the page drew it: the PNG and the renderer's codes for what it left out. Asked
  * with an `outline`, `box` is where that element stands (left, top, width, height in CSS pixels)
  * when the page found exactly one, and `across` is the picture's width in those pixels, which is
- * what scales a box or a point onto it. */
+ * what scales a box or a point onto it. `seen` is the view a picture of the part on screen
+ * showed, which a point read off it is good for. */
 export type Drawn = {
   blob: Blob;
   warnings: string[];
   box?: [number, number, number, number];
   across?: number;
+  seen?: Seen;
 };
 
 export interface Asks {
@@ -45,6 +70,16 @@ export interface Asks {
    * `width` the page's frame is set that many CSS pixels wide for the picture and put back after:
    * the page lays itself out as it would on a screen that wide. */
   shot(id: string, how?: Shot): Promise<Drawn>;
+  /** A press on a page, once, in its turn behind the pictures asked before it. Settles with what
+   * the page said; rejects with a `PressMissed` when the page said nothing. With `seen`, the page
+   * presses only while it is still that view. */
+  press(id: string, act: PressAct, seen?: Seen): Promise<Pressed>;
+  /** whether a press is posted to that page and not yet answered */
+  pressing(id: string): boolean;
+  /** A frame's page said it loaded. A picture asked of the page that was there is asked of this
+   * one, since the ask went with the old document; a press is not, since it may have landed
+   * before the page left. */
+  loaded(id: string): void;
   /** an answer from a page, given to the ask it belongs to; false for any other message */
   hear(msg: BridgeToShellMsg): boolean;
 }
@@ -76,26 +111,37 @@ export function createAsks(
   // layout nobody is looking at.
   let turn: Promise<unknown> = Promise.resolve();
   const marks = new Map<number, (elements: PickedElement[]) => void>();
-  const shots = new Map<number, (shot: ShotAnswer | null) => void>();
+  const shots = new Map<number, { id: string; ask: () => void; settle: (shot: ShotAnswer | null) => void }>();
+  const presses = new Map<number, { id: string; settle: (pressed: Pressed | null) => void }>();
   const draw = (id: string, how: Required<Pick<Shot, "full" | "settle">> & Pick<Shot, "width" | "outline">) =>
     new Promise<ShotAnswer & { blob: Blob }>((resolve, reject) => {
       const n = ++seq;
-      // a page that never answers: one holding an older bridge, or whose renderer did not load
-      const late = setTimeout(() => shots.get(n)?.(null), SHOT_WAIT_MS);
-      shots.set(n, (shot) => {
+      let late: ReturnType<typeof setTimeout>;
+      // sent again when the page loads again under it, with the wait started over
+      const ask = () => {
         clearTimeout(late);
-        shots.delete(n);
-        if (shot?.blob) resolve({ ...shot, blob: shot.blob });
-        else reject(new Error(shot?.error === "policy" ? POLICY_REFUSED : NO_PICTURE));
+        // a page that never answers: one holding an older bridge, or whose renderer did not load
+        late = setTimeout(() => shots.get(n)?.settle(null), SHOT_WAIT_MS);
+        post(id, {
+          type: "shot",
+          id: n,
+          full: how.full,
+          settle: how.settle,
+          ...(how.width ? { width: how.width } : {}),
+          ...(how.outline ? { outline: how.outline } : {}),
+        });
+      };
+      shots.set(n, {
+        id,
+        ask,
+        settle: (shot) => {
+          clearTimeout(late);
+          shots.delete(n);
+          if (shot?.blob) resolve({ ...shot, blob: shot.blob });
+          else reject(new Error(shot?.error === "policy" ? POLICY_REFUSED : NO_PICTURE));
+        },
       });
-      post(id, {
-        type: "shot",
-        id: n,
-        full: how.full,
-        settle: how.settle,
-        ...(how.width ? { width: how.width } : {}),
-        ...(how.outline ? { outline: how.outline } : {}),
-      });
+      ask();
     });
   return {
     marked: (id, box) =>
@@ -134,17 +180,53 @@ export function createAsks(
       });
       turn = run.catch(() => {});
       // what a caller reads of the page's answer
-      return run.then(({ blob, warnings, box, across }) => ({
+      return run.then(({ blob, warnings, box, across, seen }) => ({
         blob,
         warnings,
         ...(box ? { box } : {}),
         ...(across ? { across } : {}),
+        // a frame held at a width for the picture is not the view the person has
+        ...(seen && !width ? { seen } : {}),
       }));
+    },
+    press(id, act, seen) {
+      const asked = Date.now();
+      const run = turn.then(
+        () =>
+          new Promise<Pressed>((resolve, reject) => {
+            if (Date.now() - asked > PRESS_TURN_MAX_MS) return reject(new PressMissed("none", BUSY));
+            const n = ++seq;
+            const late = setTimeout(() => presses.get(n)?.settle(null), PRESS_WAIT_MS);
+            presses.set(n, {
+              id,
+              settle: (pressed) => {
+                clearTimeout(late);
+                presses.delete(n);
+                if (pressed) resolve(pressed);
+                else reject(new PressMissed("unknown", NO_PRESS_ANSWER));
+              },
+            });
+            post(id, { type: "press", id: n, act, ...(seen ? { seen } : {}) });
+          }),
+      );
+      turn = run.catch(() => {});
+      return run;
+    },
+    pressing(id) {
+      for (const p of presses.values()) if (p.id === id) return true;
+      return false;
+    },
+    loaded(id) {
+      for (const p of [...presses.values()]) if (p.id === id) p.settle(null);
+      for (const s of shots.values()) if (s.id === id) s.ask();
     },
     hear(msg) {
       if (msg.type === "marked") marks.get(msg.id)?.(msg.elements);
-      else if (msg.type === "shot") shots.get(msg.id)?.(msg);
-      else return false;
+      else if (msg.type === "shot") shots.get(msg.id)?.settle(msg);
+      else if (msg.type === "pressed") {
+        const { type: _type, id: _id, ...pressed } = msg;
+        presses.get(msg.id)?.settle(pressed);
+      } else return false;
       return true;
     },
   };

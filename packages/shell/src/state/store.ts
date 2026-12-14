@@ -1989,7 +1989,7 @@ export type StoreServerMsg = Exclude<
   | TermServerMsg
   | FileServerMsg
   | { t: "open-path" | "open-loose" | "open-clone" | "open-worktree" | "open-refused" | "loose-written" }
-  | { t: "shot-ask" }
+  | { t: "shot-ask" | "press-ask" }
 >;
 
 export type Action =

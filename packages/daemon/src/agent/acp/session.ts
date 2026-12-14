@@ -27,7 +27,15 @@ import type {
   StoppedBy,
   ToolOutput,
 } from "@toyon/shared";
-import { DEFAULT_PERMISSION_MODE, isWriteTool, nextNumbers, type ReviewFlag, relistChoice } from "@toyon/shared";
+import {
+  DEFAULT_PERMISSION_MODE,
+  isWriteTool,
+  nextNumbers,
+  PRESS_TOOL,
+  pressWords,
+  type ReviewFlag,
+  relistChoice,
+} from "@toyon/shared";
 import { shellCommand } from "@toyon/shared/tool-path";
 import { UserError } from "../../core/errors.ts";
 import { fireAndForget, log } from "../../core/log.ts";
@@ -79,6 +87,7 @@ import {
   shownOutput,
   type ToolMemo,
   type ToolMemos,
+  toyonTool,
 } from "./map.ts";
 import {
   currentName,
@@ -193,6 +202,10 @@ export interface AcpSessionDeps {
   /** this worktree's own work is done (landed, and nothing in its tree since): a landing
    * elsewhere is only news to it then, and starts no turn */
   atRest?: () => boolean;
+  /** The person said yes on a card to a press in the preview, with this input. In ask mode the
+   * press tool takes a call only with that yes on record, so the card holds whatever the agent
+   * or its settings would have let through. */
+  onPressGranted?: (input: unknown) => void;
   /** a plan card went up with no list handed over for it: takes the plan's markdown and its file,
    * for a list read off the plan by Toyon, which arrives held and rides the card like one the
    * agent handed over */
@@ -2243,6 +2256,7 @@ export class AcpSession implements AgentAdapter {
           outcome: { outcome: "selected", optionId: switched ? once.optionId : choice.id },
         };
         const approved = choice.kind === "allow_once" || choice.kind === "allow_always";
+        if (approved && toyonTool(params.toolCall) === PRESS_TOOL) this.d.onPressGranted?.(params.toolCall.rawInput);
         // a yes into a fresh conversation keeps the hold until that conversation is up; any other
         // answer leaves the agent where it is, and what waited under the card goes with it
         const clears = plan && approved && clearsContext(choice.id);
@@ -2635,6 +2649,8 @@ export function permissionParts(params: acp.RequestPermissionRequest, escapes = 
     }
   }
   const raw = toolCall.rawInput;
+  // a press reads as what it presses: its bare name would leave the person saying yes to "press"
+  if (toyonTool(toolCall) === PRESS_TOOL) return { title: `${pressWords(raw)} in the preview` };
   const command = stringField(raw, "command");
   if (!command) {
     const detail = parts.map((p) => p.md).join("\n\n") || stringField(raw, "plan") || "";

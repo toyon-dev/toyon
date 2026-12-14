@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { PickedElement, ShellToBridgeMsg } from "@toyon/shared";
-import { createAsks } from "./asks.ts";
+import { createAsks, PressMissed } from "./asks.ts";
 
 function page(frame?: HTMLElement) {
   const posted: Array<[string, ShellToBridgeMsg]> = [];
@@ -142,5 +142,79 @@ describe("what a preview's page is asked", () => {
     expect(asks.shot("a", { width: 390 })).rejects.toThrow("the preview is not on screen");
     await turn();
     expect(posted).toEqual([]);
+  });
+
+  test("a picture of the part on screen says the view it showed, unless the frame was held at a width for it", async () => {
+    const { asks } = page(frameAt());
+    const blob = new Blob(["png"]);
+    const seen: [number, number, number, number, number] = [700, 450, 0, 120, 1765670000000];
+    const plain = asks.shot("a");
+    await turn();
+    asks.hear({ type: "shot", id: 1, blob, across: 700, seen, warnings: [] });
+    expect(await plain).toEqual({ blob, warnings: [], across: 700, seen });
+    // at a width the page was laid out for the picture alone: no point read off it lands
+    const wide = asks.shot("a", { width: 390 });
+    await turn();
+    asks.hear({ type: "shot", id: 2, blob, wide: 390, across: 390, seen: [390, 450, 0, 0, 1], warnings: [] });
+    expect(await wide).toEqual({ blob, warnings: [], across: 390 });
+  });
+
+  test("a press is posted once and settles with what the page said of it", async () => {
+    const { posted, asks } = page();
+    const seen: [number, number, number, number, number] = [700, 450, 0, 120, 1765670000000];
+    const pressed = asks.press("a", { do: "click", at: [412, 300] }, seen);
+    await turn();
+    expect(posted).toEqual([["a", { type: "press", id: 1, act: { do: "click", at: [412, 300] }, seen }]]);
+    expect(asks.pressing("a")).toBe(true);
+    expect(asks.pressing("b")).toBe(false);
+    expect(asks.hear({ type: "pressed", id: 1, did: "clicked <canvas#game>", at: [412, 300] })).toBe(true);
+    expect(await pressed).toEqual({ did: "clicked <canvas#game>", at: [412, 300] });
+    expect(asks.pressing("a")).toBe(false);
+    // the page's no is an answer too
+    const refused = asks.press("a", { do: "click", on: "#send" });
+    await turn();
+    asks.hear({ type: "pressed", id: 2, refused: "<button#send> is disabled." });
+    expect(await refused).toEqual({ refused: "<button#send> is disabled." });
+  });
+
+  test("a press waits its turn behind a picture at a width, since the frame is another layout until then", async () => {
+    const { posted, asks } = page(frameAt());
+    const blob = new Blob(["png"]);
+    const shot = asks.shot("a", { width: 390 });
+    const pressed = asks.press("a", { do: "key", key: "Enter" });
+    await turn();
+    expect(posted.map(([, m]) => m.type)).toEqual(["shot"]);
+    asks.hear({ type: "shot", id: 1, blob, wide: 390, warnings: [] });
+    await shot;
+    await turn();
+    expect(posted.map(([, m]) => m.type)).toEqual(["shot", "press"]);
+    asks.hear({ type: "pressed", id: 2, did: "pressed Enter on <body>" });
+    await pressed;
+  });
+
+  test("a page that loads again is asked for the picture again, and never for the press", async () => {
+    const { posted, asks } = page();
+    const blob = new Blob(["png"]);
+    // a press that sent the page elsewhere: its picture was asked of the page that left
+    const shot = asks.shot("a", { settle: true });
+    await turn();
+    asks.loaded("b");
+    expect(posted).toHaveLength(1);
+    asks.loaded("a");
+    expect(posted).toEqual([
+      ["a", { type: "shot", id: 1, full: false, settle: true }],
+      ["a", { type: "shot", id: 1, full: false, settle: true }],
+    ]);
+    asks.hear({ type: "shot", id: 1, blob, warnings: [] });
+    expect((await shot).blob).toBe(blob);
+    // a press in flight when the page loads again may have landed before it left: it is not sent
+    // to the new page, and nobody is told it did nothing
+    const pressed = asks.press("a", { do: "click", on: "#save" });
+    await turn();
+    asks.loaded("a");
+    expect(posted.filter(([, m]) => m.type === "press")).toHaveLength(1);
+    const missed = await pressed.catch((e) => e);
+    expect(missed).toBeInstanceOf(PressMissed);
+    expect(missed.why).toBe("unknown");
   });
 });

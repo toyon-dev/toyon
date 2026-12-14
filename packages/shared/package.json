@@ -13,6 +13,7 @@
     "./logfile": "./src/logfile.ts",
     "./managed-load": "./src/managed-load.ts",
     "./ports": "./src/ports.ts",
+    "./press": "./src/press.ts",
     "./protocol/bridge": "./src/protocol/bridge.ts",
     "./qr": "./src/qr.ts",
     "./tailscale": "./src/tailscale.ts",

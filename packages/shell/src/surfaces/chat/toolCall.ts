@@ -6,6 +6,8 @@ import {
   isWrittenKind,
   mcpTool,
   OWN_TOOL,
+  PRESS_TOOL,
+  pressWords,
   RESTART_TOOL,
   SHELL_TOOL,
   SHOT_TOOL,
@@ -108,6 +110,8 @@ const NAME_ICON = new Map<string, IconName>([
   [RESTART_TOOL, "reload"],
   // the screenshot tool looks at the preview: the glyph of seeing a thing as it stands
   [SHOT_TOOL, "eye"],
+  // the press tool acts on the preview as a hand would: the pointer a hand moves there
+  [PRESS_TOOL, "press"],
   // the other half of ExitPlanMode, which the adapter kinds as a mode switch
   ["EnterPlanMode", "swap"],
   // a message that left this chat for another agent's: the glyph Toyon's own "sent" row wears.
@@ -453,8 +457,12 @@ export function toolLabel(call: ToolCall, roots: string[] = []): ToolRowText {
   const restarting = call.name === RESTART_TOOL ? restartWords(call) : "";
   // the screenshot tool's line is what it is a picture of; its `path` is a page, not a file
   const shot = call.name === SHOT_TOOL ? shotWords(call) : "";
+  // the press tool's line is what it was asked to press, in the words its ask-mode card uses;
+  // what the page said was under it is the output below
+  const pressing = call.name === PRESS_TOOL ? pressWords(call.input) : "";
   const v =
     shot ||
+    pressing ||
     filePathOf(call) ||
     command ||
     field(call, "path") ||
@@ -612,7 +620,7 @@ export function toolBlocks(call: ToolCall, output: string): OutputBlock[] {
  * tool names none: its `path` is a page of the preview (`/settings`), and the daemon's disk has
  * no file there for the row to open or reveal. */
 export function callPath(call: ToolCall): string {
-  if (call.name === SHOT_TOOL) return "";
+  if (call.name === SHOT_TOOL || call.name === PRESS_TOOL) return "";
   return filePathOf(call) || field(call, "path");
 }
 

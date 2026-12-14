@@ -587,6 +587,17 @@ describe("toolLabel", () => {
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/cart", width: 768 } }).hint).toBe(
       "a picture of /cart, 768 wide",
     );
+    // the press tool acts on the preview: the pointer, and the line says what it was asked to
+    // press, with a selector read as a selector and never as a file
+    expect(toolLabel({ name: "press", title: "press", input: { do: "click", on: "#save" } })).toMatchObject({
+      name: "",
+      icon: "press",
+      hint: "press #save",
+    });
+    expect(toolLabel({ name: "press", title: "press", input: { do: "type", text: "Ada", on: "#name" } }).hint).toBe(
+      'type "Ada" into #name',
+    );
+    expect(toolLabel({ name: "press", title: "press", input: { do: "key", key: "Enter" } }).hint).toBe("press Enter");
     expect(toolLabel({ name: "EnterPlanMode", title: "EnterPlanMode", input: {} }).icon).toBe("swap");
   });
 

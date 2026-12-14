@@ -69,6 +69,12 @@ export const RESTART_TOOL = "restart";
  * but, with a path, which page that is. The call's row carries the picture. */
 export const SHOT_TOOL = "screenshot";
 
+/** The agent asks Toyon to press something in its worktree's preview (a click, typed text, a key,
+ * a scroll), done by the page in one tab that has it, and is told what was under the press, with
+ * a picture of the page after it. Refused in plan mode and a card in ask mode: unlike a picture,
+ * it does to the page what a hand would. The call's row says what was pressed. */
+export const PRESS_TOOL = "press";
+
 /** where one piece of a plan goes: the agent proposes one of the first three, the person may
  * change it, and `skip` is theirs alone */
 export type PieceFate = "here" | "worktree" | "send" | "skip";

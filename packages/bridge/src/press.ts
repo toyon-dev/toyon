@@ -1,0 +1,743 @@
+// A press on the page, for the worktree's agent: a click, typed text, a key or a scroll, done
+// with the events a hand would cause. Part of the bundle bridge.ts loads on first use (shot.ts),
+// so none of this is in the script every page gets.
+//
+// The browser does not trust an event a script dispatches. Handlers run, and a click still
+// follows a link, toggles a box and submits a form, but nothing the browser does of its own
+// accord for a key or a wheel happens: no character is typed, Tab moves nothing, Enter submits
+// nothing, nothing scrolls. Those are done here, each only where no handler of the page cancelled
+// the event, which is the rule the browser itself goes by. What cannot be stood in for (a native
+// picker's list, :hover, anything that needs a person's own press) is refused or said.
+//
+// Every refusal is decided before the first event goes out: the tab that asked tells a press that
+// did nothing from one that may have landed, and only the first leaves another tab free to try.
+
+import { chordOf, isTyping, matchChord } from "@toyon/shared/chords";
+import {
+  PRESS_HOLD_MAX_MS,
+  PRESS_MOVED,
+  PRESS_SAID_MAX,
+  type PressAct,
+  type PressTarget,
+  type Pt,
+  type Seen,
+} from "@toyon/shared/press";
+
+/** what the page says of a press: what it did, or why it did nothing */
+export interface Pressed {
+  did?: string;
+  refused?: string;
+  /** the refusal is that the page is no longer the view the point was read off */
+  moved?: boolean;
+  /** where it landed, in the viewport */
+  at?: Pt;
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** a sentence within what the shell's schema lets through */
+export const clip = (s: string, max = PRESS_SAID_MAX) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/** the view as it stands: what a picture of the part on screen shows, and what a point read off
+ * that picture is held to */
+export function seenNow(): Seen {
+  const root = document.documentElement;
+  return [
+    root.clientWidth,
+    root.clientHeight,
+    Math.round(window.scrollX),
+    Math.round(window.scrollY),
+    Math.round(performance.timeOrigin),
+  ];
+}
+
+/** Whether the page is no longer the view `then`. A pixel of slack on the sizes and offsets,
+ * which are rounded from fractions on a dense screen; none on the document's birth. */
+export function moved(then: Seen, now: Seen = seenNow()): boolean {
+  for (let i = 0; i < 4; i++) if (Math.abs(then[i]! - now[i]!) > 1) return true;
+  return then[4] !== now[4];
+}
+
+/** the element at a point, through open shadow roots: the document's own answer stops at a host */
+function deepAt(x: number, y: number): Element | null {
+  let el = document.elementFromPoint(x, y);
+  while (el?.shadowRoot) {
+    const inner = el.shadowRoot.elementFromPoint(x, y);
+    if (!inner || inner === el) break;
+    el = inner;
+  }
+  return el;
+}
+
+/** an element in a few words: its tag with what tells it from its neighbours, and what it says */
+function describe(el: Element | null): string {
+  if (!el) return "nothing";
+  const tag = el.tagName.toLowerCase();
+  const id = el.id ? `#${el.id}` : "";
+  const cls = !id && el.classList[0] ? `.${el.classList[0]}` : "";
+  const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
+  const type = el instanceof HTMLInputElement ? `[type=${el.type}]` : "";
+  // a select's text is every option it holds, which names nothing
+  const says = (
+    el.getAttribute("aria-label") ||
+    (field ? field.placeholder || field.name : el instanceof HTMLSelectElement ? el.name : el.textContent) ||
+    ""
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+  return `<${clip(`${tag}${id}${cls}`, 60)}${type}>${says ? ` "${clip(says, 40)}"` : ""}`;
+}
+
+/** the chain from a node out through its shadow hosts */
+function lineage(el: Node | null): Node[] {
+  const out: Node[] = [];
+  for (let n: Node | null = el; n; n = n.parentNode ?? (n instanceof ShadowRoot ? n.host : null)) out.push(n);
+  return out;
+}
+/** whether one is the other, or holds it */
+const within = (a: Element, b: Element | null) => !!b && (lineage(b).includes(a) || lineage(a).includes(b));
+
+interface Landing {
+  el: Element;
+  x: number;
+  y: number;
+}
+
+/** Where a press lands: the innermost element under the point and the point, or the sentence that
+ * refuses it. A named element off screen is scrolled to first, which is the one thing here done
+ * to the page ahead of a refusal: it moves nothing a press would not have moved. */
+function land(t: PressTarget): Landing | string {
+  const root = document.documentElement;
+  if (t.on !== undefined) {
+    const named = clip(t.on, 80);
+    let found: NodeListOf<Element>;
+    try {
+      found = document.querySelectorAll(t.on);
+    } catch {
+      return `\`${named}\` is not a selector the page can read.`;
+    }
+    if (found.length === 0) return `\`${named}\` names nothing on the page.`;
+    if (found.length > 1) return `\`${named}\` names ${found.length} elements; name one.`;
+    const el = found[0]!;
+    let r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return `${describe(el)} has no size on the page: it is hidden.`;
+    if (r.top < 0 || r.left < 0 || r.bottom > root.clientHeight || r.right > root.clientWidth) {
+      el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+      r = el.getBoundingClientRect();
+    }
+    const x = Math.min(Math.max(r.left + r.width / 2, 0), root.clientWidth - 1);
+    const y = Math.min(Math.max(r.top + r.height / 2, 0), root.clientHeight - 1);
+    const top = deepAt(x, y);
+    if (!within(el, top)) return `${describe(el)} is covered at its middle by ${describe(top)}.`;
+    return { el: top ?? el, x, y };
+  }
+  const [x, y] = t.at ?? [root.clientWidth / 2, root.clientHeight / 2];
+  if (x < 0 || y < 0 || x >= root.clientWidth || y >= root.clientHeight) {
+    return `${Math.round(x)}, ${Math.round(y)} is outside the part of the page on screen.`;
+  }
+  const el = deepAt(x, y);
+  return el ? { el, x, y } : `Nothing is at ${Math.round(x)}, ${Math.round(y)}.`;
+}
+
+/** Why this element is not pressed, or null. Each is something a dispatched click would get
+ * wrong: a disabled control still runs its handlers, a frame's content is another document's, and
+ * the rest need the browser to open something it only opens for a person. */
+function unpressable(el: Element): string | null {
+  if (/^(IFRAME|FRAME|OBJECT|EMBED)$/.test(el.tagName)) {
+    let from = "another document";
+    try {
+      const src = el.getAttribute("src") ?? el.getAttribute("data");
+      if (src) from = new URL(src, location.href).origin;
+    } catch {
+      // an address the page itself could not load: the frame is still not this document
+    }
+    return `That is a frame from ${from}; a press reaches this page's own elements and cannot go into a frame.`;
+  }
+  const label = el.closest("label");
+  const labelled = label instanceof HTMLLabelElement ? label.control : null;
+  if (el.closest("input[type=file]") || (labelled instanceof HTMLInputElement && labelled.type === "file")) {
+    return "That opens the browser's file chooser, which only a person's own press can open.";
+  }
+  const control = el.closest("button,input,select,textarea,fieldset,option");
+  if (control?.matches(":disabled")) return `${describe(control)} is disabled.`;
+  const link = el.closest("a[href]");
+  if (link instanceof HTMLAnchorElement) {
+    const where = link.origin === location.origin ? link.pathname + link.search + link.hash : link.href;
+    if (link.hasAttribute("download")) return "That link downloads a file, which is the person's to press.";
+    if (link.target && link.target !== "_self") {
+      return `That link opens in another window, which a press cannot open. Its address is ${clip(where, 160)}.`;
+    }
+  }
+  return null;
+}
+
+type Mods = { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+const NO_MODS: Mods = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+
+function fire(el: Element, type: string, x: number, y: number, init: MouseEventInit = {}): boolean {
+  const base: MouseEventInit = {
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: window,
+    clientX: x,
+    clientY: y,
+    screenX: x,
+    screenY: y,
+    button: 0,
+    buttons: 0,
+    ...init,
+  };
+  const pointer = type.startsWith("pointer") || type === "click" || type === "contextmenu";
+  // the mouse is pointer 1 in every engine, and the only pointer a page expects with no touch
+  const ev = pointer
+    ? new PointerEvent(type, { pointerId: 1, pointerType: "mouse", isPrimary: true, width: 1, height: 1, ...base })
+    : new MouseEvent(type, base);
+  return el.dispatchEvent(ev);
+}
+
+const FOCUSABLE =
+  'a[href],button,input:not([type=hidden]),select,textarea,summary,[tabindex],[contenteditable=""],[contenteditable=true],[contenteditable=plaintext-only]';
+
+/** what a press on `el` gives the keyboard to: the nearest thing that takes it, out through
+ * shadow hosts */
+function focusTarget(el: Element): HTMLElement | null {
+  for (const n of lineage(el)) {
+    if (n instanceof HTMLElement && n.matches(FOCUSABLE) && !n.matches(":disabled") && n.tabIndex >= -1) return n;
+  }
+  return null;
+}
+
+function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>): string {
+  const { el, x, y } = at;
+  const right = act.do === "click" && act.button === "right";
+  const times = act.do === "click" && act.count === 2 ? 2 : 1;
+  const button = right ? 2 : 0;
+  const buttons = right ? 2 : 1;
+  // the pointer arrives before it presses: a menu a script opens on hover opens on the way
+  fire(el, "pointerover", x, y);
+  fire(el, "pointerenter", x, y, { bubbles: false });
+  fire(el, "mouseover", x, y);
+  fire(el, "mouseenter", x, y, { bubbles: false });
+  fire(el, "pointermove", x, y);
+  fire(el, "mousemove", x, y);
+  for (let n = 1; n <= times; n++) {
+    const pointer = fire(el, "pointerdown", x, y, { button, buttons, detail: n });
+    const mouse = fire(el, "mousedown", x, y, { button, buttons, detail: n });
+    // a mousedown nobody cancelled moves the keyboard, as it does under a hand
+    if (pointer && mouse) {
+      const to = focusTarget(el);
+      if (to) to.focus({ preventScroll: true });
+      else if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body)
+        document.activeElement.blur();
+    }
+    fire(el, "pointerup", x, y, { button, detail: n });
+    fire(el, "mouseup", x, y, { button, detail: n });
+    if (right) fire(el, "contextmenu", x, y, { button: 2 });
+    else fire(el, "click", x, y, { detail: n });
+  }
+  if (times === 2) fire(el, "dblclick", x, y, { detail: 2 });
+  return `${right ? "right-clicked" : times === 2 ? "double-clicked" : "clicked"} ${describe(el)}`;
+}
+
+// ---- text ----
+
+/** the value setter of the element's own class: a framework that tracks a field's value (React)
+ * wraps the instance's, and a write through that one is a write it never hears of */
+function setValue(el: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): void {
+  const proto =
+    el instanceof HTMLTextAreaElement
+      ? HTMLTextAreaElement.prototype
+      : el instanceof HTMLSelectElement
+        ? HTMLSelectElement.prototype
+        : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
+}
+
+const TEXT_TYPES = new Set(["text", "search", "url", "tel", "email", "password", "number"]);
+const NO_VALUE_TYPES = new Set(["checkbox", "radio", "button", "submit", "reset", "file", "image", "hidden"]);
+type TextField = HTMLInputElement | HTMLTextAreaElement;
+const isTextField = (el: Element | null): el is TextField =>
+  el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && TEXT_TYPES.has(el.type));
+const isEditable = (el: Element | null): el is HTMLElement => el instanceof HTMLElement && el.isContentEditable;
+/** a field whose value is set whole, in its own format, where a person would use its picker */
+const isPicked = (el: Element | null): el is HTMLInputElement =>
+  el instanceof HTMLInputElement && !TEXT_TYPES.has(el.type) && !NO_VALUE_TYPES.has(el.type);
+
+const inputEvent = (type: "beforeinput" | "input", inputType: string, data: string | null) =>
+  new InputEvent(type, { inputType, data, bubbles: true, cancelable: type === "beforeinput", composed: true });
+
+/** the selection of a text field, or its end: an email or a number field has none to read */
+function caret(el: TextField): [number, number] {
+  try {
+    if (el.selectionStart !== null) return [el.selectionStart, el.selectionEnd ?? el.selectionStart];
+  } catch {
+    // a field type with no selection
+  }
+  return [el.value.length, el.value.length];
+}
+
+function splice(el: TextField, start: number, end: number, text: string, inputType: string): void {
+  setValue(el, el.value.slice(0, start) + text + el.value.slice(end));
+  try {
+    el.setSelectionRange(start + text.length, start + text.length);
+  } catch {
+    // a field type with no selection keeps its caret at the end
+  }
+  el.dispatchEvent(inputEvent("input", inputType, text || null));
+}
+
+/** the caret at the end of what a press focused, where the next character goes */
+function caretToEnd(el: Element | null): void {
+  if (isTextField(el)) {
+    try {
+      el.setSelectionRange(el.value.length, el.value.length);
+    } catch {
+      // no selection to place
+    }
+  } else if (isEditable(el)) {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    range.collapse(false);
+    const sel = getSelection();
+    sel?.removeAllRanges();
+    sel?.addRange(range);
+  }
+}
+
+/** the selection inside an editable element, or its end */
+function rangeIn(el: HTMLElement): Range {
+  const sel = getSelection();
+  const now = sel?.rangeCount ? sel.getRangeAt(0) : null;
+  if (now && el.contains(now.commonAncestorContainer)) return now;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(false);
+  return range;
+}
+
+/** Text into an editable element. The editing command goes through the page's own editor and
+ * fires the browser's own input events, so it is tried first; one engine refuses it in a frame
+ * that does not hold the keyboard, and there the events are sent by hand and the text put in at
+ * the selection unless the page's editor cancelled the first and did it itself. */
+function edit(el: HTMLElement, text: string, inputType = "insertText"): void {
+  if (text && document.execCommand(inputType === "insertText" ? "insertText" : "insertLineBreak", false, text)) return;
+  if (!text && document.execCommand("delete")) return;
+  if (!el.dispatchEvent(inputEvent("beforeinput", inputType, text || null))) return;
+  const range = rangeIn(el);
+  range.deleteContents();
+  if (text) {
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    range.setStartAfter(node);
+    range.collapse(true);
+  }
+  const sel = getSelection();
+  sel?.removeAllRanges();
+  sel?.addRange(range);
+  el.dispatchEvent(inputEvent("input", inputType, text || null));
+}
+
+/** one character into whatever holds the keyboard; false when that is no field */
+function insert(el: Element | null, text: string): boolean {
+  if (isTextField(el)) {
+    if (!el.dispatchEvent(inputEvent("beforeinput", "insertText", text))) return true;
+    splice(el, ...caret(el), text, "insertText");
+    return true;
+  }
+  if (isEditable(el)) {
+    edit(el, text, text === "\n" ? "insertLineBreak" : "insertText");
+    return true;
+  }
+  return false;
+}
+
+/** the option of a select a person typing `text` over it would land on */
+export function optionFor<T extends { label: string; value: string }>(options: readonly T[], text: string): T | null {
+  const want = text.trim().toLowerCase();
+  if (!want) return null;
+  const said = (o: T) => o.label.replace(/\s+/g, " ").trim().toLowerCase();
+  return (
+    options.find((o) => said(o) === want || o.value.toLowerCase() === want) ??
+    options.find((o) => said(o).startsWith(want)) ??
+    null
+  );
+}
+
+/** Why `text` cannot go into the field a press on `el` would focus, or null. Asked before the
+ * press: a select with no such option and a date in the wrong format are refused with the page
+ * untouched. The format is tried on a copy of the field that never joins the document. */
+function untypable(el: Element, text: string): string | null {
+  const field = focusTarget(el);
+  if (field instanceof HTMLSelectElement) {
+    const options = [...field.options];
+    const option = optionFor(options, text);
+    const offers = options
+      .slice(0, 8)
+      .map((o) => clip(o.label.trim(), 24))
+      .join(", ");
+    if (!option) return `${describe(field)} has no option ${JSON.stringify(clip(text, 40))}. It offers: ${offers}.`;
+    if (option.disabled) return `The option ${JSON.stringify(clip(option.label.trim(), 40))} is disabled.`;
+  }
+  if (isPicked(field)) {
+    const probe = field.cloneNode() as HTMLInputElement;
+    probe.value = text;
+    if (text && !probe.value) {
+      const like = {
+        date: "2026-12-14",
+        time: "14:30",
+        "datetime-local": "2026-12-14T14:30",
+        month: "2026-12",
+        week: "2026-W51",
+        color: "#ff8800",
+      }[field.type];
+      return `${describe(field)} takes its own format${like ? `, such as ${like}` : ""}.`;
+    }
+  }
+  return null;
+}
+
+/** the keyboard's own events for a field whose value is one thing chosen */
+function chosen(el: HTMLInputElement | HTMLSelectElement, value: string): void {
+  setValue(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
+  el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function type(act: Extract<PressAct, { do: "type" }>, at: Landing | null): string {
+  if (at) {
+    click(at, act);
+    caretToEnd(document.activeElement);
+  }
+  const field = document.activeElement;
+  if (field instanceof HTMLSelectElement) {
+    const option = optionFor([...field.options], act.text);
+    if (!option)
+      return `${describe(field)} has no option ${JSON.stringify(clip(act.text, 40))}, and nothing was chosen`;
+    chosen(field, option.value);
+    return `chose ${JSON.stringify(clip(option.label.trim(), 40))} in ${describe(field)}`;
+  }
+  if (isPicked(field)) {
+    chosen(field, act.text);
+    return `set ${describe(field)} to ${JSON.stringify(clip(field.value, 40))}`;
+  }
+  if (act.clear && isTextField(field)) splice(field, 0, field.value.length, "", "deleteContentBackward");
+  else if (act.clear && isEditable(field)) {
+    getSelection()?.selectAllChildren(field);
+    edit(field, "", "deleteContentBackward");
+  }
+  let keys = 0;
+  let typed = 0;
+  for (const ch of act.text) {
+    const to = keyTarget();
+    const key = ch === "\n" ? "Enter" : ch;
+    if (quiet(() => to.dispatchEvent(new KeyboardEvent("keydown", keyInit(key, NO_MODS))))) {
+      if (key === "Enter" && !(to instanceof HTMLTextAreaElement) && !isEditable(to)) enter(to);
+      else if (insert(to, ch)) typed++;
+    }
+    quiet(() => keyTarget().dispatchEvent(new KeyboardEvent("keyup", keyInit(key, NO_MODS))));
+    keys++;
+  }
+  const into = describe(keyTarget());
+  return typed > 0
+    ? `typed ${typed} characters into ${into}`
+    : `sent ${keys} characters as keys to ${into}, which is not a field: only the page's own key handlers read them`;
+}
+
+// ---- keys ----
+
+/** Run a key dispatch with the bridge's own key listeners standing down. They forward Escape and
+ * Toyon's chords to the shell for a hand at the keyboard, and stand down while this flag is set
+ * (it is how a shell framed as a preview keeps its keys); an agent's key is for the page alone.
+ * A dispatch is synchronous, so the flag is back before anything else can read it. */
+function quiet<T>(run: () => T): T {
+  const was = window.__toyonShell;
+  window.__toyonShell = true;
+  try {
+    return run();
+  } finally {
+    window.__toyonShell = was;
+  }
+}
+
+const keyTarget = (): Element => document.activeElement ?? document.body;
+
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  enter: "Enter",
+  return: "Enter",
+  escape: "Escape",
+  esc: "Escape",
+  tab: "Tab",
+  space: " ",
+  backspace: "Backspace",
+  delete: "Delete",
+  arrowup: "ArrowUp",
+  arrowdown: "ArrowDown",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  up: "ArrowUp",
+  down: "ArrowDown",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+  home: "Home",
+  end: "End",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+};
+const MOD_NAMES: Readonly<Record<string, keyof Mods>> = {
+  shift: "shiftKey",
+  control: "ctrlKey",
+  ctrl: "ctrlKey",
+  alt: "altKey",
+  option: "altKey",
+  meta: "metaKey",
+  cmd: "metaKey",
+  command: "metaKey",
+};
+const KEY_CODES: Readonly<Record<string, number>> = {
+  Enter: 13,
+  Escape: 27,
+  Tab: 9,
+  Backspace: 8,
+  Delete: 46,
+  " ": 32,
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+  Home: 36,
+  End: 35,
+  PageUp: 33,
+  PageDown: 34,
+};
+
+/** A key as the agent wrote it (`Enter`, `a`, `Shift+Tab`, `Control+k`), as the event's own `key`
+ * and modifiers; or the sentence that refuses it. */
+export function parseKey(written: string): { key: string; mods: Mods } | string {
+  // the key itself may be a plus: `+`, `Shift++`
+  const plus = written.endsWith("+");
+  const head = plus ? written.slice(0, -1).replace(/\+$/, "") : written;
+  const parts = head ? head.split("+") : [];
+  const name = plus ? "+" : (parts.pop() ?? "");
+  const mods = { ...NO_MODS };
+  for (const p of parts) {
+    const mod = MOD_NAMES[p.trim().toLowerCase()];
+    if (!mod) return `${JSON.stringify(clip(p, 20))} is not a modifier: Shift, Control, Alt or Meta.`;
+    mods[mod] = true;
+  }
+  const known = KEY_NAMES[name.trim().toLowerCase()];
+  if (known) return { key: known, mods };
+  // one character, counted as the person sees it
+  if ([...name].length === 1) return { key: mods.shiftKey ? name.toUpperCase() : name, mods };
+  // a name the event spec spells this way (F5, MediaPlayPause): passed through as written
+  if (/^[A-Z][A-Za-z0-9]{1,24}$/.test(name)) return { key: name, mods };
+  return `${JSON.stringify(clip(name, 20))} is not a key: use one character, or a name such as Enter, Escape, Tab or ArrowLeft.`;
+}
+
+function keyInit(key: string, mods: Mods): KeyboardEventInit {
+  const code =
+    key.length === 1
+      ? /[a-z]/i.test(key)
+        ? `Key${key.toUpperCase()}`
+        : /\d/.test(key)
+          ? `Digit${key}`
+          : key === " "
+            ? "Space"
+            : ""
+      : key;
+  // the legacy numbers, which older handlers still read
+  const keyCode = KEY_CODES[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
+  return { key, code, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true, view: window, ...mods };
+}
+
+/** what Enter does where no handler took it; the words that say so, or none */
+function enter(el: Element): string {
+  if (el instanceof HTMLInputElement && !NO_VALUE_TYPES.has(el.type)) {
+    const form = el.form;
+    if (!form) return "";
+    const submit = form.querySelector<HTMLElement>(
+      "button:not([type]),button[type=submit],input[type=submit],input[type=image]",
+    );
+    // the form's own button submits it, so its name and value go along; a disabled one submits nothing
+    if (submit?.matches(":disabled")) return "";
+    form.requestSubmit(submit);
+    return ", which submitted its form";
+  }
+  if (
+    el instanceof HTMLElement &&
+    el.matches("button,a[href],summary,input[type=button],input[type=submit],input[type=reset]")
+  ) {
+    if (unpressable(el)) return "";
+    el.click();
+    return ", which pressed it";
+  }
+  if (el instanceof HTMLTextAreaElement || isEditable(el)) insert(el, "\n");
+  return "";
+}
+
+function tab(back: boolean): string {
+  const all = [...document.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
+    (n) => !n.matches(":disabled") && n.tabIndex >= 0 && n.getClientRects().length > 0,
+  );
+  if (all.length === 0) return "";
+  const from = document.activeElement instanceof HTMLElement ? all.indexOf(document.activeElement) : -1;
+  const next = all[(from + (back ? -1 : 1) + all.length) % all.length] ?? all[0]!;
+  next.focus();
+  return `, which moved the keyboard to ${describe(next)}`;
+}
+
+function dismiss(): string {
+  const dialog = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")]
+    .filter((d) => d.matches(":modal"))
+    .pop();
+  if (dialog) {
+    if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
+    return ", which closed the dialog";
+  }
+  const popover = [...document.querySelectorAll<HTMLElement>("[popover]")]
+    .filter((p) => p.popover === "auto" && p.matches(":popover-open"))
+    .pop();
+  if (popover) {
+    popover.hidePopover();
+    return ", which closed the popover";
+  }
+  return "";
+}
+
+function backspace(el: Element): void {
+  if (isTextField(el)) {
+    const [start, end] = caret(el);
+    if (!el.dispatchEvent(inputEvent("beforeinput", "deleteContentBackward", null))) return;
+    splice(el, start === end ? Math.max(0, start - 1) : start, end, "", "deleteContentBackward");
+  } else if (isEditable(el)) {
+    const range = rangeIn(el);
+    if (range.collapsed) getSelection()?.modify("extend", "backward", "character");
+    edit(el, "", "deleteContentBackward");
+  }
+}
+
+const SPACE_PRESSES = "button,summary,input[type=checkbox],input[type=radio],input[type=button],input[type=submit]";
+
+async function key(act: Extract<PressAct, { do: "key" }>): Promise<Pressed> {
+  const parsed = parseKey(act.key);
+  if (typeof parsed === "string") return { refused: parsed };
+  const { key: k, mods } = parsed;
+  const target = keyTarget();
+  // the chords the bridge takes from a hand before the page sees them are not the page's from an
+  // agent either: it would be told a key was pressed that never reaches it from a person
+  const chord = matchChord({ key: k, code: keyInit(k, mods).code, ...mods }, { guest: true });
+  if (chord && !(chordOf(chord.id).textKeeps && isTyping(target))) {
+    return { refused: `${clip(act.key, 40)} is one of Toyon's own keys and never reaches the page.` };
+  }
+  const hold = Math.min(Math.max(act.hold ?? 0, 0), PRESS_HOLD_MAX_MS);
+  const went = quiet(() => target.dispatchEvent(new KeyboardEvent("keydown", keyInit(k, mods))));
+  const plain = !mods.altKey && !mods.ctrlKey && !mods.metaKey;
+  let also = "";
+  if (went && plain) {
+    if (k === "Enter") also = enter(target);
+    else if (k === "Tab") also = tab(mods.shiftKey);
+    else if (k === "Escape") also = dismiss();
+    else if (k === "Backspace") backspace(target);
+    else if ([...k].length === 1 && !target.matches(SPACE_PRESSES)) insert(target, k);
+  }
+  if (hold) await sleep(hold);
+  const up = keyTarget();
+  quiet(() => (up.isConnected ? up : document.body).dispatchEvent(new KeyboardEvent("keyup", keyInit(k, mods))));
+  // a button is pressed by Space as the key comes up
+  if (
+    went &&
+    plain &&
+    k === " " &&
+    target instanceof HTMLElement &&
+    target.matches(SPACE_PRESSES) &&
+    !unpressable(target)
+  ) {
+    target.click();
+    also = ", which pressed it";
+  }
+  const held = hold ? ` for ${hold} ms` : "";
+  return {
+    did: clip(`pressed ${act.key}${held} on ${describe(target)}${also}${went ? "" : " (the page handled it)"}`),
+  };
+}
+
+// ---- scroll ----
+
+/** the nearest box around `el` that scrolls the way asked, or the page */
+function scroller(el: Element, dx: number, dy: number): Element {
+  for (let n: Element | null = el; n && n !== document.documentElement && n !== document.body; n = n.parentElement) {
+    const cs = getComputedStyle(n);
+    const down = dy !== 0 && /auto|scroll/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1;
+    const across = dx !== 0 && /auto|scroll/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 1;
+    if (down || across) return n;
+  }
+  return document.scrollingElement ?? document.documentElement;
+}
+
+function scroll(act: Extract<PressAct, { do: "scroll" }>, at: Landing): string {
+  const [dx, dy] = act.by;
+  const wheel = new WheelEvent("wheel", {
+    deltaX: dx,
+    deltaY: dy,
+    deltaMode: 0,
+    clientX: at.x,
+    clientY: at.y,
+    bubbles: true,
+    cancelable: true,
+    composed: true,
+    view: window,
+  });
+  // a page that reads the wheel itself (a map, a canvas) has scrolled in its own way
+  if (!at.el.dispatchEvent(wheel)) return `sent a wheel of ${dx}, ${dy} to ${describe(at.el)}, and the page handled it`;
+  const box = scroller(at.el, dx, dy);
+  const was = [box.scrollLeft, box.scrollTop];
+  box.scrollBy({ left: dx, top: dy, behavior: "instant" });
+  const went = [Math.round(box.scrollLeft - was[0]!), Math.round(box.scrollTop - was[1]!)];
+  if (!went[0] && !went[1]) return `nothing under ${describe(at.el)} scrolls that way`;
+  return `scrolled ${box === document.scrollingElement ? "the page" : describe(box)} by ${went[0]}, ${went[1]}`;
+}
+
+/** how long a page waits to be laid out before a press is refused */
+const LAID_OUT_MAX_MS = 1500;
+
+/** The page once it is laid out. A frame put up unseen for the press was not displayed a moment
+ * ago, and the browser lays nothing out in a frame that is not: its viewport keeps the size it
+ * last had while every element in it measures nothing. Being displayed again crosses to this
+ * process on its own time, and a press before it does would find the whole page hidden. By the
+ * clock, since a frame nobody sees may get no frame callbacks. */
+async function laidOut(): Promise<boolean> {
+  const root = document.documentElement;
+  const from = performance.now();
+  while (!(root.clientWidth && root.clientHeight && root.getBoundingClientRect().width)) {
+    if (performance.now() - from > LAID_OUT_MAX_MS) return false;
+    await sleep(20);
+  }
+  return true;
+}
+
+/** One press. Never rejects: a throw from the page's own handlers is part of what happened. */
+export async function press(act: PressAct, seen?: Seen): Promise<Pressed> {
+  if (!(await laidOut())) return { refused: "the page is not laid out in this tab, so nothing on it can be pressed" };
+  if (seen && moved(seen)) return { refused: PRESS_MOVED, moved: true };
+  if (act.do === "key") return key(act);
+  // typed with no target, the text goes where the keyboard is and nothing is pressed first
+  const aimed = act.at !== undefined || act.on !== undefined;
+  const at = aimed || act.do !== "type" ? land(act) : null;
+  if (typeof at === "string") return { refused: clip(at) };
+  if (at && act.do !== "scroll") {
+    const why = unpressable(at.el) ?? (act.do === "type" ? untypable(at.el, act.text) : null);
+    if (why) return { refused: clip(why) };
+  }
+  const where: Pt | undefined = at && aimed ? [Math.round(at.x), Math.round(at.y)] : undefined;
+  try {
+    const did = act.do === "click" ? click(at!, act) : act.do === "type" ? type(act, at) : scroll(act, at!);
+    return { did: clip(did), ...(where ? { at: where } : {}) };
+  } catch (e) {
+    // a handler of the page threw into the dispatch: the press went out, and this is what it met
+    const threw = String((e as Error)?.message ?? e);
+    return {
+      did: clip(`pressed ${describe(at?.el ?? null)}, and the page threw: ${threw}`),
+      ...(where ? { at: where } : {}),
+    };
+  }
+}

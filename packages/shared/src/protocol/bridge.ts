@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { ATTACHMENT_LIMITS } from "../attachment.ts";
+import { PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
 
 declare global {
@@ -44,6 +45,11 @@ export type ShellToBridgeMsg =
    * `outline`, a selector, the answer says where the one element it names stands in the picture.
    * The answer is a `shot` carrying the same `id`. */
   | { type: "shot"; id: number; full?: boolean; settle?: boolean; width?: number; outline?: string }
+  /** A press on the page, for its worktree's agent: the act, with any point in the frame's own
+   * CSS pixels. With `seen`, the view the point was read off: the page presses only while it is
+   * still that view. The answer is a `pressed` carrying the same `id`, and is the only one: a
+   * press is never asked twice. */
+  | { type: "press"; id: number; act: PressAct; seen?: Seen }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }
@@ -161,8 +167,23 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
      * in CSS pixels. Absent when the selector named no element, or more than one, or one that is
      * not in the picture. */
     box: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
+    /** the view the picture shows (`Seen`), which a point read off the picture is good for.
+     * Absent from a picture of the whole document, which shows no view. */
+    seen: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()]).optional(),
     warnings: z.array(z.string().max(60)).max(24),
     error: z.string().max(200).optional(),
+  }),
+  /** The answer to `press`. `did` says what was pressed and what was under it. `refused` says why
+   * nothing was, decided before any event went to the page; with `moved` the reason is that the
+   * page is no longer the view the point was read off. `at` is where it landed in the frame's
+   * viewport. Bounded, since the page is untrusted. */
+  z.object({
+    type: z.literal("pressed"),
+    id: z.number(),
+    did: z.string().max(PRESS_SAID_MAX).optional(),
+    refused: z.string().max(PRESS_SAID_MAX).optional(),
+    moved: z.boolean().optional(),
+    at: z.tuple([z.number(), z.number()]).optional(),
   }),
   z.object({
     type: z.literal("highlight-miss"),

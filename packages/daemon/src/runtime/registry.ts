@@ -142,6 +142,9 @@ export interface RuntimeDeps {
   /** what a yes to a plan will do with the pieces list beside it, in the agent's words
    * (HandoffService.says); absent in tests with no handoff service */
   handoffSays?: (worktreeId: string, listId: string) => string | undefined;
+  /** the person said yes on a card to a press the agent asked for in ask mode (PressTool.grant);
+   * absent in tests with no press tool */
+  pressGranted?: (worktreeId: string, input: unknown) => void;
   /** whether a worktree's own work is done, so a landing elsewhere starts no turn there
    * (HandoffService.atRest); absent in tests with no handoff service */
   atRest?: (worktreeId: string) => boolean;
@@ -388,6 +391,7 @@ function defaultAgent(
     onHandoff: (id, approved) => d.hub.emit("handoffDecided", wt.id, id, approved),
     // a question the hub cannot carry an answer to: read off the service at call time
     handoffSays: (id) => d.handoffSays?.(wt.id, id),
+    onPressGranted: (input) => d.pressGranted?.(wt.id, input),
     atRest: () => d.atRest?.(wt.id) ?? false,
     onPlanUnsplit: (markdown, planPath) => d.hub.emit("planUnsplit", wt.id, markdown, planPath),
     // the briefs as a file for the card's section; the record's own plan stays the agent's plan

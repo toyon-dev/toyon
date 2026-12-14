@@ -21,6 +21,7 @@ export * from "./output.ts";
 export * from "./paste.ts";
 export * from "./pieceDoc.ts";
 export * from "./ports.ts";
+export * from "./press.ts";
 export * from "./project.ts";
 export * from "./protocol/bridge.ts";
 export * from "./protocol/events.ts";

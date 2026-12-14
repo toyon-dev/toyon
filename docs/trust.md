@@ -89,7 +89,7 @@ The rules match the text of the command. A command written differently could get
 
 ## Tools Toyon gives agents
 
-Toyon gives each agent six tools over MCP: `worktrees`, `handoff`, `own`, `stop`, `restart` and `screenshot`. What they do is in [agents.md](agents.md). This section covers who can call them and what they are limited to.
+Toyon gives each agent seven tools over MCP: `worktrees`, `handoff`, `own`, `stop`, `restart`, `screenshot` and `press`. What they do is in [agents.md](agents.md). This section covers who can call them and what they are limited to.
 
 Access:
 
@@ -107,12 +107,45 @@ Limits:
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
 - `restart` restarts a run command of the calling chat's copy, or starts that copy's commands when they are not running. It runs only commands the settings file names, and never a shared command on main. It changes no files. It is refused in plan mode, and in a new project with no settings file yet.
 - `screenshot` gives the agent a picture of its chat's preview as it is in your browser, with what you typed into the page. The agent can call it at any time, and each call is a row in the chat with the picture under it. It can open another page of the same preview first. It changes no files, and it cannot take a picture of anything outside the preview.
+- `press` clicks, types and scrolls in the calling chat's preview. See below.
+
+### What `press` can do
+
+`press` is the one tool that acts on a page.
+
+Reach:
+
+- It acts in the calling chat's preview only, on pages that Toyon's proxy served.
+- It cannot press in another chat's preview, in Toyon's window, or inside a frame from another site.
+- It opens no address. It uses the page's own controls.
+- It acts with the page's session: its cookies and the accounts the app is signed in to. The page already runs the code the agent writes, with the same session.
+
+What the browser refuses:
+
+- The browser treats a press as a script. A file chooser, a new tab, a clipboard write, fullscreen, pointer lock, a payment sheet and a passkey prompt need your own click.
+- For about 5 seconds after you click in the preview, a script on the page can use your click to open a new tab or a file chooser. This is true of any page.
+- `press` refuses file fields and download links at all times.
+
+Limits:
+
+- It is refused in plan mode.
+- In ask mode each press is a card that shows what will be pressed. Toyon refuses a press with no approved card, whatever the agent's own settings allow.
+- It is refused while a command of the copy is pointed at a remote with the chip under the chat box.
+- In sandbox and auto mode there is no card. Each press is a row in the chat, with the element that was pressed and a picture of the page after it.
+- One call is one press. Typed text is 2,000 characters at most. Presses run one at a time, in one tab.
+- To turn it off on a machine, set `press` to `false` in the [policy file](policy.md).
+
+Not covered:
+
+- Toyon knows a remote only by its chip. If the app's own configuration names a real backend, `press` acts on it.
+- A command that the copy reaches on main is shared by every chat of the project.
+- Any process that can read the agent's process arguments can call the tools, `press` included.
 
 ## Managed machines
 
 A company can turn parts of Toyon off for everyone on a machine with a root-owned policy file, pushed over MDM. See [policy.md](policy.md).
 
-- It can turn off: updates, `toyon deploy`, remote access (or allow Tailscale only), individual agents, custom agents, the port-80 listener, and the personal Claude plan sign-in.
+- It can turn off: updates, `toyon deploy`, remote access (or allow Tailscale only), individual agents, custom agents, the port-80 listener, the personal Claude plan sign-in, and the `press` tool.
 - The user of the machine cannot change it.
 - If the file cannot be read, everything it controls is turned off.
 - `toyon doctor` shows the active policy and which file it came from.

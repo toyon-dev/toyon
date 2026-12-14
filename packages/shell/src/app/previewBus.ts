@@ -1,7 +1,7 @@
-import type { PickedElement, PickVerb, ShellToBridgeMsg } from "@toyon/shared";
+import type { PickedElement, PickVerb, PressAct, Seen, ShellToBridgeMsg } from "@toyon/shared";
 import type { Store } from "../state/context.tsx";
 import type { Action, MarkMode } from "../state/store.ts";
-import type { Drawn, Shot } from "../surfaces/center/asks.ts";
+import { type Drawn, type Pressed, PressMissed, type Shot } from "../surfaces/center/asks.ts";
 import { NO_FRAMES } from "../surfaces/center/hold.ts";
 
 /** Posts typed commands into preview iframes. Center registers the implementations once it owns
@@ -19,6 +19,11 @@ export const previewBus = {
    * element stands in the picture when the page finds exactly one. Rejects when the page draws
    * none. */
   shot: (_id: string, _how?: Shot): Promise<Drawn> => Promise.reject(new Error("no preview on screen")),
+  /** a press on a preview's page for its agent, once: what the page said it did or why it did
+   * nothing. With `seen`, only while the page is still the view a point was read off. Rejects
+   * with a `PressMissed` when the page said nothing. */
+  press: (_id: string, _act: PressAct, _seen?: Seen): Promise<Pressed> =>
+    Promise.reject(new PressMissed("none", NO_FRAMES)),
   /** the worktree whose page is on screen in the centre of the machine holding `store`, or null:
    * nothing of Toyon's own stands over it and its frame has painted */
   shown: (_store: Store): string | null => null,

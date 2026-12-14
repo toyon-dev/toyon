@@ -363,6 +363,17 @@ describe("policy.decide, Toyon's own tool", () => {
     }
   });
 
+  test("a press is a card in ask mode and allowed in the others, where the tool itself decides", () => {
+    const call = req({ kind: "other", name: "mcp__toyon__press", rawInput: { do: "click", on: "#save" } });
+    expect(decide(call, bounds, wt, "ask").kind).toBe("prompt");
+    expect(decide(call, bounds, wt, "ask", "adapter-sandbox").kind).toBe("prompt");
+    // plan mode's refusal is the tool's own, in words the agent reads; a card would offer a yes
+    for (const mode of ["sandbox", "auto", "plan"] as const) expect(decide(call, bounds, wt, mode).kind).toBe("allow");
+    // the picture beside it reads and does nothing: never a card
+    const look = req({ kind: "other", name: "mcp__toyon__screenshot", rawInput: {} });
+    expect(decide(look, bounds, wt, "ask").kind).toBe("allow");
+  });
+
   test("the tool is known under every spelling an adapter gives it", () => {
     const input = { pieces: [] };
     expect(decide(req({ kind: "other", name: "toyon/handoff", rawInput: input }), bounds, wt).kind).toBe("allow");

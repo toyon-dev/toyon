@@ -12,12 +12,13 @@
 
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { PREVIEW_PATH, PREVIEW_PATH_MAX, SHOT_TOOL, type ShotAsk } from "@toyon/shared";
+import { PREVIEW_PATH, PREVIEW_PATH_MAX, type Seen, SHOT_TOOL, type ShotAsk } from "@toyon/shared";
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { UploadStore } from "../agent/uploads.ts";
 import type { Hub, ShotAudience } from "../core/hub.ts";
 import { log } from "../core/log.ts";
 import { readStill, type StillSource } from "./still.ts";
+import type { Views } from "./views.ts";
 
 export interface ShotDeps {
   /** `shotAsk` is heard by whoever holds the tabs, which sends the ask and says how many took it */
@@ -28,6 +29,8 @@ export interface ShotDeps {
   /** where the preview command's own still is: null when it names none, `down` when it names one
    * and is not running */
   still: (worktreeId: string) => StillSource | "down" | null;
+  /** where the last picture given of each worktree is kept, for a press to read a point off */
+  views?: Views;
   /** the fetch of a still; the real one when absent */
   readStill?: typeof readStill;
   /** how long the tabs have to answer */
@@ -42,6 +45,8 @@ export interface ShotTaken {
   width: number;
   height: number;
   leftOut: string[];
+  /** the view it showed, when it is of the part on screen as the person has it */
+  seen?: Seen;
 }
 
 /** A tab draws within ten seconds or gives up, after up to eight waiting on a frame it had to
@@ -60,7 +65,8 @@ const NO_ANSWER = "The Toyon tab that was asked did not answer in time, so there
 
 const refused = (text: string): McpToolResult => ({ text, isError: true });
 
-type Drawn = { bytes: Buffer; mimeType: string; taken: ShotTaken } | { failed: string };
+/** a picture a tab drew, with the socket of that tab as an identity; or why none came */
+export type Drawn = { bytes: Buffer; mimeType: string; taken: ShotTaken; tab?: object } | { failed: string };
 
 interface Pending {
   /** the tabs still to answer; the ask fails once every one of them has said it drew nothing */
@@ -120,6 +126,7 @@ export class ShotTool implements ToolProvider {
         continue;
       }
       const { taken } = drawn;
+      this.note(worktreeId, drawn);
       const what = `${asked.full ? "The whole page" : "The part on screen"}${asked.width ? `, laid out ${asked.width} wide,` : ""}`;
       const left = taken.leftOut.length
         ? ` Not in the picture: ${taken.leftOut.join(", ")}. That is what the page could not draw of itself, and no fault in the page.`
@@ -179,6 +186,8 @@ export class ShotTool implements ToolProvider {
     }
     const still = await (this.d.readStill ?? readStill)(src);
     if ("failed" in still) return refused(`${lead} The command's own still did not come either: ${still.failed}`);
+    // the agent's latest picture is the program's screen now, which no page's point maps onto
+    this.d.views?.note(worktreeId, null);
     const unused = (["path", "full", "width"] as const).filter((k) => asked[k] !== undefined);
     const said = unused.length
       ? ` ${unused.map((k) => `\`${k}\``).join(" and ")} ${unused.length > 1 ? "do" : "does"} not apply to a still.`
@@ -189,10 +198,41 @@ export class ShotTool implements ToolProvider {
     };
   }
 
+  /** The picture a worktree's agent now has, kept for a press: with the view it showed when it
+   * is of the part on screen, and as none when it is not. */
+  note(worktreeId: string, drawn: Extract<Drawn, { taken: ShotTaken }>): void {
+    const { taken, tab } = drawn;
+    this.d.views?.note(
+      worktreeId,
+      taken.seen && tab ? { width: taken.width, height: taken.height, seen: taken.seen, page: taken.page, tab } : null,
+    );
+  }
+
+  /** A picture that will come under `ask` with nobody here having asked for it: a tab sends one
+   * after a press, the way it answers a `shot-ask`. Settles with it, or with why none came. */
+  expect(ask: string, waitMs: number = this.d.waitMs ?? WAIT_MS): Promise<Drawn> {
+    return new Promise<Drawn>((resolve) => {
+      const late = setTimeout(() => this.pending.get(ask)?.settle({ failed: NO_ANSWER }), waitMs);
+      this.pending.set(ask, {
+        left: 1,
+        settle: (d) => {
+          clearTimeout(late);
+          this.pending.delete(ask);
+          resolve(d);
+        },
+      });
+    });
+  }
+
+  /** nobody is waiting on that ask's picture any more; one that still comes is let go of */
+  drop(ask: string): void {
+    this.pending.get(ask)?.settle({ failed: NO_ANSWER });
+  }
+
   /** A tab drew the picture and uploaded it. The first one in is the answer; a second tab's, or
    * one that comes after the wait ran out, is let go of. The upload was never a chip's: it is
-   * held for the read and dropped with the release. */
-  async taken(taken: ShotTaken): Promise<void> {
+   * held for the read and dropped with the release. `tab` is the socket it came in on. */
+  async taken(taken: ShotTaken, tab?: object): Promise<void> {
     const waiting = this.pending.get(taken.ask);
     // this answer is the one from here on: another tab saying it drew nothing must not end the
     // ask while the bytes are read
@@ -209,7 +249,7 @@ export class ShotTool implements ToolProvider {
       const path = this.d.uploads.path(taken.upload);
       const mimeType = this.d.uploads.imageType(taken.upload);
       if (!path || !mimeType) return waiting.settle({ failed: "The picture was drawn and did not reach Toyon." });
-      waiting.settle({ bytes: await readFile(path), mimeType, taken });
+      waiting.settle({ bytes: await readFile(path), mimeType, taken, ...(tab ? { tab } : {}) });
     } catch (e) {
       log.warn("shot", "could not read a picture's upload", e);
       waiting?.settle({ failed: "The picture was drawn and could not be read." });

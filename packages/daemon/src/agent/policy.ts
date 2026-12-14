@@ -27,7 +27,7 @@ import type {
   RequestPermissionRequest,
   RequestPermissionResponse,
 } from "@agentclientprotocol/sdk/unstable";
-import { DEFAULT_PERMISSION_MODE, type PermissionMode } from "@toyon/shared";
+import { DEFAULT_PERMISSION_MODE, type PermissionMode, PRESS_TOOL } from "@toyon/shared";
 import { toyonTool } from "./acp/map.ts";
 import { canonical, within } from "./bounds.ts";
 import type { Confinement } from "./registry.ts";
@@ -143,8 +143,12 @@ export function decide(
   // Toyon's own tools write nothing through the file tools, and their arguments are the daemon's
   // to check when the call lands. What handoff proposes is the person's to decide on its own
   // card, so a permission card in front of it would be two gates for one decision. Allowed in
-  // every mode.
-  if (toyonTool(req.toolCall) !== null) return { kind: "allow" };
+  // every mode, but for a press in ask mode: it does to the preview what a hand would, and ask
+  // mode's word is that a person reads each act first. The tool holds the same line when the
+  // call lands, so an agent that never asks here gets a refusal, not a press.
+  const own = toyonTool(req.toolCall);
+  if (own === PRESS_TOOL && mode === "ask") return { kind: "prompt" };
+  if (own !== null) return { kind: "allow" };
   // in ask, what is inside the bounds is still a person's call; the bounds are checked first so an
   // outside write is a refusal with a reason, never a card offering to allow it
   const asks = mode === "ask" || mode === "plan";

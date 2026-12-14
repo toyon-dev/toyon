@@ -88,4 +88,32 @@ describe("bridge messages", () => {
     expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, warnings: Array(25).fill("x") })).toBeNull();
     expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, warnings: [], error: "x".repeat(201) })).toBeNull();
   });
+
+  test("a picture of the part on screen may say the view it shows", () => {
+    const blob = new Blob(["png"], { type: "image/png" });
+    const seen: [number, number, number, number, number] = [700, 450, 0, 120, 1765670000000];
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, warnings: [], seen })).toEqual({
+      type: "shot",
+      id: 4,
+      blob,
+      warnings: [],
+      seen,
+    });
+    expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, warnings: [], seen: [700, 450] })).toBeNull();
+  });
+
+  test("a press's answer is one bounded sentence: what it did, or why it did nothing", () => {
+    expect(
+      parseBridgeMsg({ __toyon: true, type: "pressed", id: 7, did: "clicked <button#save>", at: [51, 25] }),
+    ).toEqual({ type: "pressed", id: 7, did: "clicked <button#save>", at: [51, 25] });
+    expect(parseBridgeMsg({ __toyon: true, type: "pressed", id: 7, refused: "it moved", moved: true })).toEqual({
+      type: "pressed",
+      id: 7,
+      refused: "it moved",
+      moved: true,
+    });
+    // a sentence over the bound is no answer at all, which is why the page cuts its own
+    expect(parseBridgeMsg({ __toyon: true, type: "pressed", id: 7, did: "x".repeat(301) })).toBeNull();
+    expect(parseBridgeMsg({ __toyon: true, type: "pressed", id: 7, did: "ok", at: [1] })).toBeNull();
+  });
 });

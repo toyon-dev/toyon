@@ -5,7 +5,7 @@
 // chip's image does, and the answer names the upload. A tab that cannot draw says why in words
 // the agent reads, since a tool that fails without a reason is one an agent calls again.
 
-import type { ClientMsg, ServerMsg, Uploaded } from "@toyon/shared";
+import type { ClientMsg, Seen, ServerMsg, Uploaded } from "@toyon/shared";
 import { previewBus } from "../../app/previewBus.ts";
 import type { Store } from "../../state/context.tsx";
 import { type DaemonSocket, uploadAttachment } from "../../ws.ts";
@@ -24,7 +24,7 @@ export interface ShotDeps {
   /** the page a preview is on: its path, query and hash */
   page: (id: string) => string;
   go: (id: string, path: string) => Promise<void>;
-  shot: (id: string, how: Shot) => Promise<{ blob: Blob; warnings: string[] }>;
+  shot: (id: string, how: Shot) => Promise<{ blob: Blob; warnings: string[]; seen?: Seen }>;
   /** the picture within the bounds an image is sent under */
   prepare: (file: File) => Promise<PreparedImage>;
   upload: (blob: Blob) => Promise<Uploaded | string | null>;
@@ -64,6 +64,8 @@ export async function answerShot(d: ShotDeps, msg: ShotAskMsg): Promise<void> {
       width: image.width,
       height: image.height,
       leftOut: leftOutParts(shot.warnings),
+      // the view it showed, for a point the agent reads off it and asks to have pressed
+      ...(shot.seen ? { seen: shot.seen } : {}),
     });
   } catch (e) {
     fail(`There is no picture: ${(e as Error)?.message || "the page did not draw one"}.`.slice(0, 200));

@@ -138,6 +138,17 @@ describe("describeManaged", () => {
       "toyon.localhost listener off",
       "plan sign-in off",
       "reviewer off",
+      "press off",
     ]);
+  });
+
+  test("the press tool is on unless a file turns it off, and off when a file cannot be read", () => {
+    expect(resolveManaged([json("{}")]).policy.press).toBe(true);
+    expect(resolveManaged([json('{ "press": false }')]).policy.press).toBe(false);
+    // the stricter of two sources
+    expect(resolveManaged([json('{ "press": true }', "/a"), json('{ "press": false }', "/b")]).policy.press).toBe(
+      false,
+    );
+    expect(resolveManaged([json("{ not json")]).policy.press).toBe(false);
   });
 });

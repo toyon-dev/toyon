@@ -664,7 +664,8 @@ window.addEventListener("message", (e) => {
     case "pick-cancel":
       stopPicking();
       break;
-    case "shot": {
+    case "shot":
+    case "press": {
       // The renderer is a bundle of its own (shot.ts), fetched the first time it is asked for.
       // One that never arrives is not reported: the shell stops waiting on its own, and the
       // words for it would cost this bundle more than the case is worth.

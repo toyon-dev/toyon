@@ -28,7 +28,7 @@
       border-top: 0;
     }
   }
-  /* The top bar in zen is topbar.css's: hidden there, except in the installed app, where it is the
+  /* The top bar in zen is topbar.css's: hidden there, except in a title strip, where it is the
      window's own title bar and keeps the page's address, or the file's head, and the way out. */
 
   /* The row fits the window it is in, not the one its widths were dragged in: the installed app

@@ -153,11 +153,7 @@ function layToyon(r: ResourceRoots): void {
   const dist = join(r.root, "packages", "cli", "dist");
   if (!existsSync(join(dist, "daemon.js"))) fail("nothing is packed: run `bun scripts/pack.ts` first");
   const toyon = join(r.out, "toyon");
-  cpSync(dist, join(toyon, "dist"), {
-    recursive: true,
-    // the hidden helper's executable is the npm package's; the app is its own executable
-    filter: (src) => !src.endsWith("/helper-stub"),
-  });
+  cpSync(dist, join(toyon, "dist"), { recursive: true });
   const manifest = { name: "toyon", version: cli.version, private: true, type: "module" };
   writeFileSync(join(toyon, "package.json"), `${JSON.stringify(manifest, null, 2)}\n`);
 }

@@ -48,7 +48,7 @@ toyon ~/projects/app
 ```
 
 - `toyon .` opens the current folder, and `toyon --help` lists every command.
-- Toyon opens in a browser tab. To install it as an app, press the install button in the top bar. This works in Chrome, Arc, Brave and Edge. After that, `toyon .` opens the app.
+- `toyon` opens the Mac app when it is installed. Otherwise it opens a browser tab.
 - The Mac app and a global install update themselves. To disable updates, use `TOYON_UPDATES=off`.
 - If you started with npx, Toyon offers the global install above the chat box.
 - Run `toyon` outside a project to start a new one. Describe it in a sentence, or paste a git URL into the project picker to clone it.

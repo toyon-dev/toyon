@@ -34,7 +34,7 @@ import {
 } from "../state/store.ts";
 import { viewedStep } from "../state/viewed.ts";
 import { paneStreams } from "../surfaces/terminal/termTabs.ts";
-import { isInstalledApp } from "../surfaces/util.ts";
+import { ownWindow } from "../surfaces/util.ts";
 import { type PaneKind, paneInHand } from "../ui/Pane.tsx";
 import { inMacApp } from "./macApp.ts";
 import { previewBus, togglePick } from "./previewBus.ts";
@@ -161,9 +161,10 @@ export function useChords() {
       // a panel's chord shuts the panel when it is on screen, and zen on a file has none on
       // screen: there the chord always asks for the panel, with the keyboard in it
       const up = (open: boolean) => open && !onFile;
-      // ⌘W is only ever swallowed in an installed app, where it would close the window. A browser
-      // tab takes it before the page sees it, and one that hands it over is asking about the tab.
-      if (chord?.id === "close" && !isInstalledApp()) return;
+      // ⌘W is only ever swallowed in a window of the shell's own (the Mac app, a standalone page),
+      // where it would close the window. A browser tab takes it before the page sees it, and one
+      // that hands it over is asking about the tab.
+      if (chord?.id === "close" && !ownWindow()) return;
       // ⌘D and ⌘G are Monaco's (add cursor, find next) while it has the keyboard: a hand fixing a
       // line reaches for both, and taking ⌘D made a design scan out of a second cursor. Everything
       // else is the same chord wherever the hand is: Editor.tsx unbinds Monaco's own keys for ⌘E,

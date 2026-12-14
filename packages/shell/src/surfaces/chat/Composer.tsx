@@ -31,7 +31,6 @@ import {
 import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { clipboardOfferDone, useCopied } from "../../app/clipboardOffer.ts";
 import { globalOfferDue } from "../../app/globalInstall.ts";
-import { installOfferDone, installOfferDue, useInstallOffered, useInstallPrompt } from "../../app/installOffer.ts";
 import { toggleMark } from "../../app/previewBus.ts";
 import { installMsg, modelsKnown } from "../../state/actions/agent.ts";
 import { copyText } from "../../state/actions/deps.ts";
@@ -370,15 +369,7 @@ export function Composer({
   // mark, so the mark's button goes
   const hasPage = useHasPage();
   const copied = useCopied();
-  const installPrompt = useInstallPrompt();
-  const installOffered = useInstallOffered();
   const globalInstall = useStore((s) => s.globalInstall);
-  const appOffer =
-    !!installPrompt &&
-    !!id &&
-    !drafting &&
-    !cardUp &&
-    installOfferDue({ prompt: installPrompt, offered: installOffered, agent: active?.agent, chat });
   // a stop or an error waiting for a press, read off how the transcript ends; a failed command,
   // off the chat's last row
   const dismissedOffers = useDismissedOffers();
@@ -1685,32 +1676,13 @@ export function Composer({
             : `the text you copied, ${copied.text.split("\n").length} lines`}
         </ComposerOffer>
       )}
-      {/* Toyon as an app, offered once, after the first reply: the same shape, the word that opens
-          the browser's own install dialog and then what it gives. The chip in the bar keeps
-          offering it after this line is answered. */}
-      {appOffer && (
-        <ComposerOffer
-          icon="download"
-          verb="install"
-          tip="Install Toyon as an app: a window of its own, with a Dock icon and no browser bar"
-          onPress={() => {
-            installOfferDone();
-            void installPrompt?.prompt();
-          }}
-          onDismiss={installOfferDone}
-        >
-          Toyon as a window of its own, with a Dock icon and no browser bar
-        </ComposerOffer>
-      )}
-      {/* Toyon started with npx, offered the global install once, after the first reply, and not
-          over the app install: one offer about Toyon itself at a time. A press stays here and
+      {/* Toyon started with npx, offered the global install once, after the first reply. A press stays here and
           says how it went, since npm can take a while and can refuse. Only on the daemon's own
           machine: the install, and the `toyon .` the line promises, are that machine's. */}
       {globalInstall &&
         id &&
         !drafting &&
         !cardUp &&
-        !appOffer &&
         openedOnDaemonMachine(daemonHost(sock)) &&
         globalOfferDue({ offer: globalInstall, agent: active?.agent, chat }) && (
           <GlobalInstallOffer

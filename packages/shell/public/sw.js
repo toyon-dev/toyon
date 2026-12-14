@@ -3,12 +3,12 @@
 //
 // On a loopback origin the daemon is local and nothing of the shell is cached: a cached index.html
 // would boot an asset graph the daemon no longer has, and the one thing kept is the page for when
-// nothing answers at all. The shortcut Chromium makes for the installed app opens this origin
-// directly and has no way to start a daemon, so without this the browser's own "refused to
-// connect" page is what a person sees, and it never says Toyon or what to do.
+// nothing answers at all. A tab left open, or opened from a bookmark, has no way to start a
+// daemon, so without this the browser's own "refused to connect" page is what a person sees, and
+// it never says Toyon or what to do.
 //
-// On any other origin (a phone over the tailnet, a cloud box) nothing here can start a daemon,
-// and the shell itself is what to show: it opens on what it last knew of the machine (state/
+// On any other origin (a phone over the tailnet, a cloud box) the daemon is another machine's to
+// start, and the shell itself is what to show: it opens on what it last knew of the machine (state/
 // recall.ts) and says how old that is. So off loopback the worker keeps the last shell this
 // origin served, the index with the asset graph it names, replaced whole when the index changes,
 // and serves it for a navigation the network fails. Chunks the index never names (the editor, the

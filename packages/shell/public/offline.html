@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-start="" data-port="">
+<html lang="en" data-install="" data-port="">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -10,11 +10,10 @@
          inline and outside the shell's cascade. The colours are the shell's own, read from the last
          theme it stored, with the dark theme's literals for a page that never stored one.
 
-         A page can start nothing itself. The daemon fills data-start on the html element with the
-         link that starts one through its hidden helper, when this machine has the helper, and
-         data-port with the port it listens on; the page follows the link on arrival and shows a
-         start under way, and offers the link as a button only once that start has had its time.
-         Without the link the page shows the command to type. -->
+         A page can start nothing itself, so it says what does. The daemon fills data-install on
+         the html element with how this Toyon was installed, and data-port with the port it
+         listens on: a Toyon from the Mac app is started by opening the app, and any other by the
+         command the page shows. -->
     <style>
       :root {
         --surface0: #32302d;
@@ -35,8 +34,8 @@
         margin: 0;
         min-height: 100vh;
       }
-      /* an installed window draws no title bar of its own: this strip is where its controls sit,
-         and the one place a person can take hold of the window */
+      /* an installed window may draw no title bar of its own: this strip is where its controls
+         sit, and the one place a person can take hold of the window */
       .offline-grip {
         height: env(titlebar-area-height, 0px);
         -webkit-app-region: drag;
@@ -54,56 +53,17 @@
       p {
         margin: 0 0 12px;
       }
-      /* the shell's own mark for something under way, the band sweeping the words */
-      .offline-live {
-        background: linear-gradient(90deg, var(--text2) 30%, var(--text0) 45%, var(--text0) 55%, var(--text2) 70%);
-        background-size: 300% 100%;
-        -webkit-background-clip: text;
-        background-clip: text;
-        -webkit-text-fill-color: transparent;
-        animation: shine 2.6s linear infinite;
-      }
-      @keyframes shine {
-        from {
-          background-position: 150% 0;
-        }
-        to {
-          background-position: -150% 0;
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .offline-live {
-          background: none;
-          -webkit-text-fill-color: currentColor;
-          animation: none;
-        }
-      }
       .offline-hint {
         color: var(--text1);
       }
-      .offline-cmd,
-      .offline-start {
+      .offline-cmd {
         display: inline-block;
         background: var(--surface1);
         color: var(--text0);
         padding: 6px 10px;
-        border: 0;
         border-radius: 6px;
         margin: 2px 0 14px;
-      }
-      .offline-cmd {
         font: 400 13px / 1.5 var(--face-mono);
-      }
-      .offline-start {
-        font: 400 13px / 1.5 var(--face-ui);
-        padding: 6px 12px;
-        cursor: pointer;
-      }
-      .offline-code {
-        font: 400 13px / 1.5 var(--face-mono);
-        background: var(--surface1);
-        padding: 1px 5px;
-        border-radius: 4px;
       }
       a {
         color: inherit;
@@ -119,8 +79,6 @@
       <h1 id="title"></h1>
       <p id="lead"></p>
       <code class="offline-cmd" id="cmd" hidden>toyon</code>
-      <button class="offline-start" id="start" type="button" hidden>Start Toyon</button>
-      <p id="or" hidden>Or, in a terminal, run <code class="offline-code">toyon</code>.</p>
       <p id="port" hidden>
         Toyon is running on port <span id="portNum"></span> and not at this address.
         <a id="portLink" href="">Open it there</a>.
@@ -144,32 +102,26 @@
         host === "localhost" || host.endsWith(".localhost") || host === "127.0.0.1" || host === "[::1]";
       const host = location.hostname;
       const here = loopback(host);
-      const link = document.documentElement.dataset.start || null;
+      const install = document.documentElement.dataset.install;
       const port = document.documentElement.dataset.port;
 
-      // What the page says, by state: away (the daemon is on another machine), manual (no helper
-      // here, so the command to type), idle (a helper, but the daemon answers on its port and only
-      // this address is dead, so nothing to start), starting (the link followed, the shell's shine
-      // on the title), stalled (the start had its time and nothing answered: the button again, and
-      // the command too, since the link this page cached may outlive the helper it points at).
+      // What the page says, by state: away (the daemon is on another machine), manual (the
+      // command to type), app (this Toyon is the Mac app's, which starts it when opened), idle
+      // (the Mac app's again, but the daemon answers on its port and only this address is dead,
+      // so there is nothing to start).
       const STATES = {
         away: { title: "Toyon is not answering", lead: ". The machine may be asleep, or Toyon stopped there." },
         manual: { title: "Toyon is not running", lead: ". In a terminal, run:", cmd: true },
+        app: { title: "Toyon is not running", lead: ". Open Toyon to start it." },
         idle: { title: "Toyon is not running", lead: "." },
-        starting: { title: "Starting Toyon", live: true },
-        stalled: { title: "Toyon is not running", lead: ", and it did not start on its own.", button: true, or: true },
       };
       function render(state) {
         const s = STATES[state];
         const name = document.createElement("b");
         name.textContent = host;
         el("title").textContent = s.title;
-        el("title").classList.toggle("offline-live", s.live === true);
-        el("lead").hidden = s.lead === undefined;
-        if (s.lead !== undefined) el("lead").replaceChildren("Nothing answered at ", name, s.lead);
+        el("lead").replaceChildren("Nothing answered at ", name, s.lead);
         el("cmd").hidden = s.cmd !== true;
-        el("start").hidden = s.button !== true;
-        el("or").hidden = s.or !== true;
       }
 
       const alive = (url) => fetch(url, { cache: "no-store" }).then((r) => r.ok, () => false);
@@ -193,25 +145,11 @@
         setTimeout(tick, 1000);
       }
 
-      // The link is an external scheme, so following it opens the helper and leaves this page
-      // where it is; the browser asks once before the first open. The helper waits ten seconds
-      // for the daemon after a cold start of the CLI, so the page waits twice that before saying
-      // the start did not take: an answer of no to the browser's question, or a browser that
-      // follows no link nobody pressed, ends there with the button.
-      let patience = null;
-      function starting() {
-        location.href = link;
-        render("starting");
-        clearTimeout(patience);
-        patience = setTimeout(() => render("stalled"), 20000);
-      }
-      el("start").addEventListener("click", starting);
       (async () => {
-        // started on arrival: someone who opened Toyon wants it running
         if (!here) render("away");
-        else if (!link) render("manual");
+        else if (install !== "app") render("manual");
         else if (await onPort()) render("idle");
-        else starting();
+        else render("app");
         tick();
       })();
     </script>

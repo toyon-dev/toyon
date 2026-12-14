@@ -1,10 +1,9 @@
 // The daemon stops itself once nothing has been connected to it and nothing has been working for
-// a while. Someone who launched Toyon from the Dock and quit the window has no terminal to type
-// `toyon stop` in, and no sign that a process is still up; the next open starts a daemon again:
-// `toyon` starts one when none answers, and the app in the Dock, which is only a page, lands on
-// the shell's not-running page (the service worker's offline.html), which starts one through the
-// hidden helper (core/helper.ts). Off where the daemon is the point: a machine reached remotely,
-// or a deployed one.
+// a while. Someone who quit the Mac app or closed the tab has no terminal to type `toyon stop` in,
+// and no sign that a process is still up; the next open starts a daemon again: `toyon` and the
+// Mac app each start one when none answers, and a tab left open lands on the shell's not-running
+// page (the service worker's offline.html), which says what to open. Off where the daemon is the
+// point: a machine reached remotely, or a deployed one.
 
 import { humanMs } from "../runtime/idle.ts";
 import { cloud } from "./cloud.ts";
@@ -38,7 +37,7 @@ export interface StopAfterOpts {
   /** a machine nobody sits at, where the next open cannot start it */
   inCloud?: boolean;
   /** stdin or stdout is a terminal: someone ran this by hand and will stop it themselves. The CLI
-   * and the Dock launcher start the daemon with the log on both, so neither ever looks like this. */
+   * and the Mac app start the daemon with the log on both, so neither ever looks like this. */
   terminal: boolean;
 }
 

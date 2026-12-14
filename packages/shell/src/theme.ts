@@ -45,12 +45,12 @@ export function applyTheme(theme: Theme, opts: { remember?: boolean; ground?: Gr
   // showed a darker band at the top from the moment the bundle took over.
   const ground = opts.ground ?? groundNow();
   root.dataset.ground = ground;
-  // What the platform paints above the page. An installed window's caption area (window-controls-
-  // overlay) is the bar's ground, which the bar runs into. A phone's status bar is the screen's
+  // What the platform paints above the page. A desk window's title bar, where a browser tints
+  // one, is the bar's ground, which the bar runs into. A phone's status bar is the screen's
   // ground, the same the canvas under its inset shows, so the two agree whichever one the platform
   // paints; a phone's installed app may read the static literals instead (index.html, the manifest
   // the daemon serves), which carry the list's. The frame is read once per theme: the frame a phone
-  // draws never flips, and a desk window narrowed under the phone width keeps a caption area the
+  // draws never flips, and a desk window narrowed under the phone width keeps a title bar the
   // bar's colour either way.
   const above = frameNow() === "phone" ? theme.colors[ground] : theme.colors.surface1;
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute("content", above);

@@ -18,8 +18,8 @@ export interface ChordLabel {
   label: string;
   section: ChordSection;
   /** which alias the labels show instead of `key`, and in which environment: on Firefox because
-   * the primary never reaches the page there, in an installed Chromium PWA because that is the one
-   * place the browser gives the alias up */
+   * the primary never reaches the page there, in the Mac app because that is the one place the
+   * alias reaches the page */
   advertise?: { key: string; when: keyof ChordEnv };
   /** worded but not listed: a chord for the hand that already knows the one beside it, kept off
    * the card so the card stays the short list */
@@ -58,10 +58,10 @@ export const CHORD_LABELS: Record<ChordId, ChordLabel> = {
   // never on the card: it is only live in an installed app, and there it is the key the hand
   // already presses to close a pane
   close: { label: "close the pane", section: "Panels", hidden: true },
-  new: { label: "new worktree", section: "Worktrees", advertise: { key: "n", when: "pwa" } },
+  new: { label: "new worktree", section: "Worktrees", advertise: { key: "n", when: "app" } },
   worktree: { label: "switch worktree", section: "Worktrees" },
-  "wt-prev": { label: "previous worktree", section: "Worktrees", advertise: { key: "Tab", when: "pwa" } },
-  "wt-next": { label: "next worktree", section: "Worktrees", advertise: { key: "Tab", when: "pwa" } },
+  "wt-prev": { label: "previous worktree", section: "Worktrees", advertise: { key: "Tab", when: "app" } },
+  "wt-next": { label: "next worktree", section: "Worktrees", advertise: { key: "Tab", when: "app" } },
   // the walk by order above, the walk through your own order here, in the words Slack gives the
   // same pair. Both halves are listed: forward is not a second direction of one walk, it only
   // exists after a step back, so the row for back alone leaves the other key a guess.
@@ -86,7 +86,7 @@ const KEY_NAMES: Record<string, string> = {
 };
 
 /** "⌘⇧P" style label, showing the chord's advertised alias when the environment calls for it
- * (F1 on Firefox, ⌘N and ⌃Tab in an installed PWA). Other aliases stay unadvertised. */
+ * (F1 on Firefox, ⌘N and ⌃Tab in the Mac app). Other aliases stay unadvertised. */
 export function chordLabel(id: ChordId, env: ChordEnv = {}): string {
   const c = chordOf(id);
   const shown = CHORD_LABELS[id];

@@ -8,9 +8,6 @@ export type Command =
   /** the daemon up and nothing opened. `fromApp`: the Mac app asked, so the daemon is started with
    * the person's login environment in place of the app's (not for typing, so not in the help) */
   | { kind: "start"; fromApp: boolean }
-  /** what the hidden helper bundle runs with whatever the system handed it: a toyon: link, file
-   * URLs or paths (cli/helper.ts). Not for typing, so not in the help. */
-  | { kind: "helper"; args: string[] }
   /** what the Mac app's Install Command Line Tool runs: a link to the app's own command on the
    * person's PATH, with the result printed as JSON. Not for typing, so not in the help. */
   | { kind: "link" }
@@ -42,7 +39,6 @@ export type Command =
 
 const VERBS = new Set([
   "start",
-  "helper",
   "link",
   "stop",
   "restart",
@@ -66,8 +62,6 @@ export function parseArgs(argv: string[]): Command {
   const [first, ...rest] = argv;
   if (first !== undefined && VERBS.has(first)) {
     switch (first) {
-      case "helper":
-        return { kind: "helper", args: rest };
       case "start": {
         const extra = rest.filter((a) => a !== "--from-app");
         if (extra.length > 0) return { kind: "error", message: "toyon start takes no arguments" };

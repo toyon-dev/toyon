@@ -23,7 +23,7 @@ export const STORAGE = {
   turnOpen: "toyon-turn-open",
   /** the folders opened by hand in the files tab, keyed by worktree id: {"<worktree>":["src",...]} */
   treeOpen: "toyon-tree",
-  /** daemon token; an installed PWA launches without the #token fragment */
+  /** daemon token; a page opened from a home screen or a bookmark carries no #token fragment */
   token: "toyon-token",
   /** last painted theme, applied before the daemon's hello to avoid a flash */
   theme: "toyon-theme",
@@ -51,8 +51,6 @@ export const STORAGE = {
   clipboardOffer: "toyon-clipboard-offer",
   /** "1" while the phone frame stands its dark theme on black, for an OLED panel */
   blackGround: "toyon-black",
-  /** "1" once the composer's one-time offer to install Toyon as an app was pressed or turned down */
-  installOffered: "toyon-install-offered",
   /** every project's layout, keyed by repo id: {"<repo>":{changes,changesTab,chat,term,design}} */
   layouts: "toyon-layouts",
   /** this tab's id (sessionStorage): worktrees created here steal focus, others don't */
@@ -88,7 +86,6 @@ export const WINDOW_KEYS: readonly Key[] = [
   STORAGE.chatSide,
   STORAGE.clipboardOffer,
   STORAGE.blackGround,
-  STORAGE.installOffered,
   STORAGE.layouts,
   STORAGE.token,
   STORAGE.client,

@@ -1,11 +1,11 @@
 import type { ProcState } from "@toyon/shared";
 import { type ComponentProps, type ReactNode, useRef } from "react";
 import { GET_APP_URL, getAppDue } from "../../app/getApp.ts";
-import { useInstallPrompt } from "../../app/installOffer.ts";
 import { inMacApp } from "../../app/macApp.ts";
 import { previewBus, togglePick } from "../../app/previewBus.ts";
 import { notesOfferText } from "../../app/releaseNotes.ts";
 import { selfNotice } from "../../app/selfNotice.ts";
+import { useTitleStrip } from "../../app/titleStrip.ts";
 import { updateNotice } from "../../app/updateNotice.ts";
 import { daemonHost, openedOnDaemonMachine } from "../../state/actions/editor.ts";
 import { previewItems } from "../../state/actions/preview.ts";
@@ -24,7 +24,7 @@ import {
 import { barCentre, canOfferPhone, previewUp, whatsNew, zenShowsFile } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
-import { useEdges, useEdgesOf, useMedia, useOnChange, usePinToView, useWindowWidth } from "../../ui/hooks.ts";
+import { useEdges, useEdgesOf, useOnChange, usePinToView, useWindowWidth } from "../../ui/hooks.ts";
 import { Icon, type IconName } from "../../ui/Icon.tsx";
 import { openOut } from "../../ui/links.ts";
 import { grouped, useContextMenu } from "../../ui/menu.ts";
@@ -37,11 +37,6 @@ import { useFloatUp } from "../../ui/Float.tsx";
 import { navCluster } from "./navCluster.ts";
 import { RoutePicker } from "./RoutePicker.tsx";
 import { ZenToggle } from "./ZenToggle.tsx";
-
-/** the bar is the window's title bar: a browser's installed app with its window controls laid
- * over the page (the Mac app's window is the same strip, and says so with `inMacApp`). The query
- * topbar.css keys the same strip on. */
-const TITLE_STRIP = "(display-mode: window-controls-overlay)";
 
 /** the top bar: dock toggles, the route centered over the preview, tools (proc health badges the
  * composer's terminal button; a dead socket colours the worktree rail) */
@@ -90,14 +85,12 @@ export function TopBar({
   // was two controls for leaving one thing. In a browser tab zen has no strip, and the head stays
   // the editor's first row, with the toggle at its end.
   const zenFile = useStore(zenShowsFile);
-  const overlaid = useMedia(TITLE_STRIP);
-  const titleStrip = overlaid || inMacApp();
+  const titleStrip = useTitleStrip();
   const fileHead = zenFile && titleStrip;
   const changesOpen = useStore((s) => s.layout.changes);
   const chatOpen = useStore((s) => s.layout.chat);
   const bare = useBare();
   const keysOpen = useStore((s) => s.overlay?.kind === "keys");
-  const installEvt = useInstallPrompt();
   const id = active?.worktree.id ?? null;
   // an archived worktree's page, or the release notes, covers the preview, so the route cluster
   // has no page to steer
@@ -160,15 +153,6 @@ export function TopBar({
         {chatLeft && chatToggle}
         <ProjectPill />
         {/* what Toyon offers about itself, after the project it is scoped to */}
-        {installEvt && (
-          <Offer
-            icon="download"
-            data-tip="Install Toyon as an app (own window, dock icon)"
-            onClick={() => void installEvt.prompt()}
-          >
-            install app
-          </Offer>
-        )}
         <GetAppOffer />
         <SelfOffer />
         <UpdateOffer />

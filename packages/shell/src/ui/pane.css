@@ -59,17 +59,10 @@
     font: var(--type-mono);
     color: var(--text1);
   }
-  /* In the installed app's title strip the bar is a drag region, where a press goes to the OS
-     and never reaches the page. The words of the title are held out of it, so the file's menu
-     and its tip still answer there; the room beside them drags the window. */
-  @media (display-mode: window-controls-overlay) {
-    .pane-title > * {
-      -webkit-app-region: no-drag;
-      app-region: no-drag;
-    }
-  }
-  /* the Mac app's window has the same title strip, under the mark the page sets for itself */
-  :root[data-mac-app] .pane-title > * {
+  /* In a window's title strip the bar is a drag region, where a press goes to the OS and
+     never reaches the page. The words of the title are held out of it, so the file's menu and
+     its tip still answer there; the room beside them drags the window. */
+  :root[data-title-strip] .pane-title > * {
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }

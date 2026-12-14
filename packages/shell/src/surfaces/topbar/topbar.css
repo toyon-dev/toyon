@@ -130,7 +130,7 @@
     font-variant-numeric: tabular-nums;
     color: var(--text2);
     /* 38: a 20px control needs room above it for the project panel's top edge when it opens over
-     the pill, and the installed app's bar is already this tall (the OS title bar sets it) */
+     the pill, and a title strip's bar is already this tall (the window's controls set it) */
     min-height: 38px;
   }
   /* A pinch zooms the whole page, and the window's own controls do not zoom with it: a bar that
@@ -143,96 +143,64 @@
     z-index: 1;
   }
   /* zen drops the bar, and the grid row with it, or .docks re-slots into the auto track. Said here,
-   in the file that holds the installed app's exception below, because the two rules are equally
-   specific and only their order in one file decides between them. A media query that negates
-   window-controls-overlay does not: Firefox has no such display mode, an unknown value makes the
-   query neither true nor false, and `not` cannot turn that into a match, so the bar stayed. */
+   in the file that holds the title strip's exception below, because the two rules have to be
+   read together: the exception wins on its extra selector, whatever order the stylesheets
+   arrive in. */
   .app.zen {
     grid-template-rows: 1fr;
   }
   .app.zen .top-bar {
     display: none;
   }
-  /* installed PWA with window-controls-overlay: the browser drops its title bar and only the
-   traffic lights float top-left, so the top bar becomes the title bar — draggable, inset past
-   the controls (env(titlebar-area-*) comes from the OS), controls themselves stay clickable */
-  @media (display-mode: window-controls-overlay) {
-    .top-bar {
-      -webkit-app-region: drag;
-      app-region: drag;
-      padding-left: calc(env(titlebar-area-x, 0px) + 10px);
-      padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
-      /* +1px: Chrome paints the control boxes over the full titlebar-area height, so a bar
-       that ends exactly there has its bottom border hidden under the traffic lights */
-      min-height: calc(max(38px, env(titlebar-area-height, 38px)) + 1px);
-    }
-    /* a float over the bar says this for itself, in float.css: it is drawn in the top layer, so it
-     is no part of the bar's layout and this selector could not reach it */
-    .top-bar button,
-    .top-bar input,
-    .top-bar .bar-center {
-      -webkit-app-region: no-drag;
-      app-region: no-drag;
-    }
-    /* A press on the drag region goes to the OS and never reaches the page, so with a list or a
-     menu up there was nothing a press on the bar's blank strip could close. While one is up the
-     bar is not a drag region (TopBar reads the float stack): the press lands, the float closes,
-     and the bar drags again as soon as nothing is up. */
-    .top-bar[data-float-up] {
-      -webkit-app-region: no-drag;
-      app-region: no-drag;
-    }
-    /* zen keeps a strip here: the top bar *is* the window's title bar (drag region, traffic
-     lights, ⌄ ⋮ overlay), so dropping it would leave the preview under the controls and the
-     window undraggable. It holds what a browser's own bar would: back, forward, reload and the
-     address, over the page they steer, since the strip stands anyway and the page is all there
-     is to act on. On a file it holds the file's head instead (.bar-file, below), since there the
-     file is. The zen toggle is alone at its usual edge, lit: with no browser chrome around
-     the window it is the one standing sign of a way out. The other toggles are what zen
-     removes, and each is a chord away once out. The lead empties rather than goes, so its box
-     still stands at the bar's inset and the cluster is measured clear of the window's controls. */
-    .app.zen {
-      grid-template-rows: auto 1fr;
-    }
-    .app.zen .top-bar {
-      display: flex;
-    }
-    .app.zen .bar-lead > *,
-    .app.zen .bar-center > .bar-inspect,
-    .app.zen .bar-tools > :not(.bar-zen) {
-      display: none;
-    }
-  }
-  /* The Mac app's window (packages/desktop) draws the same strip: no title bar of the system's,
-   the traffic lights floating over the page, and the same titlebar-area values. It is keyed on
-   the mark the page sets for itself and not on the display mode, which is a browser's installed
-   app. The fallbacks are for a window that reports no title area: 78px clears the lights. */
-  :root[data-mac-app] .top-bar {
+  /* A window with no title bar of the system's: the Mac app's (packages/desktop), and a
+   browser's installed window with its controls laid over the page. Only the window's controls
+   float over the page, so the top bar becomes the title bar: draggable, inset past the controls
+   (env(titlebar-area-*) comes from the window), while its own controls stay clickable. Keyed on
+   the mark the page sets for itself (index.html). The fallbacks are for a Mac app window that
+   reports no title area: 78px clears the traffic lights. */
+  :root[data-title-strip] .top-bar {
     -webkit-app-region: drag;
     app-region: drag;
     padding-left: calc(env(titlebar-area-x, 78px) + 10px);
     padding-right: calc(100vw - env(titlebar-area-x, 78px) - env(titlebar-area-width, calc(100vw - 78px)) + 10px);
+    /* +1px: the control boxes are painted over the full titlebar-area height, so a bar that
+     ends exactly there has its bottom border hidden under the traffic lights */
     min-height: calc(max(38px, env(titlebar-area-height, 38px)) + 1px);
   }
-  :root[data-mac-app] .top-bar button,
-  :root[data-mac-app] .top-bar input,
-  :root[data-mac-app] .top-bar .bar-center {
+  /* a float over the bar says this for itself, in float.css: it is drawn in the top layer, so it
+   is no part of the bar's layout and this selector could not reach it */
+  :root[data-title-strip] .top-bar button,
+  :root[data-title-strip] .top-bar input,
+  :root[data-title-strip] .top-bar .bar-center {
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }
-  :root[data-mac-app] .top-bar[data-float-up] {
+  /* A press on the drag region goes to the OS and never reaches the page, so with a list or a
+   menu up there was nothing a press on the bar's blank strip could close. While one is up the
+   bar is not a drag region (TopBar reads the float stack): the press lands, the float closes,
+   and the bar drags again as soon as nothing is up. */
+  :root[data-title-strip] .top-bar[data-float-up] {
     -webkit-app-region: no-drag;
     app-region: no-drag;
   }
-  :root[data-mac-app] .app.zen {
+  /* zen keeps a strip here: the top bar *is* the window's title bar (drag region, traffic
+   lights), so dropping it would leave the preview under the controls and the window
+   undraggable. It holds what a browser's own bar would: back, forward, reload and the address,
+   over the page they steer, since the strip stands anyway and the page is all there is to act
+   on. On a file it holds the file's head instead (.bar-file, below), since there the file is.
+   The zen toggle is alone at its usual edge, lit: with no browser chrome around the window it
+   is the one standing sign of a way out. The other toggles are what zen removes, and each is a
+   chord away once out. The lead empties rather than goes, so its box still stands at the bar's
+   inset and the cluster is measured clear of the window's controls. */
+  :root[data-title-strip] .app.zen {
     grid-template-rows: auto 1fr;
   }
-  :root[data-mac-app] .app.zen .top-bar {
+  :root[data-title-strip] .app.zen .top-bar {
     display: flex;
   }
-  :root[data-mac-app] .app.zen .bar-lead > *,
-  :root[data-mac-app] .app.zen .bar-center > .bar-inspect,
-  :root[data-mac-app] .app.zen .bar-tools > :not(.bar-zen) {
+  :root[data-title-strip] .app.zen .bar-lead > *,
+  :root[data-title-strip] .app.zen .bar-center > .bar-inspect,
+  :root[data-title-strip] .app.zen .bar-tools > :not(.bar-zen) {
     display: none;
   }
   /* The seat for the open file's head, in the strip of a window zen gave to the file (TopBar.tsx):
@@ -268,8 +236,8 @@
     align-items: center;
     gap: 4px;
   }
-  /* the panel toggle this edge holds, the pill and the install offer, in one box so the bar can
-   measure where they end */
+  /* the panel toggle this edge holds, the pill and what Toyon offers about itself, in one box so
+   the bar can measure where they end */
   .bar-lead {
     display: flex;
     align-items: center;

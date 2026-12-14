@@ -25,7 +25,7 @@ cd your-project
 npx toyon
 ```
 
-Toyon opens in a browser tab. To install it as an app, press the install button in the top bar. This works in Chrome, Arc, Brave and Edge.
+`toyon` opens the Mac app when it is installed. Otherwise it opens a browser tab.
 
 To install it globally:
 

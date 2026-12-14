@@ -25,9 +25,20 @@ describe("offline page", () => {
     expect(page).toContain("location.reload()");
   });
 
-  test("carries the slots the daemon fills with the start link and its port", () => {
+  test("carries the slots the daemon fills with how it was installed and its port", () => {
     // http.ts replaces these exact attributes on the way out
-    expect(page).toContain(`<html lang="en" ${OFFLINE_SLOTS.start}="" ${OFFLINE_SLOTS.port}="">`);
+    expect(page).toContain(`<html lang="en" ${OFFLINE_SLOTS.install}="" ${OFFLINE_SLOTS.port}="">`);
+  });
+
+  test("says what starts Toyon and starts nothing itself", () => {
+    // a Toyon from the Mac app is started by opening the app; any other by the command
+    expect(page).toContain('install !== "app"');
+    expect(page).toContain('lead: ". Open Toyon to start it."');
+    expect(page).toContain('lead: ". In a terminal, run:", cmd: true');
+    // no link on the app's scheme and nothing to press: the page only waits for an answer
+    expect(page).not.toContain("toyon://");
+    expect(page).not.toMatch(/<button\b/i);
+    expect(page).not.toContain("location.href");
   });
 });
 
@@ -46,7 +57,7 @@ describe("service worker", () => {
 
   test("keeps the offline page, and the shell off loopback alone", () => {
     // on loopback a cached index.html would boot an asset graph the daemon no longer has, and the
-    // not-running page can start the daemon; anywhere else the shell is what to show
+    // not-running page says what starts the daemon; anywhere else the shell is what to show
     expect(worker).toContain('"/offline.html"');
     expect(worker).toContain("const here = loopback(self.location.hostname)");
     expect(worker).toContain("here ? null : keepShell(res.clone())");

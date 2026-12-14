@@ -9,7 +9,6 @@ import {
   type ArchivedWorktree,
   CHECK_TOOL,
   DAEMON_DEFAULT_PORT,
-  DAEMON_FILES,
   describeDuration,
   describeManaged,
   FD_LIMIT_LOW,
@@ -41,7 +40,6 @@ import { cloud } from "./core/cloud.ts";
 import { folderDialog } from "./core/dialog.ts";
 import { FrameTickets } from "./core/frames.ts";
 import { GrantCodes } from "./core/grants.ts";
-import { Helper, helperWanted } from "./core/helper.ts";
 import { Hub } from "./core/hub.ts";
 import { IdleExit, stopAfterFrom } from "./core/idleExit.ts";
 import { Knocks } from "./core/knocks.ts";
@@ -126,9 +124,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const {
   shellDist: SHELL_DIST,
   bridgeJs: BRIDGE_JS,
-  helperStub: HELPER_STUB,
   watchWorker: WATCH_WORKER,
-  cliEntry: CLI_ENTRY,
   sourceRoot: SOURCE_ROOT,
   packageJson: PACKAGE_JSON,
   changelog: CHANGELOG,
@@ -157,34 +153,6 @@ const port = Number(process.env.TOYON_PORT ?? DAEMON_DEFAULT_PORT);
 const binDir = join(paths.home, "bin");
 if (writeBin({ dir: binDir, bun: process.execPath })) process.env.PATH = fallbackPath(process.env.PATH, binDir);
 
-// the hidden bundle that lets the app in the Dock start a daemon (core/helper.ts)
-const helperApp = join(paths.home, DAEMON_FILES.helper);
-const helper = helperWanted({ platform: process.platform, cloud: cloud.enabled, port, home: process.env.TOYON_HOME })
-  ? new Helper({
-      dir: helperApp,
-      stub: HELPER_STUB,
-      bun: process.execPath,
-      cli: CLI_ENTRY,
-      log: join(paths.home, DAEMON_FILES.launcherLog),
-      icon: join(SHELL_DIST, "icon.svg"),
-      version: pkg.version,
-    })
-  : null;
-if (helper) {
-  fireAndForget(
-    "helper",
-    helper.ensure().then((result) => {
-      if (result === "written") log.info("helper", `wrote ${helperApp}`);
-      else if (result === "skipped") {
-        log.warn(
-          "helper",
-          `no helper stub at ${HELPER_STUB}, so the Dock app cannot start Toyon; \`bun run build\` makes it`,
-        );
-      }
-    }),
-    "the Dock helper",
-  );
-}
 const state = new StateStore(paths);
 const hub = new Hub();
 const bridge = new BridgeScript(BRIDGE_JS);
@@ -592,7 +560,6 @@ const {
   changelog: CHANGELOG,
   version: pkg.version,
   noteShellOrigin: (origin) => bridge.learnShellOrigin(origin),
-  startLink: () => helper?.startLink() ?? null,
   onTrusted: () => refreshShellOrigins(),
   grants,
   remote: () => setting.get(),

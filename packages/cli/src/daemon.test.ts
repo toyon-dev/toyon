@@ -8,7 +8,7 @@ describe("the line that says where the shell is", () => {
     expect(shellLine(url, true)).toBe("toyon: http://toyon.localhost/#token=abc123");
   });
 
-  test("a file gets the address and where the token is, never the token: the launcher log is a file", () => {
+  test("a file gets the address and where the token is, never the token: a log outlives the link", () => {
     const line = shellLine(url, false);
     expect(line).toBe(`toyon: http://toyon.localhost/; token read from ${tokenFile}`);
     expect(line).not.toContain("abc123");

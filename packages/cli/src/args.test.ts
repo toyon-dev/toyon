@@ -14,16 +14,10 @@ describe("parseArgs", () => {
     // a URL is an open too: the command decides it is one to clone, not the grammar
     expect(parseArgs(["https://github.com/x/y"])).toMatchObject({ kind: "open", path: "https://github.com/x/y" });
   });
-  test("the installed app is found on its own, so the old window flags are unknown options", () => {
-    expect(parseArgs(["--app"])).toMatchObject({ kind: "error" });
-    expect(parseArgs([".", "--pwa"])).toMatchObject({ kind: "error" });
-  });
-  test("start takes nothing; helper takes whatever the system handed it", () => {
+  test("start takes nothing but the Mac app's flag", () => {
     expect(parseArgs(["start"])).toEqual({ kind: "start", fromApp: false });
     expect(parseArgs(["start", "--from-app"])).toEqual({ kind: "start", fromApp: true });
     expect(parseArgs(["start", "."]).kind).toBe("error");
-    expect(parseArgs(["helper", "toyon://start"])).toEqual({ kind: "helper", args: ["toyon://start"] });
-    expect(parseArgs(["helper"])).toEqual({ kind: "helper", args: [] });
   });
   test("two paths or an unknown option are errors, not a guess", () => {
     expect(parseArgs(["a", "b"]).kind).toBe("error");

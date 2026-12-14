@@ -85,8 +85,6 @@ export interface ServerOpts {
   services: Services;
   /** where a shell authenticated from, passed on to the bridge script (see BridgeScript) */
   noteShellOrigin: (origin: string | null) => void;
-  /** the link a page starts a daemon here through, when this machine has what answers it */
-  startLink: () => string | null;
   /** a shell on another machine has been let in here and is trusted from now on */
   onTrusted: (origin: string) => void;
   /** the one-time codes a shell on another machine spends to open a preview here */
@@ -311,7 +309,7 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       );
   });
   // a file opened from outside: every shell up now is told, and the open is done with; with none
-  // up it waits for the next socket (below), since the launcher opens the window after the file
+  // up it waits for the next socket (below), since the CLI opens the window after the file
   s.hub.on("opened", (o) => {
     if (sockets.size === 0) return;
     broadcast(openedFrame(o));
@@ -475,7 +473,7 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       branded: () => branded,
       metrics,
       noteShellOrigin: opts.noteShellOrigin,
-      offline: () => ({ start: opts.startLink(), port: opts.port }),
+      offline: () => ({ install: s.update.install(), port: opts.port }),
       remote: opts.remote,
       tailscale: () => opts.tailnet.readiness(),
       origins: opts.origins,

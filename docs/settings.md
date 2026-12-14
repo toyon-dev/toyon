@@ -223,7 +223,7 @@ A copy's servers start when you open it.
 - The chat and the agent keep running. One exception: a question from the agent that nobody answered in that time expires. It is back in the chat box when you reopen the copy, and your answer is still sent to the agent.
 - To change the delay, set `TOYON_PROC_SLEEP_MS` in milliseconds. Set it to `off` to keep the servers running.
 
-Toyon itself exits after 30 minutes with no window or preview open and nothing running. The next `toyon` or Dock launch starts it again.
+Toyon itself exits after 30 minutes with no window or preview open and nothing running. Run `toyon` or open the Mac app to start it again.
 
 - These count as running: an agent mid-turn, a command, a command the agent sent to the background, a wakeup it booked, a clone, and a build after a land.
 - Toyon does not exit automatically when it is reached over the network, runs on a deployed machine, or was started by hand in a terminal.

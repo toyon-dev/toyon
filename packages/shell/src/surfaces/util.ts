@@ -312,15 +312,15 @@ export function xyLetter(xy: string): string {
 
 // Firefox owns ⌘⇧P (new private window) before the page sees it; both chords work everywhere
 // else, so advertise the one that will actually fire in this browser. The reverse for ⌘N: only
-// an installed Chromium PWA hands it to the page (browser tabs, Safari and Firefox take it as
-// new window), so only there is it advertised over ⌘K.
+// the Mac app hands it to the page (browser tabs, Safari and Firefox take it as new window), so
+// only there is it advertised over ⌘K.
 const IS_FIREFOX = /Firefox\//.test(navigator.userAgent);
 
-/** running in a window of its own: the Mac app, or a browser's installed app. The manifest asks
- * for window-controls-overlay, and when Chrome grants it `display-mode: standalone` is false, so
+/** A page a browser gave a window of its own: the shell on a phone's home screen, or one
+ * installed from a desktop browser. No tabs, and no browser bar around it. The manifest asks for
+ * window-controls-overlay, and when a browser grants it `display-mode: standalone` is false, so
  * both modes count. */
-export function isInstalledApp(): boolean {
-  if (inMacApp()) return true;
+export function standalone(): boolean {
   // globalThis, so a menu built under a test with no window reads as a browser tab
   const mq = (q: string) => globalThis.matchMedia?.(`(display-mode: ${q})`).matches ?? false;
   return mq("standalone") || mq("window-controls-overlay");
@@ -329,8 +329,10 @@ export function isInstalledApp(): boolean {
 /** the word printed on the key that ends a line: Apple's keyboards say return, the rest enter */
 export const RETURN_KEY = /Mac|iPhone|iPad/.test(navigator.platform) ? "return" : "enter";
 
-const IS_CHROMIUM_PWA = /Chrome\//.test(navigator.userAgent) && isInstalledApp();
-export const chord = (id: ChordId) => chordLabel(id, { firefox: IS_FIREFOX, pwa: IS_CHROMIUM_PWA });
+/** in a window with no tabs to open a page into: the Mac app's, or a browser's standalone one */
+export const ownWindow = (): boolean => inMacApp() || standalone();
+
+export const chord = (id: ChordId) => chordLabel(id, { firefox: IS_FIREFOX, app: inMacApp() });
 
 /** the picked element as a label: <Component /> or <tag>, the way the prompt names it too */
 export function pickLabel(p: { component: string | null; tag: string }): string {

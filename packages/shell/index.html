@@ -23,8 +23,20 @@
       // agent: nothing is handed in from outside the page, and this runs before the first paint,
       // so the bar is drawn as the window's title bar from the first frame. A shell framed inside
       // a preview carries the same user agent and is not that window.
-      if (/ ToyonApp\//.test(navigator.userAgent) && window.top === window) {
-        document.documentElement.dataset.macApp = "";
+      {
+        // a block: names declared in a script's top level are every later script's too
+        const own = window.top === window;
+        const macApp = own && / ToyonApp\//.test(navigator.userAgent);
+        if (macApp) document.documentElement.dataset.macApp = "";
+        // The top bar is the window's title bar in the Mac app, and in a browser's installed
+        // window that lays its controls over the page, which the manifest asks for. One mark for
+        // both, which the stylesheets key the bar on. A browser lets a person put its own title
+        // bar back while the window is open, so the mark follows the display mode.
+        const overlay = window.matchMedia("(display-mode: window-controls-overlay)");
+        const mark = () =>
+          document.documentElement.toggleAttribute("data-title-strip", macApp || (own && overlay.matches));
+        mark();
+        overlay.addEventListener("change", mark);
       }
     </script>
     <!-- The canvas, for a first visit when the script under it cannot paint: the rule names the

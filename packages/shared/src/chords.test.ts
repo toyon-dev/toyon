@@ -280,8 +280,8 @@ describe("labels", () => {
     expect(chordLabel("commands")).toBe("⌘⇧P");
     expect(chordLabel("commands", { firefox: true })).toBe("F1"); // a bare key draws no modifier
     expect(chordLabel("new", { firefox: true })).toBe("⌘K"); // ⌘N is an alias, not the Firefox key
-    expect(chordLabel("new", { pwa: true })).toBe("⌘N"); // an installed PWA lets ⌘N through
-    expect(chordLabel("commands", { pwa: true })).toBe("⌘⇧P");
+    expect(chordLabel("new", { app: true })).toBe("⌘N"); // the Mac app lets ⌘N through
+    expect(chordLabel("commands", { app: true })).toBe("⌘⇧P");
     expect(chordLabel("keys")).toBe("⌘,");
     expect(chordLabel("search")).toBe("⌘⇧F");
     expect(chordLabel("zen")).toBe("⌘.");
@@ -303,11 +303,11 @@ describe("labels", () => {
     expect(chordLabel("wt-back")).toBe("⌘←");
     expect(chordLabel("forward")).toBe("⌘]");
     expect(chordLabel("wt-forward")).toBe("⌘→");
-    // an installed app window has no tabs, so it lets ⌃Tab through; the ⇧ belongs to the alias
-    expect(chordLabel("wt-next", { pwa: true })).toBe("⌃Tab");
-    expect(chordLabel("wt-prev", { pwa: true })).toBe("⌃⇧Tab");
+    // the Mac app's window has no tabs, so it lets ⌃Tab through; the ⇧ belongs to the alias
+    expect(chordLabel("wt-next", { app: true })).toBe("⌃Tab");
+    expect(chordLabel("wt-prev", { app: true })).toBe("⌃⇧Tab");
     expect(chordLabel("wt-prev", { firefox: true })).toBe("⌥↑");
-    expect(chordLabel("wt-unseen-next", { pwa: true })).toBe("⌥⇧↓");
+    expect(chordLabel("wt-unseen-next", { app: true })).toBe("⌥⇧↓");
   });
   test("a hidden chord has wording but no row on the card", () => {
     expect(chordLabel("wt-unseen-prev")).toBeTruthy();

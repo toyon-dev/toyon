@@ -10,7 +10,6 @@ import {
   DAEMON_FILES,
   type InstallMethod,
   newer,
-  shellOrigins as originsFor,
   type RemoteView,
   type TailscaleReadiness,
   shellUrl as urlFor,
@@ -195,18 +194,14 @@ export function post(route: string, token: string, body: unknown): Promise<Respo
   });
 }
 
-/** the shell's two origins on this machine's port. An installed app carries whichever one it was
- * installed from. */
-export const shellOrigins = originsFor(port);
-
 /** the shell's address: the portless branded host when the daemon bound it, else the port */
 export function shellUrl(token: string, branded: boolean): string {
   return urlFor(token, branded, port);
 }
 
 /** The line that says where the shell is. A person at a terminal gets the signed-in link, to paste
- * into a browser; stdout that is a file gets the bare address and where the token is read from,
- * since the Dock helper's launcher log is such a file and a token in a log outlives the link. */
+ * into a browser; stdout that is a file or a pipe gets the bare address and where the token is
+ * read from, since a token written to a log outlives the link. */
 export function shellLine(url: string, tty = process.stdout.isTTY === true): string {
   return tty ? `toyon: ${url}` : `toyon: ${url.replace(/#token=.*$/, "")}; token read from ${tokenFile}`;
 }

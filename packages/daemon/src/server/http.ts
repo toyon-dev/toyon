@@ -8,6 +8,7 @@ import {
   type FrameMint,
   type FrameSource,
   frameAuthority,
+  type InstallMethod,
   isLoopbackHost,
   MESSAGE_MAX_CHARS,
   machineLabel,
@@ -138,9 +139,9 @@ export interface HttpOpts {
   /** the chosen theme's ground for the manifest: the launch screen and what a phone paints its
    * status bar above an installed shell, both the list's, which is the screen the app opens on */
   manifestGround: () => string;
-  /** what the not-running page is told on the way out: the link that starts a daemon here, when
-   * the helper that answers it is in place (core/helper.ts), and the port this daemon is on */
-  offline: () => { start: string | null; port: number };
+  /** what the not-running page is told on the way out: how this Toyon was installed, which is
+   * what the page says to open or run, and the port this daemon is on */
+  offline: () => { install: InstallMethod; port: number };
   /** Toyon's own tools for a worktree's agent, over MCP (agent/mcp.ts); the bearer check is its own */
   mcp: (req: Request, worktreeId: string) => Promise<Response>;
   /** the release notes shipped with this Toyon, read off disk each time so an install under the
@@ -420,9 +421,9 @@ export function createFetch(opts: HttpOpts) {
       }
     }
 
-    // CLI and the Dock icon: open a path, whatever it is. A shell connected now is told at once, and
-    // the reply says so, so the launcher opens no second window; with none, one that connects
-    // within the next while is told then, since the launcher opens the window after this returns.
+    // The CLI and the Mac app: open a path, whatever it is. A shell connected now is told at once,
+    // and the reply says so, so the caller opens no second window; with none, one that connects
+    // within the next while is told then, since the caller opens the window after this returns.
     if (url.pathname === "/open" && req.method === "POST") {
       if (!authed(req)) return unauthorized();
       const body = (await req.json().catch(() => ({}))) as { path?: string };
@@ -594,11 +595,11 @@ export function createFetch(opts: HttpOpts) {
         });
       }
       // the page the worker shows when nothing answers here is told now, while something does,
-      // whether this machine has the bundle a start link goes through
+      // how this Toyon is started
       if (rel === "/offline.html") {
-        const { start, port } = opts.offline();
+        const { install, port } = opts.offline();
         const html = (await Bun.file(file).text())
-          .replace(`${OFFLINE_SLOTS.start}=""`, `${OFFLINE_SLOTS.start}="${start ?? ""}"`)
+          .replace(`${OFFLINE_SLOTS.install}=""`, `${OFFLINE_SLOTS.install}="${install}"`)
           .replace(`${OFFLINE_SLOTS.port}=""`, `${OFFLINE_SLOTS.port}="${port}"`);
         return new Response(html, {
           headers: { "content-type": "text/html; charset=utf-8", "cache-control": NO_STORE },

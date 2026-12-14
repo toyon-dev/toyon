@@ -8,7 +8,7 @@ import { cx } from "../../ui/cx.ts";
 import { CrashCard } from "../../ui/ErrorBoundary.tsx";
 import { openOut } from "../../ui/links.ts";
 import { type DaemonUrls, daemonPid, restartDaemon, restartWaiting } from "../../ws.ts";
-import { isInstalledApp } from "../util.ts";
+import { ownWindow } from "../util.ts";
 
 const COPY = {
   title: "Toyon was updated",
@@ -62,7 +62,7 @@ function ForeignCard({ name }: { name: string }) {
   const serving = machines.serving();
   const here = machines.displayName(serving.origin);
   const ahead = useStore((st) => st.daemonAhead);
-  const say = mismatchNotice({ name, here, ahead, installed: isInstalledApp() });
+  const say = mismatchNotice({ name, here, ahead, installed: ownWindow() });
   return (
     <CrashCard
       title={say.title}

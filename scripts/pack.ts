@@ -46,12 +46,6 @@ await bundle(join(pkgs, "cli", "src", "cli.ts"), "cli.js");
 cpSync(join(pkgs, "bridge", "dist", "bridge.js"), join(out, "bridge.js"));
 // the renderer the bridge loads on demand, found beside it (runtime/bridge-script.ts)
 cpSync(join(pkgs, "bridge", "dist", "shot.js"), join(out, "shot.js"));
-// the Dock helper's executable, built on a Mac only: the package is published from one, and the
-// Linux pack (the machine image) has no Dock to help
-await $`bun scripts/stub.ts`;
-const stub = join(pkgs, "daemon", "dist", "helper-stub");
-const hasStub = existsSync(stub);
-if (hasStub) cpSync(stub, join(out, "helper-stub"));
 // npm reads the package page from a README beside package.json, and a LICENSE there too; the
 // real ones live at the repo root, so the pack carries copies in (gitignored, refreshed every run)
 for (const f of ["README.md", "LICENSE"]) cpSync(join(root, f), join(pkgs, "cli", f));
@@ -72,7 +66,6 @@ for (const f of [
   "CHANGELOG.md",
   "docs/adapters.md",
   "docs/settings.md",
-  ...(hasStub ? ["helper-stub"] : []),
 ]) {
   const p = join(out, f);
   if (!existsSync(p)) throw new Error(`missing after pack: ${f}`);

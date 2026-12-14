@@ -12,7 +12,6 @@ import { type Command, HELP, parseArgs } from "./args.ts";
 import { behind, ensureDaemon, health, post, shellLine } from "./daemon.ts";
 import { deploy } from "./deploy/fly.ts";
 import { doctor } from "./doctor.ts";
-import { helper } from "./helper.ts";
 import { restartCmd } from "./layout.ts";
 import { link } from "./link.ts";
 import { logs } from "./logs.ts";
@@ -111,8 +110,6 @@ async function run(cmd: Command): Promise<number> {
   switch (cmd.kind) {
     case "start":
       return start(cmd.fromApp);
-    case "helper":
-      return helper(cmd.args);
     case "link":
       return link();
     case "help":

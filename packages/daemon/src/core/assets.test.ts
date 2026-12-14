@@ -49,9 +49,7 @@ describe("locateAssets", () => {
     expect(a).toEqual({
       shellDist: "/elsewhere/shell",
       bridgeJs: "/elsewhere/b.js",
-      helperStub: "/dist/helper-stub",
       watchWorker: "/x/core/watchWorker.ts",
-      cliEntry: "/cli/src/cli.ts",
       sourceRoot: "/",
       packageJson: null,
       changelog: "/CHANGELOG.md",

@@ -4,14 +4,12 @@
 import { isTailnetName } from "./knock.ts";
 import type { ManagedPolicy } from "./managed.ts";
 
-/** the URL scheme the hidden macOS helper bundle registers; a page can start nothing itself, and
- * a link on this scheme is the one way the shell's not-running page has of starting a daemon */
+/** the URL scheme the Mac app declares (packages/desktop); a link on it brings the app forward */
 export const APP_SCHEME = "toyon";
-/** the link on that scheme that asks for the daemon alone and no window */
-export const START_LINK = `${APP_SCHEME}://start`;
 /** the attributes on the not-running page's html element that the daemon fills on the way out:
- * the start link, when the helper that answers it is on this machine, and the daemon's port */
-export const OFFLINE_SLOTS = { start: "data-start", port: "data-port" } as const;
+ * how this Toyon was installed, which decides what the page says will start it, and the
+ * daemon's port */
+export const OFFLINE_SLOTS = { install: "data-install", port: "data-port" } as const;
 /** the Mac app's bundle id (packages/desktop): how the CLI asks Launch Services for it */
 export const APP_BUNDLE_ID = "dev.toyon.app";
 /** a build of the Mac app made from a checkout, under an id of its own so that asking for the
@@ -24,9 +22,6 @@ export const APP_UA_TOKEN = "ToyonApp";
  * this is true: until the first signed release is out, the offer would lead to a page with
  * nothing to download. Set to true in the commit that cuts that release. */
 export const MAC_APP_RELEASED = false;
-/** the Launch Services registry tool, which tells macOS a bundle exists or is gone */
-export const LSREGISTER =
-  "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 /** file names under TOYON_HOME; the CLI reads them, the daemon writes them */
 /** under this many open-file descriptors a daemon with a few dozen worktrees runs out: every git
@@ -38,11 +33,6 @@ export const fdLimitLine = (n: number): string =>
 
 export const DAEMON_FILES = {
   token: "token",
-  /** the hidden macOS helper bundle the daemon writes (core/helper.ts); `toyon uninstall`
-   * unregisters it before the home goes */
-  helper: "Toyon.app",
-  /** what the helper's run of the CLI printed */
-  launcherLog: "launcher.log",
   /** the daemon's own pid, written after the server binds and removed on a clean exit */
   pid: "daemon.pid",
   /** the persisted repos and worktrees; `toyon uninstall` reads it to clean up through git */

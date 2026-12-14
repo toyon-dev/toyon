@@ -74,7 +74,7 @@ describe("menuLabel", () => {
   test("the shell's wording in a menu's case", () => {
     expect(menuLabel("new")).toBe("New Worktree");
     expect(menuLabel("search")).toBe("Search in Files");
-    expect(menuLabel("reload")).toBe("Reload the Preview");
+    expect(menuLabel("reload")).toBe("Reload Preview");
     expect(menuLabel("composer")).toBe("Chat Panel");
   });
 });

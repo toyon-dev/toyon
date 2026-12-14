@@ -43,7 +43,8 @@ export type ChordId =
 /** what the shell knows about the browser it runs in; each flag can swap an advertised key */
 export interface ChordEnv {
   firefox?: boolean;
-  pwa?: boolean;
+  /** the Mac app's window, which hands the page keys every browser tab keeps */
+  app?: boolean;
 }
 
 export interface Chord {
@@ -63,8 +64,8 @@ export interface Chord {
    * ⌘ is Monaco's cursor family and never ours. */
   alt?: true;
   /** the same chord again on ⌃, with a key and ⇧ of its own: ⌃Tab and ⌃⇧Tab walk the worktrees
-   * the way they walk a terminal's tabs. Every browser tab takes ⌃Tab before the page; an
-   * installed app window has no tabs and hands it over, so that is where it is advertised.
+   * the way they walk a terminal's tabs. Every browser tab takes ⌃Tab before the page; the
+   * Mac app's window has no tabs and hands it over, so that is where it is advertised.
    * `hostOnly` leaves the alias to a guest keyboard (a terminal, a previewed page) that already has
    * a use for it, the way Zed's terminal keeps ⌃R. */
   ctrlAlias?: { key: string; shift?: true; hostOnly?: true };
@@ -75,7 +76,7 @@ export interface Chord {
    * the matcher lower-cases it. Never advertised. */
   cmdShiftAlias?: string[];
   /** other ⌘ keys that fire the same chord: ⌘N for new-worktree because it is the muscle-memory
-   * key, though only an installed PWA lets the page see it (Chrome tabs, Safari and Firefox all
+   * key, though only the Mac app lets the page see it (Chrome tabs, Safari and Firefox all
    * take ⌘N as new window before the page). */
   aliases?: string[];
   /** a key with no modifier at all that fires the same chord: F1 for the palette, as in VS Code and

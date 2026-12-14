@@ -4,7 +4,7 @@
 
 import { spawn } from "node:child_process";
 import type { Stats } from "node:fs";
-import { lstat, stat, unlink } from "node:fs/promises";
+import { lstat, readlink, stat, unlink } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import {
   type ElementTraits,
@@ -22,7 +22,7 @@ import { fileLockKey, withLock } from "../git/lock.ts";
 import { fileAtCommit } from "../git/log.ts";
 import { changedRanges, fileAt, fileBefore, statusFiles } from "../git/status.ts";
 import type { RuntimeRegistry } from "../runtime/registry.ts";
-import { resolveInside } from "../worktrees/paths.ts";
+import { resolveEntry, resolveInside } from "../worktrees/paths.ts";
 import type { ReadableWorktree } from "../worktrees/service.ts";
 import { decodeText, encodeText, hasBom, looksBinary, versionOf } from "./content.ts";
 import { type ElementSources, needlesOf, rankElementSources } from "./elementSource.ts";
@@ -115,6 +115,28 @@ async function readBytes(target: string): Promise<Uint8Array | null> {
 }
 
 /** both sides as the editor gets them: no text at all when either is binary or over the cap */
+/** what the link at `entry` holds, which is how git keeps one: the path it names. Null for
+ * anything that is not a link. */
+async function linkText(entry: string): Promise<string | null> {
+  try {
+    return await readlink(entry);
+  } catch {
+    // a file, a folder or nothing there: no link to read either way
+    return null;
+  }
+}
+
+/** whether the path leads to a file inside the worktree, the one thing the editor opens through a
+ * link; false for a link to a folder, to nothing, or out of the worktree */
+async function leadsToFile(worktreePath: string, rel: string): Promise<boolean> {
+  try {
+    return (await stat(resolveInside(worktreePath, rel))).isFile();
+  } catch {
+    // refused by the bound, or not there: no file to open either way
+    return false;
+  }
+}
+
 function sides(before: string, after: string) {
   if (looksBinary(before) || looksBinary(after)) return { ...NO_TEXT, binary: true, tooLarge: false };
   if (before.length > FILE_MAX_CHARS || after.length > FILE_MAX_CHARS) {
@@ -171,15 +193,23 @@ export class FileService {
    * without it, the working tree against the merge-base with main. */
   async read(worktreeId: string, path: string, ref?: string, since?: string): Promise<FileRead> {
     const r = this.require(worktreeId);
-    // the ref side never opens the file, but the path is still the client's: bound it the same
-    // way, then hand git the relative form it wants
-    const target = resolveInside(r.path, path);
+    // the ref side never opens the file, but the path is still the client's: bound it as git
+    // reads it, then hand git the relative form it wants
+    const entry = resolveEntry(r.path, path);
     if (ref) {
       const { before, after } = await fileAtCommit(r.path, ref, path);
       return { ...sides(before, after), version: null, writable: false };
     }
     // `since` puts another commit's copy on the before side: the tree a turn started from
     const before = since ? await fileAt(r.path, since, path) : await fileBefore(r.path, r.base, path);
+    // A link to a folder, to nothing or out of the worktree has no file to open, and git lists it
+    // among the changes all the same. It reads as git keeps it, the path it names, so its row
+    // opens on what changed, and nothing is read or written through it.
+    const link = await linkText(entry);
+    if (link !== null && !(await leadsToFile(r.path, path))) {
+      return { ...sides(before, link), version: versionOf(encodeText(link, false)), writable: false };
+    }
+    const target = resolveInside(r.path, path);
     const st = await statFile(target);
     if (st && st.size > FILE_MAX_CHARS) {
       // never read whole: a version off the stat is enough for a file nothing will write
@@ -200,7 +230,7 @@ export class FileService {
   async blame(worktreeId: string, path: string, ref?: string): Promise<FileBlame> {
     const r = this.require(worktreeId);
     // bound the path as a read would, then hand git the relative form it wants
-    resolveInside(r.path, path);
+    resolveEntry(r.path, path);
     return blameFile(r.path, path, ref);
   }
 
@@ -239,7 +269,8 @@ export class FileService {
   /** drop uncommitted changes to one file: back to HEAD, or deleted if untracked */
   async discard(worktreeId: string, path: string): Promise<"restored" | "removed"> {
     const wt = this.requireOwned(worktreeId);
-    const target = resolveInside(wt.path, path);
+    // the entry and not where it leads: discarding a link removes the link
+    const target = resolveEntry(wt.path, path);
     return withLock(fileLockKey(target), async () => {
       const entry = (await statusFiles(wt.path, path)).find((f) => f.path === path);
       if (!entry) throw new UserError("file has no uncommitted changes");
@@ -413,7 +444,7 @@ export class FileService {
     path: string,
   ): Promise<{ ranges: Array<[number, number]>; lineOffset: number }> {
     const r = this.require(worktreeId);
-    resolveInside(r.path, path);
+    resolveEntry(r.path, path);
     const ranges = await changedRanges(r.path, r.base, path);
     // a discovered worktree serves nothing, so there is no preview to ask about a preamble shift
     const lineOffset = await viteLineOffset(r.path, path, this.runtime.previewTarget(r.id));

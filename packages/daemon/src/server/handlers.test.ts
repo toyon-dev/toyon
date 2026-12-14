@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
@@ -2496,6 +2506,67 @@ describe("handlers", () => {
       services,
     );
     expect(lastOf(replies, "file-written")).toMatchObject({ seq: 2, ok: false, reason: "changed" });
+    expect(await Bun.file(join(repo, "README.md")).text()).toBe("hello\n");
+  });
+
+  test("a link that leaves the worktree reads as the path it names, and one to a file opens the file", async () => {
+    const { services, ctx, replies, repo } = make();
+    const main = await mainOf(services, repo);
+    const outside = mkdtempSync(join(tmpdir(), "toyon-outside-"));
+    try {
+      symlinkSync(outside, join(repo, ".kit"));
+      symlinkSync("nowhere", join(repo, "dangling"));
+      symlinkSync("README.md", join(repo, "alias.md"));
+      const read = async (path: string) => {
+        await dispatch({ t: "read-file", worktreeId: main.id, path, seq: 1 }, ctx, services);
+        return lastOf(replies, "file-read");
+      };
+      const kit = await read(".kit");
+      expect(kit).toMatchObject({ before: "", after: outside, writable: false, binary: false });
+      expect(kit?.error).toBeUndefined();
+      expect(kit?.version).toBeString();
+      expect(await read("dangling")).toMatchObject({ after: "nowhere", writable: false });
+      expect(await read("alias.md")).toMatchObject({ after: "hello\n", writable: true });
+      // through a linked folder is still a way out, and still refused
+      expect(await read(".kit/x")).toMatchObject({ error: expect.stringContaining("escapes") });
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("changed-ranges answers for a link, and answers nothing rather than an error", async () => {
+    const { services, ctx, replies, repo } = make();
+    const main = await mainOf(services, repo);
+    const outside = mkdtempSync(join(tmpdir(), "toyon-outside-"));
+    try {
+      symlinkSync(outside, join(repo, ".kit"));
+      await dispatch({ t: "changed-ranges", worktreeId: main.id, path: ".kit" }, ctx, services);
+      expect(replies.at(-1)).toEqual({
+        t: "changed-ranges",
+        worktreeId: main.id,
+        path: ".kit",
+        ranges: [[1, 1_000_000]],
+        lineOffset: 0,
+      });
+      await dispatch({ t: "changed-ranges", worktreeId: main.id, path: "../x" }, ctx, services);
+      expect(replies.at(-1)).toEqual({
+        t: "changed-ranges",
+        worktreeId: main.id,
+        path: "../x",
+        ranges: [],
+        lineOffset: 0,
+      });
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+
+  test("discarding a new link removes the link and leaves the file it names", async () => {
+    const { services, ctx, repo } = make();
+    const main = await mainOf(services, repo);
+    symlinkSync("README.md", join(repo, "alias.md"));
+    await dispatch({ t: "discard-files", worktreeId: main.id, paths: ["alias.md"] }, ctx, services);
+    expect(lstatSync(join(repo, "alias.md"), { throwIfNoEntry: false })).toBeUndefined();
     expect(await Bun.file(join(repo, "README.md")).text()).toBe("hello\n");
   });
 

@@ -623,8 +623,15 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
   },
 
   async "changed-ranges"(msg, ctx, s) {
-    const { ranges, lineOffset } = await s.files.changedRanges(msg.worktreeId, msg.path);
-    ctx.reply({ t: "changed-ranges", worktreeId: msg.worktreeId, path: msg.path, ranges, lineOffset });
+    const head = { t: "changed-ranges", worktreeId: msg.worktreeId, path: msg.path } as const;
+    try {
+      ctx.reply({ ...head, ...(await s.files.changedRanges(msg.worktreeId, msg.path)) });
+    } catch (e) {
+      // Asked by a hover or an arrow key over a row, which is no press to answer on the chat: a
+      // path with no lines to name lights nothing, and the answer keeps the row from asking again.
+      log.warn(msg.worktreeId, "changed-ranges failed", errorText(e));
+      ctx.reply({ ...head, ranges: [], lineOffset: 0 });
+    }
   },
 
   "pr-comments"(msg, ctx, s) {

@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { canonical, within } from "../agent/bounds.ts";
 import { UserError } from "../core/errors.ts";
 
@@ -17,5 +17,20 @@ export function resolveInside(worktreePath: string, rel: string, opts: { allowRo
     throw new UserError("path escapes worktree");
   }
   if (!within(target, root)) throw new UserError("path escapes worktree");
+  return target;
+}
+
+/**
+ * The entry a client path names, bounded as `resolveInside` bounds it but with its last name left
+ * unfollowed: where a link sits, never where it leads. For what acts on the entry itself: git,
+ * which keeps a link as the path it names and reads nothing through it, and a removal, which
+ * takes the link and leaves what it points at. Opening a file still goes through `resolveInside`.
+ */
+export function resolveEntry(worktreePath: string, rel: string): string {
+  if (typeof rel !== "string" || rel.includes("\0")) throw new UserError("invalid path");
+  const root = canonical(resolve(worktreePath));
+  const named = resolve(worktreePath, rel);
+  const target = join(canonical(dirname(named)), basename(named));
+  if (target === root || !within(target, root)) throw new UserError("path escapes worktree");
   return target;
 }

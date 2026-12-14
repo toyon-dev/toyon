@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveInside } from "./paths.ts";
+import { resolveEntry, resolveInside } from "./paths.ts";
 
 // tmpdir() on macOS is itself a symlink (/tmp → /private/tmp): the resolver must cope with a
 // worktree that lives under one
@@ -42,5 +42,23 @@ describe("resolveInside", () => {
   });
   test("NUL bytes are rejected", () => {
     expect(() => resolveInside(root, "a\0b")).toThrow("invalid");
+  });
+});
+
+describe("resolveEntry", () => {
+  test("a link is named where it sits, wherever it leads", () => {
+    expect(resolveEntry(root, "escape")).toBe(join(real, "escape"));
+    expect(resolveEntry(root, "src/a.ts")).toBe(join(real, "src", "a.ts"));
+    expect(resolveEntry(root, "new/dir/file.ts")).toBe(join(real, "new", "dir", "file.ts"));
+  });
+  test("a link on the way to the entry is still followed, and refused when it leaves", () => {
+    expect(() => resolveEntry(root, "escape/secret")).toThrow("escapes");
+  });
+  test("dot-dot, absolute paths, the root and NUL bytes are refused as resolveInside refuses them", () => {
+    expect(() => resolveEntry(root, "../x")).toThrow("escapes");
+    expect(() => resolveEntry(root, "src/../../x")).toThrow("escapes");
+    expect(() => resolveEntry(root, "/etc/passwd")).toThrow("escapes");
+    expect(() => resolveEntry(root, ".")).toThrow("escapes");
+    expect(() => resolveEntry(root, "a\0b")).toThrow("invalid");
   });
 });

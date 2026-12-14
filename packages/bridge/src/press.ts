@@ -249,6 +249,74 @@ function focusOn(el: Element): void {
     document.activeElement.blur();
 }
 
+// ---- the keyboard between presses ----
+
+/** The element that last had the keyboard in this page, and the caret it had when it lost it.
+ *
+ * Kept here because the page does not keep it. A press that focuses a field takes the keyboard
+ * from the shell, and the shell takes it straight back for the person typing there. A browser
+ * clears the focused element of a frame whose keyboard went to the page around it: the field is
+ * blurred, `document.activeElement` is the body, and the next key would land on nothing. So what
+ * a press leaves the keyboard on is noted, and the next press that needs it there puts it back
+ * (`regain`). */
+let kept: { el: HTMLElement; caret: [number, number] | null } | null = null;
+
+/** the element with the keyboard, through open shadow roots */
+function deepActive(): Element | null {
+  let el = document.activeElement;
+  while (el?.shadowRoot?.activeElement) el = el.shadowRoot.activeElement;
+  return el;
+}
+
+function note(el: unknown): void {
+  kept = el instanceof HTMLElement && el !== document.body ? { el, caret: isTextField(el) ? caret(el) : null } : null;
+}
+
+/** Note where the keyboard is. Only where it is known to be where a hand would have left it: in
+ * the same task as the events that moved it, before the shell's taking it back can have landed. */
+const keep = () => note(deepActive());
+
+/** What the keyboard goes back to before a key: the kept element, when the page has lost it since.
+ * A body that has the keyboard was given it by a hand or by the page, and that stands. */
+function lost(): HTMLElement | null {
+  const at = document.activeElement;
+  return (!at || at === document.body) && !document.hasFocus() && kept?.el.isConnected ? kept.el : null;
+}
+
+/** Give the keyboard back to the element that last had it, with its caret where it was: a field
+ * that selects its text when it is focused would have the next character replace what it holds. */
+function regain(): void {
+  const el = lost();
+  if (!el) return;
+  const at = kept?.caret;
+  el.focus({ preventScroll: true });
+  if (at && isTextField(el)) {
+    try {
+      el.setSelectionRange(...at);
+    } catch {
+      // a field type with no selection
+    }
+  }
+}
+
+/** Follow the keyboard while this page's frame has it, where the browser says each move: a field
+ * the page focuses a moment after a press (a dialog that opens) is where the next key goes, and
+ * the caret is read as the field loses the keyboard, before a handler of the page rewrites it.
+ * A window the person is not in fires neither event, and there `keep` is all there is. */
+let following = false;
+function follow(): void {
+  if (following) return;
+  following = true;
+  window.addEventListener("focusin", (e) => note(e.composedPath()[0]), true);
+  window.addEventListener(
+    "focusout",
+    (e) => {
+      if (kept && e.composedPath()[0] === kept.el) note(kept.el);
+    },
+    true,
+  );
+}
+
 /** `arrived`: the tab's real pointer is already on the point, and the browser fired what a
  * pointer arriving fires */
 function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>, arrived: boolean): string {
@@ -261,7 +329,9 @@ function click(at: Landing, act: Extract<PressAct, { do: "click" | "type" }>, ar
   for (let n = 1; n <= times; n++) {
     const pointer = fire(el, "pointerdown", x, y, { button, buttons, detail: n });
     const mouse = fire(el, "mousedown", x, y, { button, buttons, detail: n });
+    // cancelled, the keyboard stays where it was, which is not where the shell left it
     if (pointer && mouse) focusOn(el);
+    else regain();
     fire(el, "pointerup", x, y, { button, detail: n });
     fire(el, "mouseup", x, y, { button, detail: n });
     if (right) fire(el, "contextmenu", x, y, { button: 2 });
@@ -439,7 +509,7 @@ function type(act: Extract<PressAct, { do: "type" }>, at: Landing | null, arrive
   if (at) {
     click(at, act, arrived);
     caretToEnd(document.activeElement);
-  }
+  } else regain();
   const field = document.activeElement;
   if (field instanceof HTMLSelectElement) {
     const option = optionFor([...field.options], act.text);
@@ -589,13 +659,15 @@ async function key(act: Extract<PressAct, { do: "key" }>): Promise<Pressed> {
   const parsed = parseKey(act.key);
   if (typeof parsed === "string") return { refused: parsed };
   const { key: k, mods } = parsed;
-  const target = keyTarget();
   // the chords the bridge takes from a hand before the page sees them are not the page's from an
-  // agent either: it would be told a key was pressed that never reaches it from a person
+  // agent either: it would be told a key was pressed that never reaches it from a person. Asked
+  // of where the key will go, before the keyboard is moved there: a refusal moves nothing
   const chord = matchChord({ key: k, code: keyInit(k, mods).code, ...mods }, { guest: true });
-  if (chord && !(chordOf(chord.id).textKeeps && isTyping(target))) {
+  if (chord && !(chordOf(chord.id).textKeeps && isTyping(lost() ?? keyTarget()))) {
     return { refused: `${clip(act.key, 40)} is one of Toyon's own keys and never reaches the page.` };
   }
+  regain();
+  const target = keyTarget();
   const hold = Math.min(Math.max(act.hold ?? 0, 0), PRESS_HOLD_MAX_MS);
   const went = quiet(() => target.dispatchEvent(new KeyboardEvent("keydown", keyInit(k, mods))));
   const plain = !mods.altKey && !mods.ctrlKey && !mods.metaKey;
@@ -607,7 +679,13 @@ async function key(act: Extract<PressAct, { do: "key" }>): Promise<Pressed> {
     else if (k === "Backspace") backspace(target);
     else if ([...k].length === 1 && !target.matches(SPACE_PRESSES)) insert(target, k);
   }
-  if (hold) await sleep(hold);
+  if (hold) {
+    // the shell takes the keyboard back while the key is down: it comes up where it went down,
+    // or where the page's own handler moved it
+    keep();
+    await sleep(hold);
+    regain();
+  }
   const up = keyTarget();
   quiet(() => (up.isConnected ? up : document.body).dispatchEvent(new KeyboardEvent("keyup", keyInit(k, mods))));
   // a button is pressed by Space as the key comes up
@@ -622,6 +700,7 @@ async function key(act: Extract<PressAct, { do: "key" }>): Promise<Pressed> {
     target.click();
     also = ", which pressed it";
   }
+  keep();
   const held = hold ? ` for ${hold} ms` : "";
   return {
     did: clip(`pressed ${act.key}${held} on ${describe(target)}${also}${went ? "" : " (the page handled it)"}`),
@@ -792,6 +871,9 @@ async function drag(at: Landing, act: Extract<PressAct, { do: "drag" }>): Promis
     // the browser's rule, and what a page that listens for both kinds relies on to hear one drag
     const mouse = fire(el, "pointerdown", x, y, { button: 0, buttons: 1 });
     if (mouse && fire(el, "mousedown", x, y, { button: 0, buttons: 1, detail: 1 })) focusOn(el);
+    else regain();
+    // noted here and not at the end: the shell has taken the keyboard back by then
+    keep();
     let under = el;
     const from = performance.now();
     for (let i = 1; i <= moves; i++) {
@@ -852,6 +934,7 @@ export type Point = (at: Pt) => Promise<boolean>;
 export async function press(act: PageAct, seen?: Seen, point?: Point): Promise<Pressed> {
   if (!(await laidOut())) return { refused: "the page is not laid out in this tab, so nothing on it can be pressed" };
   if (seen && moved(seen)) return { refused: PRESS_MOVED, moved: true };
+  follow();
   if (act.do === "key") return key(act);
   // typed with no target, the text goes where the keyboard is and nothing is pressed first
   const aimed = act.at !== undefined || act.on !== undefined;
@@ -888,6 +971,7 @@ export async function press(act: PageAct, seen?: Seen, point?: Point): Promise<P
           : act.do === "drag"
             ? await drag(at!, act)
             : scroll(act, at!);
+    if (act.do === "click" || act.do === "type") keep();
     return { did: clip(did), ...(where ? { at: where } : {}) };
   } catch (e) {
     // a handler of the page threw into the dispatch: the press went out, and this is what it met

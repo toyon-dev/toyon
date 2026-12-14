@@ -153,6 +153,9 @@ Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac
 - Enter, Space, Tab, Escape and Backspace do what they do in a browser. Any other key reaches only the page's own key handlers.
 - A key can be pressed with Shift, Control, Alt or Meta.
 - A key can be held for up to 2 seconds, for a game.
+- A key goes to the element the last press focused. Typed text with no element named goes there too.
+- After a press the keyboard goes back to where you had it in Toyon. The element in the page loses focus until the next key.
+- A list that closes when its field loses focus is closed in the picture.
 - A drag starts on an element or a point and ends at a second point in the picture. It takes 300 milliseconds unless the agent sets a time, up to 2 seconds.
 - A drag sends pointer and mouse events. An element that captures the pointer follows it. A drag does not select text, move a native range field or move an element marked `draggable`.
 - Toyon's own shortcuts are refused.

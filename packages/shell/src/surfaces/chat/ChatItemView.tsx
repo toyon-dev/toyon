@@ -398,6 +398,34 @@ function ToolPicture({ image, worktreeId, mark }: { image: ToolImage; worktreeId
   );
 }
 
+/** The pictures a row's calls returned, small, under the closed row's line (Fold's `still`): what
+ * the agent saw or pressed, read down a turn without opening each row. The body that draws them at
+ * the band's width mounts only once a row has been opened, so without this a closed row of the
+ * screenshot tool is a sentence about a picture. A press says where it landed (`pressedAt`), and
+ * its still is marked there. Nothing here is a control: the stills are part of the line, and a
+ * press on one opens the row, where the picture is. The browser fetches one when its row nears the
+ * view, since a long chat holds many. */
+function ToolStills({ tools, worktreeId }: { tools: ToolItem[]; worktreeId: string }) {
+  const urls = useUrls();
+  return (
+    <span className="tool-stills">
+      {tools.flatMap((t) => {
+        const mark = t.name === PRESS_TOOL ? pressedAt(t.output ?? "") : null;
+        // shares, not lengths: the still's own rules turn them into a place and into a scroll
+        const at = mark ? ({ "--at-x": mark[0], "--at-y": mark[1] } as CSSProperties) : undefined;
+        return (t.images ?? []).map((img) => (
+          <span key={`${t.id}:${img.file}`} className="tool-still">
+            <span className="tool-still-page" style={at}>
+              <img src={urls.attachment(worktreeId, img.file)} alt="" loading="lazy" decoding="async" />
+              {mark && <span className="tool-still-mark" />}
+            </span>
+          </span>
+        ));
+      })}
+    </span>
+  );
+}
+
 /** one call inside the row: what it ran, then what the agent wrote under it. A call with neither
  * draws nothing: output that is only whitespace, or only the description the summary line already
  * carries, parses to no blocks, and the panel they would have sat in was an empty bar under the
@@ -489,6 +517,7 @@ function Fold({
   growing,
   label,
   summary,
+  still,
   menu,
   children,
 }: {
@@ -504,6 +533,10 @@ function Fold({
   growing?: boolean;
   label: string;
   summary: ReactNode;
+  /** what the line shows of its body while the row is closed, where it shows any (ToolStills).
+   * It is inside the summary because the body is not on the page until the row has been opened,
+   * and it goes when the row opens, where the body says the same thing at full size. */
+  still?: ReactNode;
   /** what a right-click on the row offers; told whether the row is open, and how to fold it, or
    * that there is nothing to fold, and the element under the pointer, for a body whose markup
    * holds things of its own (a fenced block in a thought) */
@@ -584,6 +617,7 @@ function Fold({
         }}
       >
         {summary}
+        {!open && still}
       </summary>
       <div className="tool-body" ref={body}>
         {open || opened ? children : null}
@@ -914,6 +948,11 @@ export const ToolRow = memo(
       tools.every(
         (t) => !toolLabel(t, roots).command && toolBlocks(t, t.output ?? "").length === 0 && !t.images?.length,
       );
+    // a call that came back with a picture shows it small on the closed row
+    const still =
+      worktreeId && tools.some((t) => t.images?.length) ? (
+        <ToolStills tools={tools} worktreeId={worktreeId} />
+      ) : undefined;
     const calls = run ? runCalls(run) : 0;
     const clean = ranClean(tools);
     // a row held open for a wakeup the agent booked says when it is back, not that it is running
@@ -971,6 +1010,7 @@ export const ToolRow = memo(
         leaf={leaf}
         growing={running}
         label={run && count ? `${what}, ${count}` : tools.length > 1 ? `${what}, ${tools.length} calls` : what}
+        still={still}
         menu={(fold, target) => {
           const w = worktreeById(store.getState(), worktreeId);
           const wt = w ? { id: w.worktree.id } : null;

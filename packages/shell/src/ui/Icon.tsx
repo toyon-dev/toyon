@@ -39,6 +39,7 @@ export type IconName =
   | "folder"
   | "book"
   | "eye"
+  | "camera"
   | "press"
   | "trash"
   | "move"
@@ -141,6 +142,11 @@ const ICON_PATHS: Record<IconName, string> = {
   // an eye: see this file. An almond of two arcs with a ring for the pupil, drawn wide and short
   // so it is not a lens (search) or a ring (pick); the pupil keeps clear of the lids at 16px
   eye: "M2 8c1.6-2.9 3.6-4.3 6-4.3s4.4 1.4 6 4.3c-1.6 2.9-3.6 4.3-6 4.3S3.6 10.9 2 8z M8 6.1a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8z",
+  // a camera: a picture taken of the page. The body with the hump of its viewfinder, which is what
+  // keeps it from reading as a ring in a box, and a lens the size of the eye's pupil. The eye
+  // opens a file rendered, and stands at the far end of the same rows this one starts
+  camera:
+    "M3.2 4.9h2.2l1.1-1.7h3l1.1 1.7h2.2a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H3.2a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1z M8 7a1.9 1.9 0 1 0 0 3.8 1.9 1.9 0 1 0 0-3.8z",
   // a pointer with its tail: a hand on the page. Larger than the one `inspect` holds over its box,
   // and with nothing around it, so it reads as the act and not as a way of choosing
   press: "M3.6 2.8l8.7 3.4-3.7 1.5-1.5 3.7z M9.4 8.8l3.2 3.2",

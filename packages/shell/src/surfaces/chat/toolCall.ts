@@ -108,8 +108,9 @@ const NAME_ICON = new Map<string, IconName>([
   [STOP_TOOL, "stop"],
   // the restart tool starts a command over: the glyph the preview's reload wears
   [RESTART_TOOL, "reload"],
-  // the screenshot tool looks at the preview: the glyph of seeing a thing as it stands
-  [SHOT_TOOL, "eye"],
+  // the screenshot tool takes a picture of the preview: a camera. Not the eye, which is the
+  // button a row that touched a file shows at its far end to open that file
+  [SHOT_TOOL, "camera"],
   // the press tool acts on the preview as a hand would: the pointer a hand moves there
   [PRESS_TOOL, "press"],
   // the other half of ExitPlanMode, which the adapter kinds as a mode switch

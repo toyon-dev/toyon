@@ -564,11 +564,11 @@ describe("toolLabel", () => {
     ).toMatchObject({ name: "", icon: "reload", hint: "restart web: a new system was added" });
     expect(toolLabel({ name: "restart", title: "restart", input: { name: "web" } }).hint).toBe("restart web");
     expect(toolLabel({ name: "restart", title: "restart", input: {} }).hint).toBe("restart a command");
-    // the screenshot tool looks at the preview: the eye, and the line says what it is a picture
-    // of, with its path read as a page and never as a file
+    // the screenshot tool takes a picture of the preview: the camera, and the line says what it
+    // is a picture of, with its path read as a page and never as a file
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: {} })).toMatchObject({
       name: "",
-      icon: "eye",
+      icon: "camera",
       hint: "a picture of the preview",
     });
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { full: true } }).hint).toBe(

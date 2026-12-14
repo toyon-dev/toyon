@@ -7,6 +7,7 @@ What Toyon does beyond asking for a change and landing it, which is covered in [
 |  |  |
 |---|---|
 | [Point at the page](using.md#ask-for-a-change) | Click an element in the preview to add it to your message or open its code. |
+| [The agent uses the preview](agents.md#press) | The agent takes a [picture](agents.md#screenshot) of the preview, and clicks, types, scrolls and drags in it. |
 | [Split off work](agents.md#handoff) | Part of the work goes to a new chat. Its agent starts at once, or when the branch it waits for lands. |
 | [Combine chats](shortcuts.md#chats) | Several chats' branches are merged into one chat, with their transcripts. |
 | [Themes](shortcuts.md#app) | Light and dark, Toyon's themes, and the themes of your VS Code, Cursor or Windsurf extensions. |

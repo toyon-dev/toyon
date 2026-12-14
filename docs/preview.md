@@ -17,6 +17,15 @@ Toyon reads the page when you press send. A reload clears the errors. Errors are
 
 A message that is only a slash command is sent without any of this, so the command still runs.
 
+## What the agent can do
+
+The agent has two tools for the preview.
+
+- [`screenshot`](agents.md#screenshot) takes a picture of the page.
+- [`press`](agents.md#press) clicks, types, presses a key, scrolls or drags in the page.
+
+Both run in your browser. The chat shows each call as a row, with the picture under it. The limits of `press` are in [trust.md](trust.md#what-press-can-do).
+
 ## How the picker finds the line
 
 The chip is named for the element's component, `<PriceBadge />`, or its tag if it has no component. The agent gets the component, the file and line, the element's text and its HTML.

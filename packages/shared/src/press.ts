@@ -80,6 +80,74 @@ const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)
 const pt = (v: unknown): string | null =>
   Array.isArray(v) && v.length === 2 && v.every((n) => typeof n === "number") ? `${v[0]}, ${v[1]}` : null;
 
+/** the modifiers held with a key, under the names a keyboard event gives them */
+export type KeyMods = { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+export const NO_MODS: KeyMods = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+
+const KEY_NAMES: Readonly<Record<string, string>> = {
+  enter: "Enter",
+  return: "Enter",
+  escape: "Escape",
+  esc: "Escape",
+  tab: "Tab",
+  space: " ",
+  backspace: "Backspace",
+  delete: "Delete",
+  arrowup: "ArrowUp",
+  arrowdown: "ArrowDown",
+  arrowleft: "ArrowLeft",
+  arrowright: "ArrowRight",
+  up: "ArrowUp",
+  down: "ArrowDown",
+  left: "ArrowLeft",
+  right: "ArrowRight",
+  home: "Home",
+  end: "End",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+};
+const MOD_NAMES: Readonly<Record<string, keyof KeyMods>> = {
+  shift: "shiftKey",
+  control: "ctrlKey",
+  ctrl: "ctrlKey",
+  alt: "altKey",
+  option: "altKey",
+  meta: "metaKey",
+  cmd: "metaKey",
+  command: "metaKey",
+};
+/** A key as the agent wrote it (`Enter`, `a`, `Shift+Tab`, `Control+k`), as the event's own `key`
+ * and modifiers; or the sentence that refuses it. */
+export function parseKey(written: string): { key: string; mods: KeyMods } | string {
+  // the key itself may be a plus: `+`, `Shift++`
+  const plus = written.endsWith("+");
+  const head = plus ? written.slice(0, -1).replace(/\+$/, "") : written;
+  const parts = head ? head.split("+") : [];
+  const name = plus ? "+" : (parts.pop() ?? "");
+  const mods = { ...NO_MODS };
+  for (const p of parts) {
+    const mod = MOD_NAMES[p.trim().toLowerCase()];
+    if (!mod) return `${JSON.stringify(cut(p, 20))} is not a modifier: Shift, Control, Alt or Meta.`;
+    mods[mod] = true;
+  }
+  const known = KEY_NAMES[name.trim().toLowerCase()];
+  if (known) return { key: known, mods };
+  // one character, counted as the person sees it
+  if ([...name].length === 1) return { key: mods.shiftKey ? name.toUpperCase() : name, mods };
+  // a name the event spec spells this way (F5, MediaPlayPause): passed through as written
+  if (/^[A-Z][A-Za-z0-9]{1,24}$/.test(name)) return { key: name, mods };
+  return `${JSON.stringify(cut(name, 20))} is not a key: use one character, or a name such as Enter, Escape, Tab or ArrowLeft.`;
+}
+
+/** the `code` a keyboard event carries for a key, where one follows from the key alone; empty for
+ * a character whose place on the keyboard depends on the layout */
+export function keyEventCode(key: string): string {
+  if (key.length !== 1) return key;
+  if (/[a-z]/i.test(key)) return `Key${key.toUpperCase()}`;
+  if (/\d/.test(key)) return `Digit${key}`;
+  return key === " " ? "Space" : "";
+}
+
 /** A press as one line, read off the call's own input: the row's words in the chat and the title
  * of the card ask mode puts in front of it. The input is the agent's and may be any shape. */
 export function pressWords(input: unknown): string {

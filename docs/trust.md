@@ -119,6 +119,7 @@ Reach:
 - It acts in the calling chat's preview only, on pages that Toyon's proxy served.
 - It cannot press in another chat's preview, in Toyon's window, or inside a frame from another site.
 - It can send the preview to another page of the same preview. It opens no other address.
+- With no tab to press in, a preview command that [names an `input` path](adapters.md#input-from-the-agent) is sent the press. Toyon posts to that path on the command's own port and to no other address. A redirect is refused. The command is the project's own, and Toyon already runs it.
 - It acts with the page's session: its cookies and the accounts the app is signed in to. The page already runs the code the agent writes, with the same session.
 
 What the browser refuses:

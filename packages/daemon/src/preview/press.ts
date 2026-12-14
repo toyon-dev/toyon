@@ -23,6 +23,11 @@
 // line the call's row reads back to mark that picture (`pressedLine`). It ends with what the page
 // threw since the press: a handler that fails a moment later leaves the picture as it was, and
 // the agent has no other way to hear why before the person's next message.
+//
+// A preview command that stands a page in front of a program (an emulator, a game) can take
+// input for that program itself (input.ts). A press no tab made goes there: one with no tab to
+// ask, one every tab said it sent nothing for, and a point read off the command's own still,
+// which is a place on the program's screen and on no page. Never one a tab may have made.
 
 import { randomBytes } from "node:crypto";
 import {
@@ -52,7 +57,9 @@ import {
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { Hub } from "../core/hub.ts";
 import { type PageErrorService, thrown } from "./errors.ts";
+import { type InputSource, NO_TAB, pressScreen, type ScreenPressOptions } from "./input.ts";
 import type { Drawn } from "./shot.ts";
+import type { StillSource } from "./still.ts";
 import type { Views } from "./views.ts";
 
 /** which tab a press is asked of: never one already tried; `only` when a point binds it to the
@@ -83,6 +90,12 @@ export interface PressDeps {
   views: Views;
   /** what the page threw, for the answer to say what it has thrown since the press */
   errors: Pick<PageErrorService, "now" | "since">;
+  /** where the preview command takes input for its own program, and where its still is: null
+   * when it names no such path, `down` when it names one and is not running */
+  input: (worktreeId: string) => InputSource | "down" | null;
+  still: (worktreeId: string) => StillSource | "down" | null;
+  /** the post, the read and the wait of a press sent to the command; the real ones when absent */
+  screen?: Pick<ScreenPressOptions, "post" | "readStill" | "sleep">;
   /** how long a tab has to say what became of a press */
   outcomeMs?: number;
   /** and how long the picture has to follow */
@@ -99,8 +112,9 @@ const GRANTS_MAX = 8;
 
 const SHAPE =
   'press takes { do: "click" | "type" | "key" | "scroll" | "drag" | "hover" | "go", on?: string, at?: [x, y], text?: string, clear?: boolean, key?: string, hold?: number, by?: [dx, dy], to?: [x, y], over?: number, count?: 2, button?: "right", path?: string }.';
-const NOT_OPEN =
-  "Toyon is not open in any browser tab, so there is no page to press in: a press happens in the person's browser. Go on without it, and say so if it mattered.";
+const NOT_OPEN = `${NO_TAB}, so there is no page to press in: a press happens in the person's browser. Go on without it, and say so if it mattered.`;
+const OFF_STILL = "That point is read off the preview command's own still";
+const STILL_ONLY = `${OFF_STILL}, and the command names no \`input\` path to take a press on its screen. A press is otherwise made in the page, with Toyon open in a browser tab.`;
 const STALE =
   "The preview is not as it was in your last picture: it scrolled, changed size, reloaded or went to another page. Take a new picture and read the point off it.";
 const TAKE_ONE =
@@ -148,7 +162,7 @@ export class PressTool implements ToolProvider {
     return {
       name: PRESS_TOOL,
       description:
-        "Press something in this worktree's preview: click, type, press a key, scroll or drag, or send it to another of its pages, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. In a browser tab CSS :hover does not apply. In the Mac app the pointer is real: it is moved to each click, :hover applies under it and stays until the person moves theirs over the preview, and hover moves it without pressing. A native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags.",
+        "Press something in this worktree's preview: click, type, press a key, scroll or drag, or send it to another of its pages, and get a picture of the page after it. It happens in the person's own browser, on the page as they have it, so Toyon must be open in a tab, and what it does is real: a form it submits is submitted. Name the target with `on`, a CSS selector that matches one element, or with `at`, a point read off your last screenshot or press picture, in that picture's pixels. A point is refused when the page has scrolled, changed size, reloaded or gone to another page since that picture; take a new one. The answer says what was under the press, and where it landed in the picture that comes with it. The browser treats a press as script, so nothing follows that needs a person's own press: a file chooser, a new tab, fullscreen, pointer lock. In a browser tab CSS :hover does not apply. In the Mac app the pointer is real: it is moved to each click, :hover applies under it and stays until the person moves theirs over the preview, and hover moves it without pressing. A native select is chosen with type, and a drag is pointer and mouse events: it selects no text and moves nothing the browser itself drags. With no tab to press in, a preview command that takes input for its own program (an emulator, a game) is sent the press itself: a point read off its still is one finger on the program's screen, `on`, `clear`, hover, go and the right button do not apply, `by`, `to` and a drag are in the still's pixels, a drag being that finger dragged, and the answer is the still after it.",
       inputSchema: {
         type: "object",
         properties: {
@@ -275,8 +289,12 @@ export class PressTool implements ToolProvider {
     // a drag is held to the picture whatever names its start: its end is a point
     const pointed = at !== undefined || to !== undefined;
     let sent: PressAsk["act"] = act;
-    if (pointed) {
-      if (!view) return refused(at ? TAKE_ONE : TAKE_ONE_TO);
+    if (pointed && !view) {
+      // the agent's picture is the program's screen: the point is a place there, and on no page
+      if (!this.d.views.still(worktreeId)) return refused(at ? TAKE_ONE : TAKE_ONE_TO);
+      return (await this.toScreen(worktreeId, act, OFF_STILL)) ?? refused(STILL_ONLY);
+    }
+    if (pointed && view) {
       for (const [x, y] of [at, to].filter((p) => p !== undefined)) {
         if (x < 0 || y < 0 || x >= view.width || y >= view.height) {
           const which = to && at ? `${x}, ${y}` : "That point";
@@ -314,9 +332,33 @@ export class PressTool implements ToolProvider {
     }
     // a point's one tab is gone, or its page moved on: either way the picture is out of date
     if (pointed && (none === null || none === PRESS_MOVED || none === PRESS_ELSEWHERE)) return refused(STALE);
+    // no tab sent a page anything, so the command's own program may be sent the press, when it
+    // is one a finger or a keyboard makes: going to a page and hovering are a page's alone
+    const why = `No tab could press in this preview: ${none ?? "none has its page"}`;
+    const own =
+      act.do === "go" || act.do === "hover"
+        ? null
+        : await this.toScreen(worktreeId, act, pick.tried.size === 0 ? NO_TAB : why);
+    if (own) return own;
     if (pick.tried.size === 0) return refused(NOT_OPEN);
     if (none === PRESS_NO_POINTER) return refused(NO_POINTER);
-    return refused(`No tab could press in this preview: ${none ?? "none has its page"}.`);
+    return refused(`${why}.`);
+  }
+
+  /** The press, sent to the preview command's own program; null when the command takes none.
+   * `lead` says why no tab made it. The still after it is the agent's picture from here on, and
+   * a press that went out and brought none back leaves no picture to read a point off. */
+  private async toScreen(worktreeId: string, act: PressAct, lead: string): Promise<McpToolResult | null> {
+    const input = this.d.input(worktreeId);
+    if (input === null) return null;
+    const seen = this.d.views.still(worktreeId) ?? null;
+    const { result, sent, still } = await pressScreen(input, this.d.still(worktreeId), act, seen, {
+      ...this.d.screen,
+      lead,
+    });
+    if (still) this.d.views.noteStill(worktreeId, { width: still.width, height: still.height });
+    else if (sent) this.d.views.note(worktreeId, null);
+    return result;
   }
 
   /** The answer for a press that landed: what the page said, the picture after it, and what the

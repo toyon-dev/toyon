@@ -3,6 +3,7 @@ import {
   keepsCopiesApart,
   previewProc,
   runFrom,
+  runInput,
   runRemotes,
   runRerun,
   runSetup,
@@ -52,6 +53,12 @@ describe("run entries", () => {
     expect(runStill("vite")).toBeUndefined();
     expect(runStill({ cmd: "bun preview.ts" })).toBeUndefined();
     expect(runStill({ cmd: "bun preview.ts", still: "/still.png" })).toBe("/still.png");
+  });
+
+  test("an input is the path the long form names", () => {
+    expect(runInput("vite")).toBeUndefined();
+    expect(runInput({ cmd: "bun preview.ts", still: "/still.png" })).toBeUndefined();
+    expect(runInput({ cmd: "bun preview.ts", still: "/still.png", input: "/input" })).toBe("/input");
   });
 
   test("a command's stop time is the one its long form wrote, in milliseconds", () => {

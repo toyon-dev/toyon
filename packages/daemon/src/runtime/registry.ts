@@ -57,6 +57,7 @@ import type { Machine } from "../core/machine.ts";
 import type { Paths } from "../core/paths.ts";
 import type { PreviewGate } from "../core/remote.ts";
 import type { GroupEntry, StateStore } from "../core/state.ts";
+import type { InputSource } from "../preview/input.ts";
 import type { StillSource } from "../preview/still.ts";
 import { configFor, settingsLines, type WorktreeConfig } from "../repos/config.ts";
 import { watchConfigFile } from "../repos/watcher.ts";
@@ -1636,9 +1637,19 @@ export class RuntimeRegistry {
    * command names none, `down` when it names one and is not answering on its port (asleep,
    * starting, crashed). Only the preview's: it is the command whose page the picture stands for. */
   stillOf(id: string): StillSource | "down" | null {
+    return this.ownPath(id, "still");
+  }
+
+  /** Where the preview command takes input for its own program, for a press no tab can make: as
+   * `stillOf`, and of the same command, whose screen the point was read off. */
+  inputOf(id: string): InputSource | "down" | null {
+    return this.ownPath(id, "input");
+  }
+
+  private ownPath(id: string, which: "still" | "input"): StillSource | "down" | null {
     const rt = this.runtimes.get(id);
     const name = rt?.previewName;
-    const path = name === undefined ? undefined : rt?.run?.still[name];
+    const path = name === undefined ? undefined : rt?.run?.[which][name];
     if (!rt || name === undefined || path === undefined) return null;
     const target = targetOf(rt.procs?.states().find((p) => p.name === name));
     if (!target) return "down";

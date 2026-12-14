@@ -206,7 +206,7 @@ export class ShotTool implements ToolProvider {
     const still = await (this.d.readStill ?? readStill)(src);
     if ("failed" in still) return refused(`${lead} The command's own still did not come either: ${still.failed}`);
     // the agent's latest picture is the program's screen now, which no page's point maps onto
-    this.d.views?.note(worktreeId, null);
+    this.d.views?.noteStill(worktreeId, { width: still.width, height: still.height });
     const unused = (["path", "full", "width"] as const).filter((k) => asked[k] !== undefined);
     const said = unused.length
       ? ` ${unused.map((k) => `\`${k}\``).join(" and ")} ${unused.length > 1 ? "do" : "does"} not apply to a still.`

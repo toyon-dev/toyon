@@ -15,8 +15,10 @@ import {
 import { UploadStore } from "../agent/uploads.ts";
 import { Hub } from "../core/hub.ts";
 import { PageErrorService } from "./errors.ts";
+import type { InputMessage, InputSource } from "./input.ts";
 import { PressTool, parse } from "./press.ts";
 import { ShotTool } from "./shot.ts";
+import type { Still, StillSource } from "./still.ts";
 import { Views } from "./views.ts";
 
 // The `press` tool: the daemon presses nothing itself, so the whole of it is what it lets
@@ -24,6 +26,10 @@ import { Views } from "./views.ts";
 
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n a picture", "latin1");
 const SEEN: Seen = [700, 450, 0, 120, 1765670000000];
+/** a preview command that gives a still of its program's screen and takes input for it */
+const STILL_AT: StillSource = { name: "web", path: "/still.png", url: "http://127.0.0.1:4100/still.png", port: 4100 };
+const INPUT_AT: InputSource = { name: "web", path: "/input", url: "http://127.0.0.1:4100/input", port: 4100 };
+const SCREEN: Still = { bytes: PNG, mimeType: "image/png", width: 1080, height: 2400 };
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,6 +44,11 @@ function setup(
     remotes?: Array<{ name: string; remote: string; url: string }>;
     outcomeMs?: number;
     pictureMs?: number;
+    /** what the preview command says of a still and of input of its own */
+    still?: StillSource | "down" | null;
+    input?: InputSource | "down" | null;
+    /** what reading its still gives; the screen above when absent */
+    read?: Still | { failed: string };
   } = {},
 ) {
   const dir = mkdtempSync(join(tmpdir(), "toyon-press-"));
@@ -59,7 +70,19 @@ function setup(
   // what the page threw, as the shell would forward it, on a clock the test moves
   const clock = { now: 1000 };
   const errors = new PageErrorService({ hub, known: () => true, now: () => clock.now });
-  const shots = new ShotTool({ hub, known: () => true, uploads, still: () => null, views, errors });
+  /** what the command was posted, in order, and what its still reads as from here on */
+  const posts: InputMessage[] = [];
+  const screen = { read: o.read ?? SCREEN };
+  const readStill = async () => screen.read;
+  const shots = new ShotTool({
+    hub,
+    known: () => true,
+    uploads,
+    still: () => o.still ?? null,
+    views,
+    errors,
+    readStill,
+  });
   const tool = new PressTool({
     hub,
     standing: (id) => (id === "w1" ? { mode: world.mode, remotes: o.remotes ?? [] } : null),
@@ -67,6 +90,16 @@ function setup(
     shots,
     views,
     errors,
+    input: () => o.input ?? null,
+    still: () => o.still ?? null,
+    screen: {
+      post: async (_src, message) => {
+        posts.push(message);
+        return { said: "" };
+      },
+      readStill,
+      sleep: async () => {},
+    },
     outcomeMs: o.outcomeMs,
     pictureMs: o.pictureMs,
   });
@@ -85,7 +118,7 @@ function setup(
       },
       tab,
     );
-  return { tool, shots, views, uploads, asks, world, picture, dir, errors, clock };
+  return { tool, shots, views, uploads, asks, world, picture, dir, errors, clock, posts, screen };
 }
 
 /** the ask a call has sent, once it has */
@@ -644,5 +677,183 @@ describe("PressTool", () => {
       isError: true,
     });
     expect(stopped.asks).toHaveLength(1);
+  });
+
+  describe("a preview command that takes input for its own program", () => {
+    const own = { still: STILL_AT, input: INPUT_AT };
+
+    test("with no tab, a key goes to the command, and the still after it is the answer", async () => {
+      const { tool, posts, views } = setup({ tabs: [], ...own });
+      const r = await tool.call("w1", { do: "key", key: "Enter" });
+      expect(posts).toEqual([
+        { t: "key", key: "Enter", code: "Enter", down: true, repeat: false },
+        { t: "key", key: "Enter", code: "Enter", down: false, repeat: false },
+      ]);
+      expect(r).toEqual({
+        text: "Toyon is not open in any browser tab, so this went to `web`'s own screen (/input): pressed Enter. The picture is its still (/still.png) after it, the program's screen without the page around it, 1080 by 2400 pixels.",
+        images: [{ data: PNG.toString("base64"), mimeType: "image/png" }],
+      });
+      // the next point is read off that still
+      expect(views.still("w1")).toEqual({ width: 1080, height: 2400 });
+    });
+
+    test("a point is read off the command's still: the one screenshot gave, then the one each press gives", async () => {
+      const { tool, shots, posts, views, screen } = setup({ tabs: [], ...own });
+      // no picture yet: there is nothing a point could have been read off
+      expect((await tool.call("w1", { do: "click", at: [540, 600] })).text).toStartWith(
+        "A point is read off a picture",
+      );
+      expect(posts).toEqual([]);
+      await shots.call("w1", {});
+      expect(views.still("w1")).toEqual({ width: 1080, height: 2400 });
+      // the screen turns on its side with the press, and the next point is in the new still
+      screen.read = { ...SCREEN, width: 2400, height: 1080 };
+      const r = await tool.call("w1", { do: "click", at: [540, 600] });
+      expect(r.text).toStartWith(
+        "That point is read off the preview command's own still, so this went to `web`'s own screen (/input): tapped at 540, 600. The picture is its still (/still.png) after it, the program's screen without the page around it, 2400 by 1080 pixels, with the press at 1200, 270.",
+      );
+      expect(posts).toEqual([
+        { t: "touch", phase: "start", id: 0, x: 0.5, y: 0.25 },
+        { t: "touch", phase: "end", id: 0, x: 0.5, y: 0.25 },
+      ]);
+      await tool.call("w1", { do: "click", at: [600, 540] });
+      expect(posts.at(-1)).toEqual({ t: "touch", phase: "end", id: 0, x: 0.25, y: 0.5 });
+      expect((await tool.call("w1", { do: "click", at: [600, 1500] })).text).toContain(
+        "600, 1500 is outside the picture, which is 2400 by 1080 pixels.",
+      );
+    });
+
+    test("a point off the still is the program's, whatever tab has opened since", async () => {
+      const { tool, asks, posts, views } = setup({ tabs: [{ tab: "a" }], ...own });
+      views.noteStill("w1", { width: 1080, height: 2400 });
+      const r = await tool.call("w1", { do: "click", at: [108, 240] });
+      expect(asks).toEqual([]);
+      expect(posts[0]).toEqual({ t: "touch", phase: "start", id: 0, x: 0.1, y: 0.1 });
+      expect(r.isError).toBeUndefined();
+    });
+
+    test("a drag between two points of the still is one finger carried across the program's screen", async () => {
+      const { tool, asks, posts, views } = setup({ tabs: [{ tab: "a" }], ...own });
+      // an end with no picture at all to read it off is refused as it is for a page
+      expect((await tool.call("w1", { do: "drag", on: "#knob", to: [540, 1200] })).isError).toBe(true);
+      views.noteStill("w1", { width: 1080, height: 2400 });
+      const r = await tool.call("w1", { do: "drag", at: [108, 240], to: [540, 1200] });
+      expect(r.text).toStartWith(
+        "That point is read off the preview command's own still, so this went to `web`'s own screen (/input): dragged a finger from 108, 240 to 540, 1200.",
+      );
+      expect(asks).toEqual([]);
+      expect(posts[0]).toEqual({ t: "touch", phase: "start", id: 0, x: 0.1, y: 0.1 });
+      expect(posts.at(-1)).toEqual({ t: "touch", phase: "end", id: 0, x: 0.5, y: 0.5 });
+      expect(posts).toHaveLength(10);
+    });
+
+    test("what a screen cannot take is refused with nothing sent, and the still stays the picture", async () => {
+      const { tool, posts, views } = setup({ tabs: [], ...own });
+      views.noteStill("w1", { width: 1080, height: 2400 });
+      const r = await tool.call("w1", { do: "click", on: "#save" });
+      expect(r.isError).toBe(true);
+      expect(r.text).toStartWith(
+        "Toyon is not open in any browser tab, so a press goes to `web`'s own screen (/input). `on` names an element of a page",
+      );
+      expect(posts).toEqual([]);
+      expect(views.still("w1")).toEqual({ width: 1080, height: 2400 });
+    });
+
+    test("a press that went out and brought no still back leaves no picture to read a point off", async () => {
+      const failed = "/still.png on `web` answered 503.";
+      const { tool, posts, views } = setup({ tabs: [], ...own, read: { failed } });
+      views.noteStill("w1", { width: 1080, height: 2400 });
+      const r = await tool.call("w1", { do: "click", at: [540, 600] });
+      expect(r).toEqual({
+        text: `That point is read off the preview command's own still, so this went to \`web\`'s own screen (/input): tapped at 540, 600. No picture came after it: ${failed}`,
+      });
+      expect(posts).toHaveLength(2);
+      expect(views.still("w1")).toBeUndefined();
+      expect((await tool.call("w1", { do: "click", at: [540, 600] })).text).toStartWith(
+        "A point is read off a picture",
+      );
+      expect(posts).toHaveLength(2);
+    });
+
+    test("when every tab sent its page nothing, the command is sent the press, and the answer says why", async () => {
+      const a = { tab: "a" };
+      const { tool, asks, posts } = setup({ tabs: [a], ...own });
+      const call = tool.call("w1", { do: "type", text: "Ada" });
+      const { ask } = await sent(asks);
+      tool.failed(ask.ask, a, "none", "this tab holds no page for an agent");
+      expect((await call).text).toStartWith(
+        "No tab could press in this preview: this tab holds no page for an agent, so this went to `web`'s own screen (/input): sent 3 characters as text.",
+      );
+      expect(posts).toEqual([{ t: "text", text: "Ada" }]);
+    });
+
+    test("a press a tab may have made, or its page refused, is never sent to the command as well", async () => {
+      const a = { tab: "a" };
+      for (const why of ["refused", "unknown"] as const) {
+        const { tool, asks, posts } = setup({ tabs: [a, { tab: "b" }], ...own });
+        const call = tool.call("w1", { do: "key", key: "Enter" });
+        const { ask } = await sent(asks);
+        tool.failed(ask.ask, a, why, "no");
+        expect((await call).isError).toBe(true);
+        expect(posts).toEqual([]);
+      }
+      // a point off a tab's picture is a place on its page, which is not the program's screen
+      const gone = setup({ tabs: [], ...own });
+      gone.views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: a });
+      expect((await gone.tool.call("w1", { do: "click", at: [10, 10] })).text).toStartWith(
+        "The preview is not as it was in your last picture",
+      );
+      expect(gone.posts).toEqual([]);
+    });
+
+    test("going to a page and hovering are a page's alone, and are never sent to the command", async () => {
+      const { tool, posts } = setup({ tabs: [], ...own });
+      expect((await tool.call("w1", { do: "go", path: "/settings" })).text).toStartWith(
+        "Toyon is not open in any browser tab, so there is no page to press in",
+      );
+      expect((await tool.call("w1", { do: "hover", on: "#menu" })).text).toStartWith(
+        "Toyon is not open in any browser tab, so there is no page to press in",
+      );
+      expect(posts).toEqual([]);
+    });
+
+    test("the gates hold before the command is sent anything", async () => {
+      const plan = setup({ tabs: [], mode: "plan", ...own });
+      expect((await plan.tool.call("w1", { do: "key", key: "Enter" })).text).toContain("plan mode");
+      const ask = setup({ tabs: [], mode: "ask", ...own });
+      expect((await ask.tool.call("w1", { do: "key", key: "Enter" })).text).toContain("nobody was asked");
+      const stopped = setup({ tabs: [], ...own });
+      stopped.world.turning = false;
+      expect((await stopped.tool.call("w1", { do: "key", key: "Enter" })).text).toContain("was stopped");
+      expect([...plan.posts, ...ask.posts, ...stopped.posts]).toEqual([]);
+    });
+
+    test("a command that names no input path, or is not running, takes none", async () => {
+      const none = setup({ tabs: [], still: STILL_AT });
+      expect((await none.tool.call("w1", { do: "key", key: "Enter" })).text).toStartWith(
+        "Toyon is not open in any browser tab, so there is no page to press in",
+      );
+      none.views.noteStill("w1", { width: 1080, height: 2400 });
+      expect(await none.tool.call("w1", { do: "click", at: [540, 600] })).toEqual({
+        text: "That point is read off the preview command's own still, and the command names no `input` path to take a press on its screen. A press is otherwise made in the page, with Toyon open in a browser tab.",
+        isError: true,
+      });
+      const down = setup({ tabs: [], still: "down", input: "down" });
+      expect(await down.tool.call("w1", { do: "key", key: "Enter" })).toEqual({
+        text: "Toyon is not open in any browser tab. Its preview command takes input for its own screen, and is not running to take any.",
+        isError: true,
+      });
+      expect([...none.posts, ...down.posts]).toEqual([]);
+    });
+
+    test("a tab's picture takes the still's place as the last one, and the still takes a tab's", () => {
+      const views = new Views();
+      views.noteStill("w1", { width: 160, height: 144 });
+      views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: {} });
+      expect(views.still("w1")).toBeUndefined();
+      views.noteStill("w1", { width: 160, height: 144 });
+      expect(views.of("w1")).toBeUndefined();
+      expect(views.still("w1")).toEqual({ width: 160, height: 144 });
+    });
   });
 });

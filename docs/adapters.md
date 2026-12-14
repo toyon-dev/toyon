@@ -72,6 +72,7 @@ bun add @toyon-dev/preview-kit
 ## What an adapter should do
 
 - [Give a still](#a-still-for-the-agent) if the program can draw its screen with no browser.
+- [Take input](#input-from-the-agent) at a path if it gives a still.
 - Draw on a 2D canvas, or redraw a WebGL canvas at least ten times a second. A [picture of the page](preview.md#what-the-picture-leaves-out) leaves out a WebGL canvas that redraws less often.
 - Send a frame only after the page has drawn the ones before it. A slow page then gets fewer frames and no backlog.
 - [Ask whether the preview is hidden](preview.md#when-the-preview-is-hidden), and stop sending frames while it is.
@@ -132,6 +133,55 @@ An adapter can give one itself. Name a path in the settings file:
 - Toyon asks the command directly, with a `GET`. It waits 5 seconds. A redirect is refused.
 - Toyon asks only when no tab can draw the preview. The agent is told the picture is the program's screen and has no page around it.
 - Only the [`preview`](settings.md#keys) command's still is used, and only while that command is running.
+
+## Input from the agent
+
+The agent's [`press`](agents.md#press) tool clicks, types, presses keys and scrolls in the preview. The press is made in a Toyon tab. With no tab open there is no page to press in.
+
+An adapter can take the input itself. Name a path in the settings file, beside the still:
+
+```json
+{
+  "run": {
+    "web": { "cmd": "bun preview/server.ts", "still": "/still.png", "input": "/input" }
+  }
+}
+```
+
+- An `input` needs a `still`. The agent reads a point off the still, and gets the next still as the answer.
+- An adapter built on the [kit](#the-preview-kit) takes input at `/input`.
+- Toyon asks the command directly. Each request is a `POST` with one message as JSON.
+- A press is several messages. Toyon sends them in order and waits for each answer.
+- Answer with any 2xx status once the program has the input. Toyon waits 5 seconds. A redirect is refused.
+- A `text/plain` body is given to the agent, up to 300 characters. Use it for what the agent should know about the input.
+- Any other status stops the press. The agent is told the status and the `text/plain` body.
+- Half a second after the last message, Toyon reads the still.
+- Toyon posts only when no tab can make the press. A point read off the still always goes to the command.
+- Only the [`preview`](settings.md#keys) command's path is used, and only while that command is running.
+
+Toyon sends three messages:
+
+```json
+{ "t": "touch", "phase": "start", "id": 0, "x": 0.5, "y": 0.25 }
+{ "t": "text", "text": "Ada" }
+{ "t": "key", "key": "Enter", "code": "Enter", "down": true, "repeat": false }
+```
+
+| Message | Sent for | Fields |
+|---|---|---|
+| `touch` | A click, a scroll, a drag | `phase` is `"start"`, `"move"`, `"end"` or `"cancel"`. `id` is 0. `x` and `y` are fractions of the still, from 0 to 1. |
+| `text` | Typed text | `text` |
+| `key` | A key | `key` and `code` are the browser's names. `down` is true, then false. `repeat` is false. |
+
+- A click is `"start"`, then `"end"` at the same place 60 ms later.
+- A scroll is one finger dragged the other way: `"start"`, eight `"move"`, then `"end"` at the place of the last move.
+- A drag is one finger carried from the first point to the second, with the same messages.
+- A modifier is a key. `Shift+Tab` is Shift down, Tab down, Tab up, Shift up.
+- `code` is left out for a character whose key depends on the keyboard layout.
+- If the command refuses a message part of the way through a press, Toyon sends `"cancel"` for a finger that is down and `down` false for each key that is down.
+- A program with a mouse gets the same messages. Treat `"start"` and `"end"` as a click at that place.
+
+The agent cannot name an element, right-click, clear a field, hover or go to a page this way. Those need the page.
 
 ## Reloading
 

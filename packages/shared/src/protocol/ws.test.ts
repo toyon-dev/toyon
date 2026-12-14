@@ -87,6 +87,26 @@ describe("toyonConfigSchema", () => {
     );
   });
 
+  test("an input is a path on the command's own port, beside a still", () => {
+    const why = (web: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+      const r = toyonConfigSchema.safeParse({ run: { web: { cmd: "bun p.ts", ...web }, ...extra } });
+      return r.success ? null : issueReason(r.error, "invalid");
+    };
+    expect(why({ still: "/still.png", input: "/input" })).toBeNull();
+    expect(why({ still: "/still.png", input: "/device/input?from=toyon" })).toBeNull();
+    // another host, however it is spelled
+    expect(why({ still: "/still.png", input: "//elsewhere.example/input" })).not.toBeNull();
+    expect(why({ still: "/still.png", input: "http://elsewhere.example/input" })).not.toBeNull();
+    expect(why({ still: "/still.png", input: "input" })).not.toBeNull();
+    // the point is read off the still, and the still after it is the answer
+    expect(why({ input: "/input" })).toBe(
+      'run.web: "web" has an input and no still; a press there is read off its still',
+    );
+    expect(why({}, { cli: { cmd: "cargo run", view: "terminal", input: "/input" } })).toBe(
+      'run.cli: "cli" is a terminal command and has an input; it serves nothing',
+    );
+  });
+
   test("a command's stopTimeout is a duration from 1s to 30s", () => {
     const why = (stopTimeout: unknown) => {
       const r = toyonConfigSchema.safeParse({ run: { emulator: { cmd: "./emulator.sh", stopTimeout } } });

@@ -292,6 +292,29 @@ describe("RuntimeRegistry", () => {
       expect(registry.stillOf(wt.id)).toBeNull();
       expect(registry.stillOf("nope")).toBeNull();
     });
+
+    test("has the command's input path beside it, on the same port and down with it", async () => {
+      const takes: RepoInfo = {
+        ...repo,
+        config: { run: { web: { cmd: "true", still: "/still.png", input: "/input" } } },
+      };
+      const { registry } = make({ repo: takes });
+      expect(registry.inputOf(wt.id)).toBeNull();
+      await registry.start(wt, takes);
+      const port = registry.previewTarget(wt.id)!.port;
+      expect(registry.inputOf(wt.id)).toEqual({
+        name: "web",
+        path: "/input",
+        url: `http://127.0.0.1:${port}/input`,
+        port,
+      });
+      await registry.sleep(wt.id, "test");
+      expect(registry.inputOf(wt.id)).toBe("down");
+      // a still alone takes no input
+      const other = make({ repo: stills });
+      await other.registry.start(wt, stills);
+      expect(other.registry.inputOf(wt.id)).toBeNull();
+    });
   });
 
   test("previewTarget() is the running preview proc", async () => {

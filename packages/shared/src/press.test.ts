@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pressedAt, pressedLine, pressWords, wentWords } from "./press.ts";
+import { keyEventCode, parseKey, pressedAt, pressedLine, pressWords, wentWords } from "./press.ts";
 
 // A press's one line: what the person reads on the call's row, and on the card ask mode puts in
 // front of it, so it has to say what would be pressed from an input of any shape.
@@ -109,5 +109,56 @@ describe("wentWords", () => {
   test("two long paths still fit what a tab may say of a press", () => {
     const long = `/${"x".repeat(1999)}`;
     expect(wentWords(long, "/", `${long}y`).length).toBeLessThan(300);
+  });
+});
+
+// How a written key is read: by the page that dispatches it, and by the daemon when the press
+// goes to a preview command's own program.
+
+const NONE = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
+
+describe("parseKey", () => {
+  test("a named key is spelled as the event spells it, whatever the case", () => {
+    expect(parseKey("Enter")).toEqual({ key: "Enter", mods: NONE });
+    expect(parseKey("escape")).toEqual({ key: "Escape", mods: NONE });
+    expect(parseKey("Esc")).toEqual({ key: "Escape", mods: NONE });
+    expect(parseKey("Space")).toEqual({ key: " ", mods: NONE });
+    expect(parseKey("left")).toEqual({ key: "ArrowLeft", mods: NONE });
+    expect(parseKey("F5")).toEqual({ key: "F5", mods: NONE });
+  });
+
+  test("modifiers join with a plus, under the names people write", () => {
+    expect(parseKey("Shift+Tab")).toEqual({ key: "Tab", mods: { ...NONE, shiftKey: true } });
+    expect(parseKey("Control+k")).toEqual({ key: "k", mods: { ...NONE, ctrlKey: true } });
+    expect(parseKey("cmd+option+k")).toEqual({ key: "k", mods: { ...NONE, metaKey: true, altKey: true } });
+  });
+
+  test("one character is itself, and a shifted letter is its capital", () => {
+    expect(parseKey("a")).toEqual({ key: "a", mods: NONE });
+    expect(parseKey("Shift+a")).toEqual({ key: "A", mods: { ...NONE, shiftKey: true } });
+    expect(parseKey("é")).toEqual({ key: "é", mods: NONE });
+  });
+
+  test("the plus key is a key", () => {
+    expect(parseKey("+")).toEqual({ key: "+", mods: NONE });
+    expect(parseKey("Shift++")).toEqual({ key: "+", mods: { ...NONE, shiftKey: true } });
+  });
+
+  test("what is no key or no modifier is refused in a sentence", () => {
+    expect(parseKey("Hyper+k")).toBe('"Hyper" is not a modifier: Shift, Control, Alt or Meta.');
+    expect(parseKey("hello there")).toContain("is not a key");
+    expect(parseKey("")).toContain("is not a key");
+  });
+});
+
+describe("keyEventCode", () => {
+  test("a key's code follows from the key where the layout does not decide it", () => {
+    expect(keyEventCode("a")).toBe("KeyA");
+    expect(keyEventCode("A")).toBe("KeyA");
+    expect(keyEventCode("7")).toBe("Digit7");
+    expect(keyEventCode(" ")).toBe("Space");
+    expect(keyEventCode("Enter")).toBe("Enter");
+    expect(keyEventCode("é")).toBe("");
+    expect(keyEventCode("/")).toBe("");
   });
 });

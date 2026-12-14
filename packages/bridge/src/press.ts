@@ -16,6 +16,9 @@
 
 import { chordOf, isTyping, matchChord } from "@toyon/shared/chords";
 import {
+  type KeyMods,
+  keyEventCode,
+  NO_MODS,
   type PageAct,
   PRESS_DRAG_MAX_MS,
   PRESS_DRAG_MS,
@@ -25,6 +28,7 @@ import {
   type PressAct,
   type PressTarget,
   type Pt,
+  parseKey,
   type Seen,
 } from "@toyon/shared/press";
 
@@ -192,9 +196,6 @@ function unpressable(el: Element): string | null {
   }
   return null;
 }
-
-type Mods = { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
-const NO_MODS: Mods = { altKey: false, ctrlKey: false, metaKey: false, shiftKey: false };
 
 function fire(el: Element | Document, type: string, x: number, y: number, init: MouseEventInit = {}): boolean {
   const base: MouseEventInit = {
@@ -492,38 +493,6 @@ function quiet<T>(run: () => T): T {
 
 const keyTarget = (): Element => document.activeElement ?? document.body;
 
-const KEY_NAMES: Readonly<Record<string, string>> = {
-  enter: "Enter",
-  return: "Enter",
-  escape: "Escape",
-  esc: "Escape",
-  tab: "Tab",
-  space: " ",
-  backspace: "Backspace",
-  delete: "Delete",
-  arrowup: "ArrowUp",
-  arrowdown: "ArrowDown",
-  arrowleft: "ArrowLeft",
-  arrowright: "ArrowRight",
-  up: "ArrowUp",
-  down: "ArrowDown",
-  left: "ArrowLeft",
-  right: "ArrowRight",
-  home: "Home",
-  end: "End",
-  pageup: "PageUp",
-  pagedown: "PageDown",
-};
-const MOD_NAMES: Readonly<Record<string, keyof Mods>> = {
-  shift: "shiftKey",
-  control: "ctrlKey",
-  ctrl: "ctrlKey",
-  alt: "altKey",
-  option: "altKey",
-  meta: "metaKey",
-  cmd: "metaKey",
-  command: "metaKey",
-};
 const KEY_CODES: Readonly<Record<string, number>> = {
   Enter: 13,
   Escape: 27,
@@ -541,40 +510,8 @@ const KEY_CODES: Readonly<Record<string, number>> = {
   PageDown: 34,
 };
 
-/** A key as the agent wrote it (`Enter`, `a`, `Shift+Tab`, `Control+k`), as the event's own `key`
- * and modifiers; or the sentence that refuses it. */
-export function parseKey(written: string): { key: string; mods: Mods } | string {
-  // the key itself may be a plus: `+`, `Shift++`
-  const plus = written.endsWith("+");
-  const head = plus ? written.slice(0, -1).replace(/\+$/, "") : written;
-  const parts = head ? head.split("+") : [];
-  const name = plus ? "+" : (parts.pop() ?? "");
-  const mods = { ...NO_MODS };
-  for (const p of parts) {
-    const mod = MOD_NAMES[p.trim().toLowerCase()];
-    if (!mod) return `${JSON.stringify(clip(p, 20))} is not a modifier: Shift, Control, Alt or Meta.`;
-    mods[mod] = true;
-  }
-  const known = KEY_NAMES[name.trim().toLowerCase()];
-  if (known) return { key: known, mods };
-  // one character, counted as the person sees it
-  if ([...name].length === 1) return { key: mods.shiftKey ? name.toUpperCase() : name, mods };
-  // a name the event spec spells this way (F5, MediaPlayPause): passed through as written
-  if (/^[A-Z][A-Za-z0-9]{1,24}$/.test(name)) return { key: name, mods };
-  return `${JSON.stringify(clip(name, 20))} is not a key: use one character, or a name such as Enter, Escape, Tab or ArrowLeft.`;
-}
-
-function keyInit(key: string, mods: Mods): KeyboardEventInit {
-  const code =
-    key.length === 1
-      ? /[a-z]/i.test(key)
-        ? `Key${key.toUpperCase()}`
-        : /\d/.test(key)
-          ? `Digit${key}`
-          : key === " "
-            ? "Space"
-            : ""
-      : key;
+function keyInit(key: string, mods: KeyMods): KeyboardEventInit {
+  const code = keyEventCode(key);
   // the legacy numbers, which older handlers still read
   const keyCode = KEY_CODES[key] ?? (key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0);
   return { key, code, keyCode, which: keyCode, bubbles: true, cancelable: true, composed: true, view: window, ...mods };

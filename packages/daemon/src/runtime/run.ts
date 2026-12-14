@@ -8,6 +8,7 @@ import {
   previewProc,
   remoteOf,
   runCmd,
+  runInput,
   runRemotes,
   runRerun,
   runStill,
@@ -39,6 +40,8 @@ export interface ResolvedRun {
   rerun: string[];
   /** proc -> the path it answers at with a picture of its own screen, for the procs that name one */
   still: Record<string, string>;
+  /** proc -> the path it takes an input message at, for the procs that name one */
+  input: Record<string, string>;
   /** proc -> how long it has to exit between the two signals of a stop, for the ones that asked */
   stopMs: Record<string, number>;
 }
@@ -54,6 +57,7 @@ export const EMPTY_RUN: ResolvedRun = {
   terminal: [],
   rerun: [],
   still: {},
+  input: {},
   stopMs: {},
 };
 
@@ -92,9 +96,12 @@ export function resolveRun(
   }
   const borrowed = wt.kind === "main" ? [] : shared.filter((n) => !owned.has(n) && !(n in pointed));
   const still: Record<string, string> = {};
+  const input: Record<string, string> = {};
   for (const n of names) {
     const path = runStill(cfg.run[n]!);
     if (path !== undefined) still[n] = path;
+    const takes = runInput(cfg.run[n]!);
+    if (takes !== undefined) input[n] = takes;
   }
   const stopMs: Record<string, number> = {};
   for (const n of names) {
@@ -111,6 +118,7 @@ export function resolveRun(
     terminal,
     rerun: names.filter((n) => runRerun(cfg.run[n]!)),
     still,
+    input,
     stopMs,
   };
 }

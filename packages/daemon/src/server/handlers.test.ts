@@ -276,6 +276,8 @@ function make() {
     shots,
     views: pictures,
     errors: pageErrors,
+    input: () => null,
+    still: () => null,
   });
   // a gh that asks for its code and then waits, as the real one waits on a browser
   const github = new GithubService({

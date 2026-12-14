@@ -83,6 +83,15 @@ describe("resolveRun and stills", () => {
     expect(r.still).toEqual({ web: "/still.png", game: "/frame.jpg" });
     expect(resolveRun(base, { id: "w", kind: "worktree" }, NONE).still).toEqual({});
   });
+
+  test("names the path each command takes input at, apart from its still", () => {
+    const config = {
+      run: { api: "a", web: { cmd: "w", still: "/still.png", input: "/input" }, game: { cmd: "g", still: "/f.jpg" } },
+    };
+    const r = resolveRun({ ...base, config }, { id: "w", kind: "worktree" }, NONE);
+    expect(r.input).toEqual({ web: "/input" });
+    expect(resolveRun(base, { id: "w", kind: "worktree" }, NONE).input).toEqual({});
+  });
 });
 
 describe("resolveRun and the shared tier", () => {

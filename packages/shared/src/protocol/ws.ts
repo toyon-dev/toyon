@@ -7,7 +7,7 @@
 import { z } from "zod";
 import { ATTACHMENT_LIMITS, ATTACHMENTS_PER_MESSAGE, limitMessage, overLimit, SHOT_MARKS } from "../attachment.ts";
 import { cachePathReason } from "../cache.ts";
-import { previewProc, runFrom, runPaths, runRemotes, runStill, runView } from "../config.ts";
+import { previewProc, runFrom, runInput, runPaths, runRemotes, runStill, runView } from "../config.ts";
 import type { PairedMachine, Remote, TailscaleReadiness } from "../daemon.ts";
 import { MAX_DURATION_MS, MAX_STOP_MS, MIN_DURATION_MS, MIN_STOP_MS, parseDuration } from "../duration.ts";
 import { githubHost } from "../gh.ts";
@@ -609,6 +609,11 @@ export const runProcSchema = z.object({
     .max(PREVIEW_PATH_MAX)
     .refine((p) => PREVIEW_PATH.test(p), "a still is a path on the command's own port, starting with one slash")
     .optional(),
+  input: z
+    .string()
+    .max(PREVIEW_PATH_MAX)
+    .refine((p) => PREVIEW_PATH.test(p), "an input is a path on the command's own port, starting with one slash")
+    .optional(),
   stopTimeout: stopTimeout.optional(),
 });
 /** a proc: the command alone, or the long form */
@@ -713,6 +718,9 @@ export const toyonConfigSchema = z
       if (runView(entry) !== "terminal") {
         if (typeof entry !== "string" && entry.rerun !== undefined)
           refuse(`"${name}" has rerun without "view": "terminal"; only a terminal command is run again`);
+        // a press with no tab reads its point off the still and is answered with the next one
+        if (runInput(entry) !== undefined && runStill(entry) === undefined)
+          refuse(`"${name}" has an input and no still; a press there is read off its still`);
         continue;
       }
       if (runFrom(entry) === "trunk")
@@ -721,6 +729,7 @@ export const toyonConfigSchema = z
       if (Object.keys(runRemotes(entry)).length > 0)
         refuse(`"${name}" is a terminal command and cannot point at a remote`);
       if (runStill(entry) !== undefined) refuse(`"${name}" is a terminal command and has a still; it serves nothing`);
+      if (runInput(entry) !== undefined) refuse(`"${name}" is a terminal command and has an input; it serves nothing`);
     }
   });
 

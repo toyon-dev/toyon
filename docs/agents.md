@@ -138,6 +138,7 @@ Takes a picture of the copy's preview and gives it to the agent. The chat shows 
 Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac app or your browser. The chat shows what was pressed, with a picture of the page after it.
 
 - The page does the pressing, in one Toyon tab. Toyon must be open in the Mac app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that nothing was pressed.
+- If no tab can press and the preview's command [takes input](adapters.md#input-from-the-agent), Toyon sends the press to that command. See [With no tab](#with-no-tab).
 - The tab can be on another chat. The preview must be running. A tab on a phone does not press.
 - A press is real. A form it submits is submitted.
 - The agent can send the preview to another page of the same preview. Your preview goes to that page. What you typed on the page it leaves is lost.
@@ -165,6 +166,20 @@ Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac
 - It is refused while a command of the copy is pointed at a remote.
 
 The limits are in [trust.md](trust.md#what-press-can-do).
+
+#### With no tab
+
+A [preview adapter](adapters.md) shows a program that is not a web page, such as an emulator. Its command can take a press itself, at the `input` path of the settings file.
+
+- Toyon sends the press there when no tab is open, or when no open tab has the page.
+- The agent reads a point off the command's [still](adapters.md#a-still-for-the-agent). It gets that still from `screenshot` with no tab open.
+- A click is one finger down and up at the point. A scroll is one finger dragged the other way. A drag is one finger carried from the first point to the second.
+- Typed text and keys go to the program.
+- The agent cannot name an element, right-click, clear a field, hover or go to a page. Those are refused.
+- The agent gets the still taken half a second after the press. The next point is read off that still.
+- A point read off a still goes to the command even if a tab has opened since.
+- If the command refuses a message part of the way through a press, Toyon tells it to lift the finger and the keys, and tells the agent.
+- The same modes apply: refused in plan mode, a card in ask mode.
 
 ## Claude Code
 

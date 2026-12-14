@@ -79,6 +79,11 @@ export function runStill(entry: RunEntry): string | undefined {
   return typeof entry === "string" ? undefined : entry.still;
 }
 
+/** the path a `run` entry takes an input message at, when it names one */
+export function runInput(entry: RunEntry): string | undefined {
+  return typeof entry === "string" ? undefined : entry.input;
+}
+
 /** how long a `run` entry has asked for between the two signals of a stop, in milliseconds;
  * undefined for one that takes the default */
 export function runStopMs(entry: RunEntry): number | undefined {

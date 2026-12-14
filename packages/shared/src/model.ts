@@ -52,6 +52,10 @@ export interface RunProc {
    * the picture the agent is given when no tab can draw the preview. For a command whose page
    * stands in front of a program that can draw itself (a game, an emulator). */
   still?: string;
+  /** a path on the command's own port that takes a `POST` of one input message, for the same kind
+   * of command: where a press goes when no tab has the page to press in. The point is read off
+   * the still and the still after it is the answer, so it is written only beside `still`. */
+  input?: string;
   /** how long the command has to exit after SIGTERM before it is killed, as a duration ("15s"),
    * for one that saves state on its way out; absent, three seconds */
   stopTimeout?: string;

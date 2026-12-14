@@ -498,6 +498,8 @@ const presses = new PressTool({
   shots,
   views,
   errors: pageErrors,
+  input: (id) => runtime.inputOf(id),
+  still: (id) => runtime.stillOf(id),
 });
 if (managed.policy.press) tools.add(presses);
 // worktrees that finished with nothing to keep go into the archive on their own, after a while

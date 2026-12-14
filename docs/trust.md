@@ -167,8 +167,6 @@ Toyon sends no telemetry. These are the requests Toyon makes:
 | GitHub CLI download, from github.com | When you press "connect GitHub", or "connect" for a GitHub Enterprise host, on a machine with no `gh`. Again when the version Toyon pins changes. |
 | GitHub, through `gh` | github.com, and any GitHub Enterprise host you sign in to. When you sign in. When a window connects, to read who is signed in. For pull requests. Toyon turns off `gh`'s own telemetry for these. |
 
-The Claude Code adapter is `@agentclientprotocol/claude-agent-acp`, the official adapter.
-
 All other traffic comes from the agents you sign into, your dev servers, and `git push`.
 
 ## Report a vulnerability

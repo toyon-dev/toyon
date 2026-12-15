@@ -20,6 +20,26 @@
        the column. Nothing here needs to reach out: what covers is a Float, in the top layer. */
     overflow: clip;
   }
+  /* The agents' own pages (agentPage.ts): frames nobody sees, in a box of their own over the
+     whole column and out of its flow, so a pane that takes the centre's area takes nothing from
+     them. Each is the size it was given when it went up, and what runs past the column is
+     clipped by it. Painted at nothing with a filter and not with `opacity` or `visibility`, for
+     the reason a held frame is (below): a browser stops laying out and drawing a frame from
+     another origin that it takes to be out of sight. They take no press: what is under them is
+     what the person is using. */
+  .center-agent-frames {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    & iframe {
+      position: absolute;
+      top: 0;
+      left: 0;
+      border: none;
+      filter: opacity(0);
+      pointer-events: none;
+    }
+  }
   .center-area {
     flex: 1;
     /* the floor a pane drag leaves it too (Center.tsx): the stack shrinks before the preview

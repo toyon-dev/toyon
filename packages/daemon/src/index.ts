@@ -69,6 +69,7 @@ import { GithubService } from "./github/service.ts";
 import { PageErrorService } from "./preview/errors.ts";
 import { PressTool, pointedAt } from "./preview/press.ts";
 import { ShotTool } from "./preview/shot.ts";
+import { ShowTool } from "./preview/show.ts";
 import { Views } from "./preview/views.ts";
 import { AfterLand } from "./repos/afterLand.ts";
 import { configFor } from "./repos/config.ts";
@@ -265,6 +266,7 @@ const runtime: RuntimeRegistry = new RuntimeRegistry({
   chatFile: (id) => worktrees.chatFile(id),
   handoffSays: (id, listId) => handoff.says(id, listId),
   pressGranted: (id, input) => presses.grant(id, input),
+  agentPage: (id) => views.path(id),
   atRest: (id) => handoff.atRest(id),
   standing: (id): Promise<WorkStanding | null> => worktrees.standing(id),
   tier: (id) => worktrees.tierStanding(id),
@@ -474,6 +476,8 @@ const idle = new IdlePolicy({
   warmSpare: (repoId) => repos.warm(repoId),
   unshown: () => runtime.unshown(),
 });
+/** how long an agent's picture waits for commands it woke to answer: a dev server's cold start */
+const SHOT_WAKE_MS = 20_000;
 // a picture of a worktree's preview for its agent, drawn by a tab that has Toyon open
 const views = new Views();
 const shots = new ShotTool({
@@ -483,10 +487,27 @@ const shots = new ShotTool({
   still: (id) => runtime.stillOf(id),
   views,
   errors: pageErrors,
+  // A turn that starts on a row nobody is looking at leaves its commands asleep, and a tab puts
+  // no page up for commands that are not running: the agent's look is what brings them up.
+  wake: async (id) => {
+    const procs = runtime.get(id)?.procs;
+    // up, or with nothing to run: the tab says which
+    if (!procs?.asleep) return null;
+    try {
+      await runtime.wake(id);
+    } catch (e) {
+      return `This worktree's commands are asleep and could not be started: ${e instanceof Error ? e.message : String(e)}`;
+    }
+    if (await runtime.awaitPreview(id, SHOT_WAKE_MS)) return null;
+    const short = idle.short();
+    return `This worktree's commands were asleep and have not come up${short ? `: ${short}` : " yet"}. Take the picture again in a moment.`;
+  },
 });
 tools.add(shots);
-// a press in that preview, made by the page in one such tab. A machine whose policy turns it
-// off never lists the tool, so no agent there is told it exists.
+// a page of the preview offered to the person, as a row they press
+tools.add(new ShowTool({ known: (id) => state.worktree(id) !== undefined }));
+// a press on the agent's page of that preview, made by the page in the tab that holds it. A
+// machine whose policy turns it off never lists the tool, so no agent there is told it exists.
 const presses = new PressTool({
   hub,
   standing: (id) => {

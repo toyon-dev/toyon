@@ -11,6 +11,7 @@ import {
   RESTART_TOOL,
   SHELL_TOOL,
   SHOT_TOOL,
+  SHOW_TOOL,
   type Span,
   STOP_TOOL,
   splitSpanLines,
@@ -108,11 +109,13 @@ const NAME_ICON = new Map<string, IconName>([
   [STOP_TOOL, "stop"],
   // the restart tool starts a command over: the glyph the preview's reload wears
   [RESTART_TOOL, "reload"],
-  // the screenshot tool takes a picture of the preview: a camera. Not the eye, which is the
-  // button a row that touched a file shows at its far end to open that file
+  // the screenshot tool takes a picture of a page: a camera. Not the eye, which is the button a
+  // row that touched a file shows at its far end to open that file
   [SHOT_TOOL, "camera"],
-  // the press tool acts on the preview as a hand would: the pointer a hand moves there
+  // the press tool acts on a page as a hand would: the pointer a hand moves there
   [PRESS_TOOL, "press"],
+  // the show tool offers a page to open in the preview: the glyph of a thing opened elsewhere
+  [SHOW_TOOL, "external"],
   // the other half of ExitPlanMode, which the adapter kinds as a mode switch
   ["EnterPlanMode", "swap"],
   // a message that left this chat for another agent's: the glyph Toyon's own "sent" row wears.
@@ -160,16 +163,28 @@ function restartWords(call: ToolCall): string {
   return reason ? `restart ${name}: ${reason}` : `restart ${name}`;
 }
 
-/** what the screenshot tool took a picture of, as the row's line: the picture itself is drawn
- * under the row once it is in, and until then this is all that says one is being taken */
+/** What the screenshot tool took a picture of, as the row's line: the picture itself is drawn
+ * under the row once it is in, and until then this is all that says one is being taken. Whose
+ * page is said: the agent's own, which the person does not see, or the preview they have. */
 function shotWords(call: ToolCall): string {
-  const input = call.input as { full?: unknown; width?: unknown } | null;
-  const path = field(call, "path").trim();
+  const input = call.input as { full?: unknown; width?: unknown; theirs?: unknown } | null;
   const whole = input?.full === true;
-  // the person's preview goes that wide for the picture: the row is what tells them why it did
+  if (input?.theirs === true)
+    return whole ? "a picture of the whole page in your preview" : "a picture of your preview";
+  const path = field(call, "path").trim();
   const wide = typeof input?.width === "number" ? `, ${input.width} wide` : "";
-  if (path) return `${whole ? `a picture of the whole page at ${path}` : `a picture of ${path}`}${wide}`;
-  return `${whole ? "a picture of the whole page" : "a picture of the preview"}${wide}`;
+  return `a picture of its ${whole ? "whole page" : "page"}${path ? ` at ${path}` : ""}${wide}`;
+}
+
+/** the page the show tool offers, as the row's line; the row's button is what opens it */
+function showWords(call: ToolCall): string {
+  const path = showPath(call);
+  return path ? `show ${path}` : "show a page";
+}
+
+/** the page of the preview a show call offers, or nothing when its input names none */
+export function showPath(call: ToolCall): string {
+  return call.name === SHOW_TOOL ? field(call, "path").trim() : "";
 }
 
 /** The tool a load fetched the schema of, which is the call that most likely comes next: Claude
@@ -461,9 +476,12 @@ export function toolLabel(call: ToolCall, roots: string[] = []): ToolRowText {
   // the press tool's line is what it was asked to press, in the words its ask-mode card uses;
   // what the page said was under it is the output below
   const pressing = call.name === PRESS_TOOL ? pressWords(call.input) : "";
+  // the show tool's line is the page it offers; its `path` is a page too
+  const showing = call.name === SHOW_TOOL ? showWords(call) : "";
   const v =
     shot ||
     pressing ||
+    showing ||
     filePathOf(call) ||
     command ||
     field(call, "path") ||
@@ -618,10 +636,10 @@ export function toolBlocks(call: ToolCall, output: string): OutputBlock[] {
 
 /** the file the call names, where it names one. Unlike the row's hint this stays absolute and keeps
  * its extension, which is what says the language a diff under it is written in. The screenshot
- * tool names none: its `path` is a page of the preview (`/settings`), and the daemon's disk has
- * no file there for the row to open or reveal. */
+ * and show tools name none: their `path` is a page of the preview (`/settings`), and the daemon's
+ * disk has no file there for the row to open or reveal. */
 export function callPath(call: ToolCall): string {
-  if (call.name === SHOT_TOOL || call.name === PRESS_TOOL) return "";
+  if (call.name === SHOT_TOOL || call.name === PRESS_TOOL || call.name === SHOW_TOOL) return "";
   return filePathOf(call) || field(call, "path");
 }
 

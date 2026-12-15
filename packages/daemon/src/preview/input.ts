@@ -9,7 +9,7 @@
 // screen when no page is there to ask, and a finger down and up at a place is a click to either.
 // Guarded as the still is: the command's own port, no redirect, a bounded wait, a bounded answer.
 
-import { keyEventCode, PRESS_DRAG_MS, type PressAct, parseKey } from "@toyon/shared";
+import { keyEventCode, landedEnd, PRESS_DRAG_MS, type PressAct, type Pt, parseKey } from "@toyon/shared";
 import type { McpToolResult } from "../agent/mcp.ts";
 import { oneLine, readStill, type Still, type StillSource } from "./still.ts";
 import type { Picture } from "./views.ts";
@@ -72,7 +72,6 @@ export function planInput(
   seen: Picture | null,
 ): { steps: Step[]; did: string; at?: [number, number] } | { refused: string } {
   const refused = (text: string) => ({ refused: text });
-  if (act.do === "go") return refused("`go` sends a page to another address, and the program's own screen is no page.");
   if (act.do === "hover") {
     return refused("`hover` does not apply to the program's own screen: a finger there is down, or it is not there.");
   }
@@ -363,12 +362,15 @@ export async function pressScreen(
   // (`pressedAt`): the place as a pixel of this still, whatever size the last one was. What the
   // command said of the still goes before it for that reason.
   const note = after.said ? ` \`${input.name}\` says of the still: "${after.said}".` : "";
-  const landed = planned.at
-    ? `, with the press at ${Math.min(after.width - 1, Math.round(planned.at[0] * after.width))}, ${Math.min(after.height - 1, Math.round(planned.at[1] * after.height))}`
-    : "";
+  const landed: Pt | undefined = planned.at
+    ? [
+        Math.min(after.width - 1, Math.round(planned.at[0] * after.width)),
+        Math.min(after.height - 1, Math.round(planned.at[1] * after.height)),
+      ]
+    : undefined;
   return {
     result: {
-      text: `${done}${note} The picture is its still (${still.path}) after it, the program's screen without the page around it, ${after.width} by ${after.height} pixels${landed}.`,
+      text: `${done}${note} The picture is its still (${still.path}) after it, the program's screen without the page around it${landedEnd(after, landed)}`,
       images: [{ data: after.bytes.toString("base64"), mimeType: after.mimeType }],
     },
     sent: true,

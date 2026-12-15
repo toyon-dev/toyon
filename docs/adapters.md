@@ -118,9 +118,9 @@ In the page:
 
 ## A still for the agent
 
-The agent's [`screenshot`](agents.md#screenshot) tool is drawn by a Toyon tab. With no tab open there is no picture.
+The agent's [`screenshot`](agents.md#screenshot) tool draws a page of the preview that the agent has to itself. For an adapter that would be a second viewer of one program.
 
-An adapter can give one itself. Name a path in the settings file:
+An adapter can give the picture itself. Name a path in the settings file:
 
 ```json
 {
@@ -133,13 +133,15 @@ An adapter can give one itself. Name a path in the settings file:
 - The path must return a PNG or a JPEG of the program's screen as it is now.
 - At most 5 MB, and 2576 pixels on a side.
 - Toyon asks the command directly, with a `GET`. It waits 5 seconds. A redirect is refused.
-- Toyon asks only when no tab can draw the preview. The agent is told the picture is the program's screen and has no page around it.
+- A command that names a `still` is [a program behind a page](agents.md#a-program-behind-a-page). The agent's picture is the still, with a tab open or without, and the agent has no page of the preview.
+- The agent is told the picture is the program's screen and has no page around it.
+- A command that names no `still` is treated as a web page. The agent's page is then a second page on the command, open beside yours. Serve more than one viewer, or name a `still`.
 - To tell the agent something about the picture, set the `x-toyon-note` header on the answer. The agent is given its text with the picture, up to 300 characters. Use it for how old the picture is, or what it is a picture of.
 - Only the [`preview`](settings.md#keys) command's still is used, and only while that command is running.
 
 ## Input from the agent
 
-The agent's [`press`](agents.md#press) tool clicks, types, presses keys and scrolls in the preview. The press is made in a Toyon tab. With no tab open there is no page to press in.
+The agent's [`press`](agents.md#press) tool clicks, types, presses keys and scrolls on the agent's page of the preview. A command that names a `still` has no such page, so the agent cannot press unless the command takes the input.
 
 An adapter can take the input itself. Name a path in the settings file, beside the still:
 
@@ -159,7 +161,7 @@ An adapter can take the input itself. Name a path in the settings file, beside t
 - A `text/plain` body is given to the agent, up to 300 characters. Use it for what the agent should know about the input.
 - Any other status stops the press. The agent is told the status and the `text/plain` body.
 - Half a second after the last message, Toyon reads the still. The agent is given its [`x-toyon-note`](#a-still-for-the-agent) too.
-- Toyon posts only when no tab can make the press. A point read off the still always goes to the command.
+- Toyon posts every press to the command, with a tab open or without. A point is read off the still.
 - Only the [`preview`](settings.md#keys) command's path is used, and only while that command is running.
 
 Toyon sends three messages:
@@ -184,7 +186,7 @@ Toyon sends three messages:
 - If the command refuses a message part of the way through a press, Toyon sends `"cancel"` for a finger that is down and `down` false for each key that is down.
 - A program with a mouse gets the same messages. Treat `"start"` and `"end"` as a click at that place.
 
-The agent cannot name an element, right-click, clear a field, hover or go to a page this way. Those need the page.
+The agent cannot name an element, right-click, clear a field or hover this way. Those need a page.
 
 ## Reloading
 

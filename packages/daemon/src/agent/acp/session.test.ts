@@ -4576,12 +4576,17 @@ describe("AcpSession permission modes", () => {
       ["allow-once", [input]],
     ] as const) {
       const said: unknown[] = [];
-      const w = world(fake, claudeSpec, 60_000, undefined, { mode: () => "ask", onPressGranted: (i) => said.push(i) });
+      const w = world(fake, claudeSpec, 60_000, undefined, {
+        mode: () => "ask",
+        onPressGranted: (i) => said.push(i),
+        agentPage: () => "/signup",
+      });
       w.session.send("press save");
       await waitFor(() => !!openAsk(w.events));
       const card = w.events.at(-1) as Extract<AgentEvent, { type: "agent-permission" }>;
-      // the person reads what would be pressed, not the tool's name
-      expect(card.title).toBe("press #save in the preview");
+      // the person reads what would be pressed, and on which page of the agent's own, which
+      // they do not see: not the tool's name
+      expect(card.title).toBe("press #save on its page at /signup");
       expect(said).toEqual([]);
       w.session.answer(card.id, { kind: "choice", choiceId });
       await w.idle();
@@ -5357,10 +5362,11 @@ describe("permissionParts", () => {
 
   test("a press reads as what it presses, under every name an adapter gives the tool", () => {
     const rawInput = { do: "type", text: "Ada", on: "#name" };
-    const title = 'type "Ada" into #name in the preview';
-    expect(permissionParts(request({ toolCallId: "t1", name: "mcp__toyon__press", kind: "other", rawInput }))).toEqual({
-      title,
-    });
+    const title = 'type "Ada" into #name on its page';
+    const press = request({ toolCallId: "t1", name: "mcp__toyon__press", kind: "other", rawInput });
+    expect(permissionParts(press)).toEqual({ title });
+    // the page the agent's own is on is said, where one is up: the person cannot see it
+    expect(permissionParts(press, false, "/signup?plan=pro")).toEqual({ title: `${title} at /signup?plan=pro` });
     expect(
       permissionParts(
         request({

@@ -1501,30 +1501,39 @@ describe("handlers", () => {
     expect(agent.sent.filter((m) => m.asked)).toHaveLength(1);
   });
 
-  test("an agent's picture of the preview is asked of a tab and answered through its upload", async () => {
+  test("an agent's picture of its own page is asked of a tab and answered through its upload", async () => {
     const { services, ctx, repo } = make();
     const r = await services.repos.register(repo);
     r.needsSetup = false;
     const wt = await services.worktrees.create(r.id, "feature");
     const shots = services.shots as ShotTool;
     const asks: ShotAsk[] = [];
-    // the socket layer's part: one tab, which has the row on screen once it is open
+    // the socket layer's part: one tab, once it is open, asked unless it already said no
     let open = false;
-    services.hub.on("shotAsk", (id, ask, to, sent) => {
-      const mine = open && id === wt.id && to === "showing";
-      if (mine) asks.push(ask);
-      sent(mine ? 1 : 0);
+    services.hub.on("pageShotAsk", (id, ask, pick, sent) => {
+      const mine = open && id === wt.id && !pick.tried.has(ctx.socket);
+      if (mine) {
+        pick.tried.add(ctx.socket);
+        asks.push(ask);
+      }
+      sent(mine ? ctx.socket : null);
     });
     // no tab is open: nobody is asked
     expect((await shots.call(wt.id, {})).isError).toBe(true);
     expect(asks).toEqual([]);
     open = true;
+    /** the ask a call has sent, once it has: the tool looks to the worktree's commands first */
+    const asked = async (n: number) => {
+      for (let i = 0; i < 50 && asks.length < n; i++) await new Promise((r) => setTimeout(r, 1));
+    };
     // the tab draws nothing
     const missed = shots.call(wt.id, {});
-    await dispatch({ t: "shot-failed", ask: asks[0]!.ask, reason: "There is no picture." }, ctx, services);
+    await asked(1);
+    await dispatch({ t: "shot-failed", ask: asks[0]!.ask, why: "none", reason: "There is no picture." }, ctx, services);
     expect(await missed).toEqual({ text: "There is no picture.", isError: true });
     // the tab draws, uploads and names the upload
     const call = shots.call(wt.id, { path: "/a" });
+    await asked(2);
     expect(asks[1]).toEqual({ ask: asks[1]!.ask, path: "/a" });
     const uploads = services.attachments.uploads;
     const up = await uploads.put("image", "image/png", [Buffer.from("png bytes")]);
@@ -1534,7 +1543,7 @@ describe("handlers", () => {
         ask: asks[1]!.ask,
         upload: up.upload,
         page: "/a",
-        fresh: false,
+        agent: true,
         width: 800,
         height: 600,
         leftOut: [],
@@ -1543,7 +1552,7 @@ describe("handlers", () => {
       services,
     );
     expect(await call).toEqual({
-      text: "The part on screen of the preview at /a, 800 by 600 pixels.",
+      text: "The part on screen of your page at /a, 800 by 600 pixels.",
       images: [{ data: Buffer.from("png bytes").toString("base64"), mimeType: "image/png" }],
     });
     expect(uploads.path(up.upload)).toBeNull();
@@ -1562,6 +1571,13 @@ describe("handlers", () => {
     expect(agent.recorded.map((e) => e.type)).not.toContain("page-error");
     await dispatch({ t: "page-loaded", worktreeId: wt.id }, ctx, services);
     expect(held.recent(wt.id)).toEqual([]);
+    // what the agent's own page threw is held apart, and is not what the next message says
+    await dispatch({ t: "page-error", worktreeId: wt.id, message: "agent boom", agent: true }, ctx, services);
+    expect(held.recent(wt.id)).toEqual([]);
+    expect(held.ambient(wt.id)).toBeUndefined();
+    expect(held.recent(wt.id, true)).toEqual(["agent boom"]);
+    await dispatch({ t: "page-loaded", worktreeId: wt.id, agent: true }, ctx, services);
+    expect(held.recent(wt.id, true)).toEqual([]);
   });
 
   test("continue sends the agent on after a stop, and only when the chat ends on one", async () => {

@@ -33,6 +33,7 @@ import { grantCookie, previewGrant, sameSecret } from "../core/remote.ts";
 import type { RemoteSwitch } from "../core/remoteSwitch.ts";
 import type { Tailnet } from "../core/tailnet.ts";
 import type { DraftStore } from "../drafts/store.ts";
+import { pickTab, type TabPick } from "../preview/tabs.ts";
 import { setWaitingColors } from "../runtime/proxy.ts";
 import { dispatch, openedFrame, type Services } from "./handlers.ts";
 import { createFetch, type HttpOpts, type WsData } from "./http.ts";
@@ -318,8 +319,9 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     broadcast(openedFrame(o));
     s.opens.delivered();
   });
-  // an agent's ask for a picture of its preview: to the tabs with that row on screen, or to every
-  // other tab with its hello, and the tool is told how many that was, since it waits on each
+  // an agent's ask for a picture of the person's own preview: to the tabs with that row on
+  // screen, or to every other tab with its hello, and the tool is told how many that was, since it
+  // waits on each
   s.hub.on("shotAsk", (worktreeId, ask, to, sent) => {
     let tabs = 0;
     for (const ws of sockets) {
@@ -329,17 +331,27 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
     }
     sent(tabs);
   });
-  // an agent's ask for a press in its preview: to one tab, since each one asked would press. The
-  // tab a point is bound to, or else the one that drew the agent's last picture, then the ones
-  // with the row on screen, then the rest; never one already tried
+  // An ask about an agent's own page, which one tab keeps: to one tab, since each one asked would
+  // put a page up or press. Which one is the tool's to say (preview/tabs.ts).
+  const oneTab = (worktreeId: string, pick: TabPick): ServerWebSocket<WsData> | null => {
+    const open = [...sockets].filter((ws) => ws.data.helloed);
+    const tab = pickTab(
+      open.map((ws) => ({ tab: ws.data, showing: ws.data.view === worktreeId })),
+      pick,
+    );
+    if (!tab) return null;
+    pick.tried.add(tab);
+    return open.find((ws) => ws.data === tab) ?? null;
+  };
+  s.hub.on("pageShotAsk", (worktreeId, ask, pick, sent) => {
+    const to = oneTab(worktreeId, pick);
+    if (to) send(to, { t: "shot-ask", worktreeId, ...ask });
+    sent(to?.data ?? null);
+  });
   s.hub.on("pressAsk", (worktreeId, ask, pick, sent) => {
-    const open = [...sockets].filter((ws) => ws.data.helloed && !pick.tried.has(ws.data));
-    const rank = (ws: ServerWebSocket<WsData>) => (ws.data === pick.prefer ? 0 : ws.data.view === worktreeId ? 1 : 2);
-    const to = pick.only ? open.find((ws) => ws.data === pick.only) : open.sort((a, b) => rank(a) - rank(b))[0];
-    if (!to) return sent(null);
-    pick.tried.add(to.data);
-    send(to, { t: "press-ask", worktreeId, ...ask });
-    sent(to.data);
+    const to = oneTab(worktreeId, pick);
+    if (to) send(to, { t: "press-ask", worktreeId, ...ask });
+    sent(to?.data ?? null);
   });
   // a refused open names no worktree, so the shell says it under the composer on screen
   s.hub.on("openRefused", (message) => broadcast({ t: "error", message }));
@@ -579,6 +591,8 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
         s.files.stopSearch(ws.data);
         // a press this tab was asked for and never answered may have landed
         s.presses.gone(ws.data);
+        // and an agent's own page it kept is gone with it, with any picture asked of it alone
+        s.shots.gone(ws.data);
         sockets.delete(ws);
         unlink(ws);
       },

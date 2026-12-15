@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { keyEventCode, parseKey, pressedAt, pressedLine, pressWords, wentWords } from "./press.ts";
+import { keyEventCode, landedEnd, parseKey, pressedAt, pressedLine, pressWords } from "./press.ts";
 
 // A press's one line: what the person reads on the call's row, and on the card ask mode puts in
 // front of it, so it has to say what would be pressed from an input of any shape.
@@ -29,12 +29,6 @@ describe("pressWords", () => {
     expect(pressWords({ do: "scroll", on: "#list", by: [0, 300] })).toBe("scroll #list by 0, 300");
   });
 
-  test("a go names the page the preview is sent to", () => {
-    expect(pressWords({ do: "go", path: "/orders?tab=open" })).toBe("go to /orders?tab=open");
-    expect(pressWords({ do: "go", path: `/${"x".repeat(80)}` })).toBe(`go to /${"x".repeat(58)}…`);
-    expect(pressWords({ do: "go" })).toBe("go to another page");
-  });
-
   test("a drag says where it starts and where it is let go", () => {
     expect(pressWords({ do: "drag", at: [200, 500], to: [500, 600] })).toBe("drag 200, 500 to 500, 600");
     expect(pressWords({ do: "drag", on: "#knob", to: [500, 600] })).toBe("drag #knob to 500, 600");
@@ -44,13 +38,13 @@ describe("pressWords", () => {
   test("a hover says what the pointer goes over", () => {
     expect(pressWords({ do: "hover", on: "nav .products" })).toBe("hover over nav .products");
     expect(pressWords({ do: "hover", at: [412, 300] })).toBe("hover at 412, 300");
-    expect(pressWords({ do: "hover" })).toBe("hover over the preview");
+    expect(pressWords({ do: "hover" })).toBe("hover over the page");
   });
 
   test("an input that is not a press still reads as one", () => {
-    expect(pressWords(null)).toBe("press something in the preview");
-    expect(pressWords({ do: "fly" })).toBe("press something in the preview");
-    expect(pressWords({ do: "click" })).toBe("press the preview");
+    expect(pressWords(null)).toBe("press something on the page");
+    expect(pressWords({ do: "fly" })).toBe("press something on the page");
+    expect(pressWords({ do: "click" })).toBe("press the page");
     expect(pressWords({ do: "type", text: 4 })).toBe("type text");
   });
 });
@@ -64,7 +58,7 @@ describe("pressedLine and pressedAt", () => {
   test("the point is said in the picture's pixels and read back as a share of the picture", () => {
     const line = pressedLine('Clicked <button#save> "Save".', picture, [700, 225]);
     expect(line).toBe(
-      'Clicked <button#save> "Save". The picture is of /form after it, 1400 by 900 pixels, with the press at 700, 225.',
+      'Clicked <button#save> "Save". The picture is of your page at /form after it, 1400 by 900 pixels, with the press at 700, 225.',
     );
     expect(pressedAt(line)).toEqual([0.5, 0.25]);
     // whatever the tool says after the line
@@ -73,7 +67,9 @@ describe("pressedLine and pressedAt", () => {
 
   test("a press at no point names none, and nothing is read off it", () => {
     const line = pressedLine("Pressed Enter on <input#name>.", picture);
-    expect(line).toBe("Pressed Enter on <input#name>. The picture is of /form after it, 1400 by 900 pixels.");
+    expect(line).toBe(
+      "Pressed Enter on <input#name>. The picture is of your page at /form after it, 1400 by 900 pixels.",
+    );
     expect(pressedAt(line)).toBeNull();
     expect(pressedAt("")).toBeNull();
     expect(pressedAt("Clicked <a#next>. No picture came after it: the page did not draw one.")).toBeNull();
@@ -95,20 +91,11 @@ describe("pressedLine and pressedAt", () => {
     expect(pressedAt("x, 10 by 10 pixels, with the press at 10, 5.")).toBeNull();
     expect(pressedAt("x, 0 by 0 pixels, with the press at 0, 0.")).toBeNull();
   });
-});
 
-describe("wentWords", () => {
-  test("where the preview went, where it landed when that is another page, and a page it was on already", () => {
-    expect(wentWords("/settings", "/", "/settings")).toBe("went to /settings");
-    expect(wentWords("/settings", "/", "/login?next=%2Fsettings")).toBe(
-      "went to /settings and landed on /login?next=%2Fsettings",
-    );
-    expect(wentWords("/settings", "/settings", "/settings")).toBe("the preview is already on /settings");
-  });
-
-  test("two long paths still fit what a tab may say of a press", () => {
-    const long = `/${"x".repeat(1999)}`;
-    expect(wentWords(long, "/", `${long}y`).length).toBeLessThan(300);
+  test("the end of the line is read the same under words of another's writing", () => {
+    const still = { width: 320, height: 480 };
+    expect(pressedAt(`Tapped. The picture is its still${landedEnd(still, [160, 120])}`)).toEqual([0.5, 0.25]);
+    expect(landedEnd(still)).toBe(", 320 by 480 pixels.");
   });
 });
 

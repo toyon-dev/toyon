@@ -3,7 +3,7 @@
 // frame (the desk's centre, the phone's preview), each posting to its own frames and hearing its
 // own answers.
 
-import type { BridgeToShellMsg, PageAct, PickedElement, PressMiss, Pt, Seen, ShellToBridgeMsg } from "@toyon/shared";
+import type { BridgeToShellMsg, PickedElement, PressAct, PressMiss, Pt, Seen, ShellToBridgeMsg } from "@toyon/shared";
 
 /** how long a page has to draw its picture: the first one also fetches the renderer, and a
  * large page takes a while to walk */
@@ -49,10 +49,6 @@ export class PressMissed extends Error {
 /** how a picture is asked for. `outline` is the selector of an element to be found in it. */
 export type Shot = { full?: boolean; settle?: boolean; width?: number; outline?: string };
 
-/** a picture asked of a frame of its own (hold.ts): the page it opens at, as a path on the
- * preview, and how it is drawn there */
-export type FreshShot = { path: string } & Pick<Shot, "full" | "width">;
-
 /** A picture as the page drew it: the PNG and the renderer's codes for what it left out. Asked
  * with an `outline`, `box` is where that element stands (left, top, width, height in CSS pixels)
  * when the page found exactly one, and `across` is the picture's width in those pixels, which is
@@ -78,9 +74,7 @@ export interface Asks {
    * the page said; rejects with a `PressMissed` when the page said nothing. With `seen`, the page
    * presses only while it is still that view. In a tab with a real pointer the page is told it
    * may ask for it, and `hear` answers the one `point` it sends. */
-  press(id: string, act: PageAct, seen?: Seen): Promise<Pressed>;
-  /** whether a press is posted to that page and not yet answered */
-  pressing(id: string): boolean;
+  press(id: string, act: PressAct, seen?: Seen): Promise<Pressed>;
   /** A frame's page said it loaded. A picture asked of the page that was there is asked of this
    * one, since the ask went with the old document; a press is not, since it may have landed
    * before the page left. */
@@ -119,8 +113,18 @@ export function createAsks(
   let seq = 0;
   // One frame is one width at a time, so everything asked of a page takes its turn behind a
   // picture at a width: a plain picture or a mark answered while the frame is held would be of a
-  // layout nobody is looking at.
-  let turn: Promise<unknown> = Promise.resolve();
+  // layout nobody is looking at. A turn of its own for each frame: a person's mark on their page
+  // and an agent's press on its own wait on nothing of each other's.
+  const turns = new Map<string, Promise<unknown>>();
+  const inTurn = <T>(id: string, ask: () => T | Promise<T>): Promise<T> => {
+    const run = (turns.get(id) ?? Promise.resolve()).then(ask);
+    const tail = run.catch(() => {});
+    turns.set(id, tail);
+    void tail.then(() => {
+      if (turns.get(id) === tail) turns.delete(id);
+    });
+    return run;
+  };
   const marks = new Map<number, (elements: PickedElement[]) => void>();
   const shots = new Map<number, { id: string; ask: () => void; settle: (shot: ShotAnswer | null) => void }>();
   const presses = new Map<number, { id: string; pointed: boolean; settle: (pressed: Pressed | null) => void }>();
@@ -155,8 +159,9 @@ export function createAsks(
       ask();
     });
   return {
+    // behind what holds the frame at a width, and holding up nothing itself: a mark only looks
     marked: (id, box) =>
-      turn.then(
+      (turns.get(id) ?? Promise.resolve()).then(
         () =>
           new Promise<PickedElement[]>((resolve) => {
             const ask = ++seq;
@@ -173,7 +178,7 @@ export function createAsks(
       ),
     shot(id, { full = false, settle = false, width, outline } = {}) {
       const asked = Date.now();
-      const run = turn.then(async () => {
+      const run = inTurn(id, async () => {
         if (!width) return draw(id, { full, settle, outline });
         // whoever asked has stopped waiting by now, and the person's preview is not resized for
         // a picture nobody reads
@@ -189,7 +194,6 @@ export function createAsks(
           return shot;
         });
       });
-      turn = run.catch(() => {});
       // what a caller reads of the page's answer
       return run.then(({ blob, warnings, box, across, seen }) => ({
         blob,
@@ -202,7 +206,8 @@ export function createAsks(
     },
     press(id, act, seen) {
       const asked = Date.now();
-      const run = turn.then(
+      return inTurn(
+        id,
         () =>
           new Promise<Pressed>((resolve, reject) => {
             if (Date.now() - asked > PRESS_TURN_MAX_MS) return reject(new PressMissed("none", BUSY));
@@ -221,12 +226,6 @@ export function createAsks(
             post(id, { type: "press", id: n, act, ...(seen ? { seen } : {}), ...(point ? { real: true } : {}) });
           }),
       );
-      turn = run.catch(() => {});
-      return run;
-    },
-    pressing(id) {
-      for (const p of presses.values()) if (p.id === id) return true;
-      return false;
     },
     loaded(id) {
       for (const p of [...presses.values()]) if (p.id === id) p.settle(null);

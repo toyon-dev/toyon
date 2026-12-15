@@ -25,7 +25,7 @@ The log, `~/.toyon/daemon.log`, is readable only by your user and never contains
 - The app includes Chromium, through Electron, and Bun, git and ripgrep.
 - The window shows Toyon only. A link to another site opens in your browser.
 - A release build refuses to start with a debugging port.
-- For a press, the app attaches Chromium's debugger to its own window from inside the app, sends one pointer move to the preview, and detaches. It opens no debugging port and sends no click and no key.
+- For a press, the app attaches Chromium's debugger to its own window from inside the app, sends one pointer move to the agent's page of the preview, and detaches. It opens no debugging port and sends no click and no key.
 - What a preview may use in the app is in [preview.md](preview.md#permissions).
 
 ## Sandbox
@@ -90,7 +90,7 @@ The rules match the text of the command. A command written differently could get
 
 ## Tools Toyon gives agents
 
-Toyon gives each agent seven tools over MCP: `worktrees`, `handoff`, `own`, `stop`, `restart`, `screenshot` and `press`. What they do is in [agents.md](agents.md). This section covers who can call them and what they are limited to.
+Toyon gives each agent eight tools over MCP: `worktrees`, `handoff`, `own`, `stop`, `restart`, `screenshot`, `press` and `show`. What they do is in [agents.md](agents.md). This section covers who can call them and what they are limited to.
 
 Access:
 
@@ -107,8 +107,25 @@ Limits:
 - `own` starts a command in the copy. It is refused in plan mode.
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
 - `restart` restarts a run command of the calling chat's copy, or starts that copy's commands when they are not running. It runs only commands the settings file names, and never a shared command on main. It changes no files. It is refused in plan mode, and in a new project with no settings file yet.
-- `screenshot` gives the agent a picture of its chat's preview as it is in your browser, with what you typed into the page. The agent can call it at any time, and each call is a row in the chat with the picture under it. It can load another page of the same preview out of sight for a picture. Your preview stays on its page. It changes no files, and it cannot take a picture of anything outside the preview.
-- `press` clicks, types, scrolls and drags in the calling chat's preview. See below.
+- `screenshot` gives the agent a picture of its own page of its chat's preview. See [the agent's page](#the-agents-page). The agent can call it at any time, and each call is a row in the chat with the picture under it. It changes no files, and it cannot take a picture of anything outside the preview.
+- `screenshot` can also give the agent a picture of your preview as it is in your browser, with what you typed into the page. It does not move or resize your preview.
+- `screenshot` starts the copy's commands if they are asleep.
+- `press` clicks, types, scrolls and drags on the agent's page. See below.
+- `show` puts a button in the chat that opens a page of the preview in your preview. Nothing moves until you press it. It is allowed in every mode.
+
+### The agent's page
+
+The agent works on a page of the preview that you do not see. What it does is in [agents.md](agents.md#the-agents-page).
+
+- The page is a hidden frame in the Mac app or in one browser tab. It loads pages that Toyon's proxy served for the calling chat's preview, and no other address.
+- The agent does not move, resize or press your preview. `show` is the one thing Toyon does to your preview for an agent, and only when you press its button.
+- The page shares cookies and local storage with your preview. Your app can change your preview when the agent's page changes those. If the agent signs out, you are signed out.
+- A page that does something when it loads does it once more for the agent. `screenshot` loads a page in plan mode and while a command is pointed at a remote.
+- You do not see a press happen. The row in the chat, with the element pressed and the picture after it, is the record.
+- A press takes the keyboard for a moment, and Toyon gives it back. A key you type in that moment can go to the agent's page or be lost.
+- The page is allowed no camera, microphone, clipboard, fullscreen or other permission.
+- The page stays open for 2 minutes after the agent's turn ends.
+- With `press` turned off in the [policy file](policy.md), the agent still has its page to take pictures of.
 
 ### What `press` can do
 
@@ -116,11 +133,11 @@ Limits:
 
 Reach:
 
-- It acts in the calling chat's preview only, on pages that Toyon's proxy served.
-- It cannot press in another chat's preview, in Toyon's window, or inside a frame from another site.
-- It can send the preview to another page of the same preview. It opens no other address.
-- With no tab to press in, a preview command that [names an `input` path](adapters.md#input-from-the-agent) is sent the press. Toyon posts to that path on the command's own port and to no other address. A redirect is refused. The command is the project's own, and Toyon already runs it.
-- It acts with the page's session: its cookies and the accounts the app is signed in to. The page already runs the code the agent writes, with the same session.
+- It acts on the agent's page of the calling chat's preview only, on pages that Toyon's proxy served.
+- It cannot press in your preview, in another chat's preview, in Toyon's window, or inside a frame from another site.
+- It cannot open the agent's page or send it to another page. `screenshot` does that.
+- A preview command that [names a `still`](adapters.md#a-still-for-the-agent) has no agent's page. If it [names an `input` path](adapters.md#input-from-the-agent), it is sent the press. Toyon posts to that path on the command's own port and to no other address. A redirect is refused. The command is the project's own, and Toyon already runs it.
+- It acts with the session your preview has: its cookies and the accounts the app is signed in to. The page already runs the code the agent writes, with the same session.
 
 What the browser refuses:
 
@@ -132,10 +149,10 @@ What the browser refuses:
 Limits:
 
 - It is refused in plan mode.
-- In ask mode each press is a card that shows what will be pressed. Toyon refuses a press with no approved card, whatever the agent's own settings allow.
+- In ask mode each press is a card that shows what will be pressed and the page the agent's page is on. Toyon refuses a press with no approved card, whatever the agent's own settings allow. A card approved on one page is not used on another.
 - It is refused while a command of the copy is pointed at a remote with the chip under the chat box.
 - In sandbox and auto mode there is no card. Each press is a row in the chat, with the element that was pressed and a picture of the page after it.
-- One call is one press. Typed text is 2,000 characters at most. A drag is 2 seconds at most. Presses run one at a time, in one tab.
+- One call is one press. Typed text is 2,000 characters at most. A drag is 2 seconds at most. Presses run one at a time, in the tab that keeps the agent's page.
 - To turn it off on a machine, set `press` to `false` in the [policy file](policy.md).
 
 Not covered:

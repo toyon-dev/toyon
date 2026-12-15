@@ -45,7 +45,7 @@ import type {
   WorktreeStatus,
 } from "../model.ts";
 import { KEEP_AWAKE_MODES, LOGIN_STREAM, PROC_VIEWS, SHELL_STREAM } from "../model.ts";
-import { PRESS_MISSES, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
+import { PRESS_MISSES, PRESS_POINT_MAX, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
 import type { PageEntry, WorktreePages } from "../routes.ts";
 import type { AgentCommand, AgentEvent, AskAnswer, PasteSource, PickMeta, PickRef, ToolOutput } from "./events.ts";
 import {
@@ -214,14 +214,15 @@ export type ServerMsg =
   /** the pages a worktree's files define and which changed since you last had them open there: sent
    * on subscribe behind git status, and again whenever either moves */
   | ({ t: "routes"; worktreeId: string } & WorktreePages)
-  /** the worktree's agent asked for a picture of its preview: sent to each tab that shows the
-   * row, and when none of those draws it to every other tab, which holds the page unseen to draw
-   * it. A tab answers with `shot-taken` or `shot-failed` under the same `ask`. */
+  /** The worktree's agent asked for a picture. Of the person's preview (`theirs`): sent to each
+   * tab that shows the row, and when none of those draws it to every other tab, which holds the
+   * page unseen to draw it. Of the agent's own page: sent to one tab, which keeps that page where
+   * nobody sees it. A tab answers with `shot-taken` or `shot-failed` under the same `ask`. */
   | ({ t: "shot-ask"; worktreeId: string } & ShotAsk)
-  /** The worktree's agent asked for a press in its preview: sent to one tab, never to several,
-   * since each would press. The tab answers `press-done` once the page says what it did, and the
-   * picture of the page after it follows as a `shot-taken` or `shot-failed` under the same `ask`;
-   * or it answers `press-failed`, saying whether anything was sent to the page. */
+  /** The worktree's agent asked for a press on its own page: sent to the one tab that holds the
+   * page. The tab answers `press-done` once the page says what it did, and the picture of the
+   * page after it follows as a `shot-taken` or `shot-failed` under the same `ask`; or it answers
+   * `press-failed`, saying whether anything was sent to the page. */
   | ({ t: "press-ask"; worktreeId: string } & PressAsk)
   /** clones in flight: shown in the switcher and watched in the import pane */
   | { t: "pending-repos"; pending: PendingRepo[] }
@@ -418,26 +419,30 @@ export interface QueuedMessage {
   attachments?: AttachmentInput[];
 }
 
-/** A picture of a preview asked of the tabs showing it, on an agent's behalf: the name its answers
- * come back under, whether the whole document is wanted rather than the part on screen, the page
- * to draw when it is not the one the preview is on, as a path on the preview's own origin, and a
- * width to draw it at, in CSS pixels, when that is not the width the person has it at. */
+/** A picture asked of a tab, on an agent's behalf: the name its answers come back under, and
+ * whether the whole document is wanted rather than the part on screen. With `theirs` it is of the
+ * person's own preview as it stands. Without, it is of the agent's own page: `path` is a page to
+ * load on it first, as a path on the preview's own origin; `at` is where to put it up when the
+ * tab holds none and no path was asked, which is where it last was; `width` is a width to draw it
+ * at for this picture, in CSS pixels. */
 export interface ShotAsk {
   ask: string;
   full?: boolean;
+  theirs?: true;
   path?: string;
+  at?: string;
   width?: number;
 }
 
-/** A press asked of one tab, on an agent's behalf: the name its answers come back under and the
- * act, with any point already in the frame's CSS pixels. A point comes with the view it was read
- * off and the page that view was of (path, query and hash): the tab presses only while both
- * still hold. */
+/** A press asked of the tab that holds the agent's page: the name its answers come back under,
+ * the act, with any point already in the frame's CSS pixels, and the page the agent was last
+ * shown its page on (path, query and hash). The tab presses only while its page is still there:
+ * what the agent names was read off that page. A point comes with the view it was read off too. */
 export interface PressAsk {
   ask: string;
   act: PressAct;
+  page: string;
   seen?: Seen;
-  page?: string;
 }
 
 /** the terminal stream: bytes for xterm, which the shell routes around its store */
@@ -980,30 +985,48 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
   /** the preview's page threw: an uncaught error or an unhandled rejection the bridge reported,
    * with where it was thrown when the page said. The daemon keeps what the page has thrown since
    * it last loaded, for the agent to read; the shell keeps none of it. */
-  z.object({ t: z.literal("page-error"), worktreeId: id, message: z.string().min(1).max(PAGE_ERROR_MAX_CHARS) }),
-  /** the preview's page started over, or hot-swapped what it runs: what it threw before is gone */
-  z.object({ t: z.literal("page-loaded"), worktreeId: id }),
+  z.object({
+    t: z.literal("page-error"),
+    worktreeId: id,
+    message: z.string().min(1).max(PAGE_ERROR_MAX_CHARS),
+    /** it was the agent's own page that threw, and not the person's preview */
+    agent: z.literal(true).optional(),
+  }),
+  /** the preview's page started over, or hot-swapped what it runs: what it threw before is gone.
+   * With `agent`, the agent's own page did. */
+  z.object({ t: z.literal("page-loaded"), worktreeId: id, agent: z.literal(true).optional() }),
   /** the answer to a `shot-ask`: the picture, uploaded as an image already within the image
-   * bounds, the page it is of (path, query and hash), whether that page was loaded for the
-   * picture in a frame of its own rather than drawn as the person has it, its size in pixels,
-   * and what the renderer could not draw as it stands on screen, each in a few words */
+   * bounds, the page it is of (path, query and hash), whether that is the agent's own page
+   * rather than the person's preview, whether the tab put that page up for this ask, its size in
+   * pixels, how wide the page was laid out in CSS pixels, and what the renderer could not draw
+   * as it stands on screen, each in a few words */
   z.object({
     t: z.literal("shot-taken"),
     ask: id,
     upload: uploadId,
     page: routePath,
-    fresh: z.boolean(),
+    agent: z.boolean(),
+    opened: z.literal(true).optional(),
     width: z.number().int().min(1).max(IMAGE_MAX_EDGE),
     height: z.number().int().min(1).max(IMAGE_MAX_EDGE),
+    across: z.number().int().min(1).max(PRESS_POINT_MAX).optional(),
     leftOut: z.array(z.string().min(1).max(80)).max(12),
-    /** the view the picture shows (`Seen`), when it is of the part on screen as the person has
-     * it: what a point the agent reads off the picture is good for */
+    /** the view the picture shows (`Seen`), when it is of the part on screen of the agent's own
+     * page: what a point the agent reads off the picture is good for */
     seen: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()]).optional(),
   }),
-  /** the other answer: this tab drew no picture, and why, in words the agent reads */
-  z.object({ t: z.literal("shot-failed"), ask: id, reason: z.string().min(1).max(200) }),
+  /** The other answer: this tab drew no picture, and why, in words the agent reads. `why` is
+   * which way (`PressMiss`): a tab that did nothing to a page leaves another free to be asked,
+   * and one that loaded or moved the agent's page and then drew nothing does not, since the next
+   * would put up a second page. */
+  z.object({
+    t: z.literal("shot-failed"),
+    ask: id,
+    why: z.enum(PRESS_MISSES),
+    reason: z.string().min(1).max(200),
+  }),
   /** the answer to a `press-ask`, sent the moment the page says what it did: the page's sentence,
-   * where the press landed in the frame's viewport, and the page it was on. The picture comes
+   * where the press landed in the frame's viewport, and the page the agent's page was on. The picture comes
    * after it, as a `shot-taken` or a `shot-failed` under the same `ask`. */
   z.object({
     t: z.literal("press-done"),

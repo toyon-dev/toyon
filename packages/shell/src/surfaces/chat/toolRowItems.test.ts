@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { previewBus } from "../../app/previewBus.ts";
 import { isItem } from "../../ui/menu.ts";
 import type { ToolItem } from "./group.ts";
 import { toolRowOpens } from "./toolRowItems.ts";
@@ -50,6 +51,24 @@ describe("tool row opens", () => {
   test("a screenshot's path is a page of the preview, so its row has no file to open", () => {
     const shot: ToolItem = { kind: "tool", id: "t", name: "screenshot", input: { path: "/packed" }, done: true };
     expect(toolRowOpens([shot], roots, wt, deps)).toEqual([]);
+  });
+
+  test("a page the agent offered opens in the person's preview from the row, and nowhere before that", () => {
+    const posted: unknown[] = [];
+    const post = previewBus.post;
+    previewBus.post = (id, msg) => void posted.push([id, msg]);
+    try {
+      const show: ToolItem = { kind: "tool", id: "t", name: "show", input: { path: "/orders?tab=open" }, done: true };
+      const opens = toolRowOpens([show], roots, wt, deps);
+      expect(opens.map((o) => o.label)).toEqual(["open in the preview"]);
+      expect(posted).toEqual([]);
+      opens[0]?.open();
+      expect(posted).toEqual([[wt.id, { type: "navigate", path: "/orders?tab=open" }]]);
+      // an offer that names no page has nothing to open
+      expect(toolRowOpens([{ ...show, input: {} }], roots, wt, deps)).toEqual([]);
+    } finally {
+      previewBus.post = post;
+    }
   });
 });
 

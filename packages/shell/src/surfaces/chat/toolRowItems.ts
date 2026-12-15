@@ -1,3 +1,4 @@
+import { previewBus } from "../../app/previewBus.ts";
 import { copyText, type Deps } from "../../state/actions/deps.ts";
 import { daemonHost, revealItems } from "../../state/actions/editor.ts";
 import { openFile } from "../../state/actions/file.ts";
@@ -6,7 +7,7 @@ import { openByPath } from "../../state/openOutside.ts";
 import { type EditorView, readingView } from "../../state/store.ts";
 import { grouped, type MenuEntry, type MenuItem } from "../../ui/menu.ts";
 import type { ToolItem } from "./group.ts";
-import { callDescription, callPath, relPath, toolLabel } from "./toolCall.ts";
+import { callDescription, callPath, relPath, showPath, toolLabel } from "./toolCall.ts";
 
 /** one reading of a tool row's file in the editor pane: its diff, the file, or the file rendered
  * (markdown and html). */
@@ -32,7 +33,11 @@ const TIPS: Record<EditorView, string> = {
  * outside the worktree (a mock under /tmp) is asked for by its place on the daemon's disk, which
  * decides the reading, so it has one entry. `page` is the file a row stands for when its call
  * named none in its input: the list a handoff put on the plan, which is what the person reading
- * that row comes to see. */
+ * that row comes to see.
+ *
+ * A page the agent offered with its `show` tool is the one reading of another kind: the row's
+ * button sends the person's own preview there. Nothing moved it when the call was made, since the
+ * preview is theirs, so this press is the whole of what the tool does. */
 export function toolRowOpens(
   tools: ToolItem[],
   roots: string[],
@@ -42,6 +47,16 @@ export function toolRowOpens(
 ): ToolRowOpen[] {
   const head = tools[0];
   if (!head || !wt) return [];
+  const shown = showPath(head);
+  if (shown) {
+    return [
+      {
+        label: "open in the preview",
+        tip: "Open this page in the preview",
+        open: () => previewBus.post(wt.id, { type: "navigate", path: shown }),
+      },
+    ];
+  }
   const rel = relPath(page || callPath(head), roots);
   if (!rel) return [];
   if (rel.startsWith("/")) {

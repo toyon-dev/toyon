@@ -14,8 +14,13 @@ describe("readPoint", () => {
     });
   });
 
+  test("takes the name of an agent's own page, which is a frame of its own", () => {
+    expect(readPoint({ frame: "agent:3", at: [10, 20] })).toEqual({ frame: "agent:3", at: [10, 20] });
+  });
+
   test("refuses a frame name that could be more than a name, and a point that is not one", () => {
-    for (const frame of ['a"] , body, [x="', "abc", "A1B2C3", "w1 w2", "", 7, null, "x".repeat(41)]) {
+    const more = ["agent:", "agent:x", "agent:1 2", 'agent:1"]', "agent:1234567890", "fresh:1", "x:1"];
+    for (const frame of ['a"] , body, [x="', "abc", "A1B2C3", "w1 w2", "", 7, null, "x".repeat(41), ...more]) {
       expect(readPoint({ frame, at: [1, 2] })).toBeNull();
     }
     for (const at of [[1], [1, 2, 3], [-1, 2], [1, 100_001], [Number.NaN, 2], [Infinity, 2], ["1", 2], "1,2", null]) {

@@ -1,6 +1,6 @@
-// A press in a preview, as the agent's `press` tool asks for one: the act, the view a point was
-// read off, the words that say it on the call's row and on ask mode's card, and the line that
-// says where it landed, which the row reads back to mark the picture. No zod here: the
+// A press on a page of a preview, as the agent's `press` tool asks for one: the act, the view a
+// point was read off, the words that say it on the call's row and on ask mode's card, and the
+// line that says where it landed, which the row reads back to mark the picture. No zod here: the
 // bridge's lazy half imports the bounds, and a schema would ride into every page with them.
 
 /** a point: in a picture's pixels as the agent names it, in the frame's CSS pixels once the daemon
@@ -27,15 +27,14 @@ export type PressAct =
   | ({ do: "scroll"; by: Pt } & PressTarget)
   /** pressed on the target, carried to the point `to` and let go there, taking `over` milliseconds */
   | ({ do: "drag"; to: Pt; over?: number } & PressTarget)
-  | ({ do: "hover" } & PressTarget)
-  /** the preview sent to another of its pages, as a path on its own origin */
-  | { do: "go"; path: string };
+  | ({ do: "hover" } & PressTarget);
 
-/** What a page is asked to do. Going to a page is the tab's to do, by sending the frame there:
- * the page that would be asked is the one being left. */
-export type PageAct = Exclude<PressAct, { do: "go" }>;
+export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag", "hover"] as const;
 
-export const PRESS_ACTS = ["click", "type", "key", "scroll", "drag", "hover", "go"] as const;
+/** How a tab names the frame that holds an agent's own page: this, then the count of the mount.
+ * The worktree's own frame goes by the worktree's id, which never holds a colon. The Mac app
+ * reads the same name off the frame when its pointer is asked for. */
+export const AGENT_FRAME = "agent:";
 
 /** the most text one call types */
 export const PRESS_TEXT_MAX = 2000;
@@ -64,17 +63,13 @@ export type PressMiss = (typeof PRESS_MISSES)[number];
 /** why a point was not pressed, said by the page and by its tab in these words: the daemon tells
  * the agent to take a new picture where it reads either, and passes any other reason on */
 export const PRESS_MOVED = "the page is not the view the point was read off";
-export const PRESS_ELSEWHERE = "the preview is on another page than the one in the picture";
-/** Why a tab did not hover: its pointer is script, and CSS `:hover` follows only a real one. Said
- * before anything is sent to the page, so the daemon may ask another tab, and reads this to tell
- * the agent where a hover does work. */
-export const PRESS_NO_POINTER = "hover needs the Mac app, where the pointer is real";
+export const PRESS_ELSEWHERE = "the page is at another address than the one in the picture";
+/** Why a tab did not press: it holds no page of the agent's own for that worktree. Only a picture
+ * puts one up, so a press never lands on a page the agent has not seen. */
+export const PRESS_NO_PAGE = "this tab holds no page of the agent's own for that worktree";
 
 const WORDS_TEXT = 40;
 const WORDS_SELECTOR = 60;
-const WORDS_PATH = 60;
-/** the most of a path a tab's sentence about a `go` holds, so one that names two fits `PRESS_SAID_MAX` */
-const WENT_PATH = 120;
 
 const cut = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
 const pt = (v: unknown): string | null =>
@@ -159,7 +154,7 @@ export function pressWords(input: unknown): string {
   switch (a.do) {
     case "click": {
       const how = a.button === "right" ? " with the right button" : a.count === 2 ? " twice" : "";
-      return `press ${where ?? "the preview"}${how}`;
+      return `press ${where ?? "the page"}${how}`;
     }
     case "type": {
       const text = typeof a.text === "string" ? JSON.stringify(cut(a.text, WORDS_TEXT)) : "text";
@@ -178,21 +173,10 @@ export function pressWords(input: unknown): string {
       return `drag ${on ?? at ?? "something"}${to ? ` to ${to}` : ""}`;
     }
     case "hover":
-      return on ? `hover over ${on}` : at ? `hover at ${at}` : "hover over the preview";
-    case "go":
-      return typeof a.path === "string" && a.path ? `go to ${cut(a.path, WORDS_PATH)}` : "go to another page";
+      return on ? `hover over ${on}` : at ? `hover at ${at}` : "hover over the page";
     default:
-      return "press something in the preview";
+      return "press something on the page";
   }
-}
-
-/** What a tab says of a `go`, in the place of a page's sentence about a press: where the preview
- * was sent, and where it is when that is another page (a redirect, a route that moved on) or the
- * page it was already on, which is left as it stands. */
-export function wentWords(asked: string, was: string, now: string): string {
-  if (asked === was) return `the preview is already on ${cut(asked, WENT_PATH)}`;
-  if (now === asked) return `went to ${cut(asked, WENT_PATH)}`;
-  return `went to ${cut(asked, WENT_PATH)} and landed on ${cut(now, WENT_PATH)}`;
 }
 
 /** the end of an answer's first line when the press landed at a point: written after everything
@@ -206,8 +190,14 @@ const LANDED = /, (\d+) by (\d+) pixels, with the press at (\d+), (\d+)\.$/;
  * row reads the point back off its end (`pressedAt`). */
 export function pressedLine(did: string, picture: { page: string; width: number; height: number }, at?: Pt): string {
   const said = did.replace(/\s+/g, " ").trim();
+  return `${said} The picture is of your page at ${picture.page} after it${landedEnd(picture, at)}`;
+}
+
+/** The end of that line, for whoever writes the start of it in other words (a still of a
+ * program's own screen names no page): the picture's size, and the point when there is one. */
+export function landedEnd(picture: { width: number; height: number }, at?: Pt): string {
   const where = at ? `, with the press at ${at[0]}, ${at[1]}` : "";
-  return `${said} The picture is of ${picture.page} after it, ${picture.width} by ${picture.height} pixels${where}.`;
+  return `, ${picture.width} by ${picture.height} pixels${where}.`;
 }
 
 /** Where a press landed in the picture its answer came with, read off the line `pressedLine`

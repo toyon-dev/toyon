@@ -19,11 +19,11 @@ import type {
 } from "@toyon/shared";
 import type { OptionCategory } from "../agent/acp/options.ts";
 import type { OpenedOutside } from "../files/open.ts";
-import type { PressPick } from "../preview/press.ts";
+import type { TabPick } from "../preview/tabs.ts";
 import { log } from "./log.ts";
 
-/** Which tabs an ask for a picture goes to: the ones `showing` the row, whose page is the one
- * the person has in front of them, or the `others`, which draw it unseen. */
+/** Which tabs an ask for a picture of the person's preview goes to: the ones `showing` the row,
+ * whose page is the one the person has in front of them, or the `others`, which draw it unseen. */
 export type ShotAudience = "showing" | "others";
 
 export interface HubEvents {
@@ -124,14 +124,18 @@ export interface HubEvents {
   /** a file, or a git URL to clone, was opened from outside the shell (the Dock icon, `toyon
    * <file>`, `toyon <url>`): a shell should show it */
   opened: (opened: OpenedOutside) => void;
-  /** an agent asked for a picture of its worktree's preview: the tabs showing that row are asked
-   * to draw it, or the other tabs that are open (preview/shot.ts). Whoever sends the ask says how
-   * many tabs it went to through `sent`, before returning. */
+  /** an agent asked for a picture of the person's own preview: the tabs showing that row are
+   * asked to draw it, or the other tabs that are open (preview/shot.ts). Whoever sends the ask
+   * says how many tabs it went to through `sent`, before returning. */
   shotAsk: (worktreeId: string, ask: ShotAsk, to: ShotAudience, sent: (tabs: number) => void) => void;
-  /** an agent asked for a press in its worktree's preview: one tab is asked, picked as `pick`
-   * says (preview/press.ts). Whoever sends the ask says which tab it went to through `sent`,
-   * before returning, by that tab's socket; null when no tab is left to ask. */
-  pressAsk: (worktreeId: string, ask: PressAsk, pick: PressPick, sent: (tab: object | null) => void) => void;
+  /** an agent asked for a picture of its own page of the preview: one tab is asked, picked as
+   * `pick` says (preview/tabs.ts), since each tab asked would put a page up. Whoever sends the
+   * ask says which tab it went to through `sent`, before returning, by that tab's socket; null
+   * when no tab is left to ask. */
+  pageShotAsk: (worktreeId: string, ask: ShotAsk, pick: TabPick, sent: (tab: object | null) => void) => void;
+  /** an agent asked for a press on its own page: the one tab that holds the page is asked
+   * (preview/press.ts), with `sent` as above. */
+  pressAsk: (worktreeId: string, ask: PressAsk, pick: TabPick, sent: (tab: object | null) => void) => void;
   /** a path from outside was refused, in the words the person should read: the Dock icon has no
    * screen of its own, so a shell says it */
   openRefused: (message: string) => void;

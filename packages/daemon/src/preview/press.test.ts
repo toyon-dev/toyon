@@ -6,7 +6,7 @@ import {
   type PermissionMode,
   PRESS_ELSEWHERE,
   PRESS_MOVED,
-  PRESS_NO_POINTER,
+  PRESS_NO_PAGE,
   PRESS_TOOL,
   type PressAsk,
   pressedAt,
@@ -19,10 +19,12 @@ import type { InputMessage, InputSource } from "./input.ts";
 import { PressTool, parse } from "./press.ts";
 import { ShotTool } from "./shot.ts";
 import type { Still, StillSource } from "./still.ts";
+import { pickTab } from "./tabs.ts";
 import { Views } from "./views.ts";
 
 // The `press` tool: the daemon presses nothing itself, so the whole of it is what it lets
-// through, which one tab is asked, when another may be, and what the agent is told.
+// through, that the one tab holding the agent's page is asked and no other, and what the agent
+// is told.
 
 const PNG = Buffer.from("\x89PNG\r\n\x1a\n a picture", "latin1");
 const SEEN: Seen = [700, 450, 0, 120, 1765670000000];
@@ -30,6 +32,8 @@ const SEEN: Seen = [700, 450, 0, 120, 1765670000000];
 const STILL_AT: StillSource = { name: "web", path: "/still.png", url: "http://127.0.0.1:4100/still.png", port: 4100 };
 const INPUT_AT: InputSource = { name: "web", path: "/input", url: "http://127.0.0.1:4100/input", port: 4100 };
 const SCREEN: Still = { bytes: PNG, mimeType: "image/png", width: 1080, height: 2400 };
+/** the words that lead a press sent to the program's own screen */
+const PROGRAM = "This preview is a program behind a page, which has no page of yours";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -38,7 +42,7 @@ afterEach(() => {
 
 function setup(
   o: {
-    /** the open tabs, in the order the socket layer would rank them */
+    /** the open tabs */
     tabs?: object[];
     mode?: PermissionMode;
     remotes?: Array<{ name: string; remote: string; url: string }>;
@@ -60,14 +64,16 @@ function setup(
   const asks: Array<{ ask: PressAsk; tab: object }> = [];
   // the tabs, as the socket layer stands for them: one is picked, marked tried and named
   hub.on("pressAsk", (_worktreeId, ask, pick, sent) => {
-    const open = world.tabs.filter((t) => !pick.tried.has(t));
-    const to = pick.only ? open.find((t) => t === pick.only) : (open.find((t) => t === pick.prefer) ?? open[0]);
+    const to = pickTab(
+      world.tabs.map((tab) => ({ tab, showing: false })),
+      pick,
+    );
     if (!to) return sent(null);
     pick.tried.add(to);
     asks.push({ ask, tab: to });
     sent(to);
   });
-  // what the page threw, as the shell would forward it, on a clock the test moves
+  // what the pages threw, as the shell would forward it, on a clock the test moves
   const clock = { now: 1000 };
   const errors = new PageErrorService({ hub, known: () => true, now: () => clock.now });
   /** what the command was posted, in order, and what its still reads as from here on */
@@ -103,13 +109,19 @@ function setup(
     outcomeMs: o.outcomeMs,
     pictureMs: o.pictureMs,
   });
+  /** The agent has a page of its own in that tab, on that page, as a picture would have left
+   * it: with `seen`, a picture of the part on screen that a point can be read off. */
+  const up = (tab: object, page = "/form", seen?: Seen) => {
+    views.settle("w1", tab, page);
+    views.note("w1", seen ? { width: 1400, height: 900, seen, page, tab } : null);
+  };
   /** a picture a tab sends, uploaded the way the shell uploads one */
   const picture = async (ask: string, tab: object, extra: { seen?: Seen; page?: string; leftOut?: string[] } = {}) =>
     shots.taken(
       {
         ask,
         upload: (await uploads.put("image", "image/png", [PNG])).upload,
-        fresh: false,
+        agent: true,
         page: extra.page ?? "/done",
         width: 1400,
         height: 900,
@@ -118,7 +130,7 @@ function setup(
       },
       tab,
     );
-  return { tool, shots, views, uploads, asks, world, picture, dir, errors, clock, posts, screen };
+  return { tool, shots, views, uploads, asks, world, picture, up, dir, errors, clock, posts, screen };
 }
 
 /** the ask a call has sent, once it has */
@@ -153,10 +165,6 @@ describe("parse", () => {
     });
     expect(parse({ do: "hover", on: "#menu", count: 2 })).toEqual({ do: "hover", on: "#menu" });
     expect(parse({ do: "hover", at: [10, 20] })).toEqual({ do: "hover", at: [10, 20] });
-    expect(parse({ do: "go", path: "/orders?tab=open#top", count: 2 })).toEqual({
-      do: "go",
-      path: "/orders?tab=open#top",
-    });
   });
 
   test("what is no press is refused in words that say what one is", () => {
@@ -182,12 +190,8 @@ describe("parse", () => {
     expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 2001 })).toContain("2000");
     expect(parse({ do: "drag", on: "#knob", to: [5, 5], over: 1.5 })).toContain("how long the drag takes");
     expect(parse({ do: "hover" })).toContain("A hover needs a target");
-    expect(parse({ do: "go" })).toContain("go needs path");
-    // a page of the preview and nothing else: no other site, no scheme, no second slash
-    for (const path of ["settings", "//evil.example/x", "https://evil.example", "/a b", "", `/${"x".repeat(2000)}`]) {
-      expect(parse({ do: "go", path })).toContain("go needs path");
-    }
-    expect(parse({ do: "go", path: "/settings", on: "#save" })).toContain("no target");
+    // going to a page is a look, which the screenshot tool does with `path`
+    expect(parse({ do: "go", path: "/settings" })).toStartWith("press takes");
   });
 });
 
@@ -198,13 +202,32 @@ describe("PressTool", () => {
     expect(tool.tool().inputSchema.required).toEqual(["do"]);
   });
 
-  test("one tab is asked, and the answer is what the page said with the picture after it", async () => {
+  test("with no page of its own up, nothing is pressed and no tab is asked: a picture comes first", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, picture, views, dir } = setup({ tabs: [tab, { tab: "b" }] });
+    const { tool, asks, views } = setup({ tabs: [tab] });
+    expect(await tool.call("w1", { do: "click", on: "#save" })).toEqual({
+      text: "You have no page up, so nothing was pressed: a press is made on the page you were last shown. Take a picture with screenshot first.",
+      isError: true,
+    });
+    // one it had, which has since come down
+    views.settle("w1", tab, "/form");
+    views.lost("w1");
+    expect((await tool.call("w1", { do: "click", on: "#save" })).text).toStartWith(
+      "Your page has come down, so nothing was pressed, and what you typed or opened on it is gone.",
+    );
+    expect(asks).toEqual([]);
+  });
+
+  test("the tab that holds the page is asked, and the answer is what the page said with the picture after it", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, picture, views, dir, up } = setup({ tabs: [{ tab: "b" }, tab] });
+    up(tab, "/form");
     const call = tool.call("w1", { do: "click", on: "#save" });
-    const { ask } = await sent(asks);
+    const { ask, tab: asked } = await sent(asks);
+    expect(asked).toBe(tab);
     expect(ask.act).toEqual({ do: "click", on: "#save" });
-    // a press by selector is bound to no view
+    // held to the page the agent was shown, and with no point to no view
+    expect(ask.page).toBe("/form");
     expect(ask.seen).toBeUndefined();
     tool.done(ask.ask, tab, { did: 'clicked <button#save> "Save"', at: [51, 25], page: "/form" });
     await picture(ask.ask, tab, { seen: SEEN });
@@ -213,200 +236,162 @@ describe("PressTool", () => {
     // where it landed is said in the picture's pixels: twice the page's, in a picture 1400
     // across of a view 700 across
     expect(result.text).toBe(
-      'Clicked <button#save> "Save". The picture is of /done after it, 1400 by 900 pixels, with the press at 102, 50.',
+      'Clicked <button#save> "Save". The picture is of your page at /done after it, 1400 by 900 pixels, with the press at 102, 50.',
     );
     expect(result.images).toEqual([{ data: PNG.toString("base64"), mimeType: "image/png" }]);
     // one tab, once
     expect(asks).toHaveLength(1);
-    // the picture is the agent's last now, and its upload is let go of
+    // the picture is the agent's last now, where the page is is where the press left it, and
+    // its upload is let go of
     expect(views.of("w1")).toMatchObject({ width: 1400, seen: SEEN, page: "/done", tab });
+    expect(views.path("w1")).toBe("/done");
     expect(readdirSync(dir)).toEqual([]);
-  });
-
-  test("a go is asked of one tab like any press, and its picture is one a point can be read off", async () => {
-    const tab = { tab: "a" };
-    const { tool, asks, picture, views } = setup({ tabs: [tab] });
-    // the last picture was of a page loaded in a frame of its own: no point could be read off it
-    expect(views.of("w1")).toBeUndefined();
-    const call = tool.call("w1", { do: "go", path: "/settings" });
-    const { ask } = await sent(asks);
-    expect(ask).toEqual({ ask: ask.ask, act: { do: "go", path: "/settings" } });
-    tool.done(ask.ask, tab, { did: "went to /settings", page: "/settings" });
-    await picture(ask.ask, tab, { seen: SEEN, page: "/settings" });
-    const result = await call;
-    expect(result.isError).toBeUndefined();
-    expect(result.text).toBe("Went to /settings. The picture is of /settings after it, 1400 by 900 pixels.");
-    expect(views.of("w1")).toMatchObject({ seen: SEEN, page: "/settings", tab });
-  });
-
-  test("a go whose page never says it loaded is told as that, and leaves no picture to read a point off", async () => {
-    const tab = { tab: "a" };
-    const { tool, asks, views } = setup({ tabs: [tab, { tab: "b" }] });
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
-    const call = tool.call("w1", { do: "go", path: "/nope" });
-    const { ask } = await sent(asks);
-    tool.failed(ask.ask, tab, "unknown", "the preview did not open that page");
-    const result = await call;
-    expect(result.isError).toBe(true);
-    expect(result.text).toStartWith("No page said it loaded after the preview was sent to that path");
-    // the frame was sent somewhere: no other tab is asked to send its own
-    expect(asks).toHaveLength(1);
-    expect(views.of("w1")).toBeUndefined();
   });
 
   test("an answer from a tab that was not the one asked is not heard", async () => {
     const tab = { tab: "a" };
-    const { tool, asks } = setup({ tabs: [tab], outcomeMs: 30 });
+    const other = { tab: "b" };
+    const { tool, asks, up } = setup({ tabs: [tab, other] });
+    up(tab);
     const call = tool.call("w1", { do: "click", on: "#save" });
     const { ask } = await sent(asks);
-    tool.done(ask.ask, { tab: "stranger" }, { did: "clicked it", page: "/" });
-    expect((await call).text).toContain("may or may not have landed");
+    tool.done(ask.ask, other, { did: "clicked something else", page: "/" });
+    tool.failed(ask.ask, other, "refused", "no");
+    tool.failed(ask.ask, tab, "refused", "the button is disabled");
+    expect((await call).text).toBe("The button is disabled.");
   });
 
-  test("a tab that sent its page nothing lets the next be asked; no tab at all says Toyon is not open", async () => {
-    const a = { tab: "a" };
-    const b = { tab: "b" };
-    const { tool, asks, picture } = setup({ tabs: [a, b] });
-    const call = tool.call("w1", { do: "key", key: "Enter" });
-    const first = await sent(asks);
-    expect(first.tab).toBe(a);
-    tool.failed(first.ask.ask, a, "none", "this tab cannot draw that preview");
-    const second = await sent(asks, 2);
-    expect(second.tab).toBe(b);
-    // each tab is asked under a name of its own
-    expect(second.ask.ask).not.toBe(first.ask.ask);
-    tool.done(second.ask.ask, b, { did: "pressed Enter on <input#name>", page: "/" });
-    await picture(second.ask.ask, b);
-    expect((await call).text).toStartWith("Pressed Enter on <input#name>.");
-
-    const none = setup({ tabs: [] });
-    const refused = await none.tool.call("w1", { do: "click", on: "#save" });
-    expect(refused.isError).toBe(true);
-    expect(refused.text).toStartWith("Toyon is not open in any browser tab");
-  });
-
-  test("when every tab sent nothing, the agent is told what the last one said", async () => {
-    const a = { tab: "a" };
-    const { tool, asks } = setup({ tabs: [a] });
-    const call = tool.call("w1", { do: "click", on: "#save" });
-    const { ask } = await sent(asks);
-    tool.failed(ask.ask, a, "none", "this worktree's preview is not running");
-    const result = await call;
-    expect(result.isError).toBe(true);
-    expect(result.text).toBe("No tab could press in this preview: this worktree's preview is not running.");
-  });
-
-  test("the page's refusal, a press that went unanswered and a closed tab each end the call: no other tab is asked", async () => {
-    const a = { tab: "a" };
-    const b = { tab: "b" };
-    const refusedBy = setup({ tabs: [a, b] });
-    const no = refusedBy.tool.call("w1", { do: "click", on: "#send" });
-    const one = await sent(refusedBy.asks);
-    refusedBy.tool.failed(one.ask.ask, a, "refused", '<button#send> "Send" is disabled.');
-    expect(await no).toEqual({ text: '<button#send> "Send" is disabled.', isError: true });
-    expect(refusedBy.asks).toHaveLength(1);
-
-    const lost = setup({ tabs: [a, b] });
-    lost.views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: a });
-    const maybe = lost.tool.call("w1", { do: "click", on: "#save" });
-    const two = await sent(lost.asks);
-    lost.tool.failed(two.ask.ask, a, "unknown", "the page did not say what the press did");
-    expect((await maybe).text).toContain("may or may not have landed");
-    expect(lost.asks).toHaveLength(1);
-    // whatever the page is now, it is not known to be the last picture's
-    expect(lost.views.of("w1")).toBeUndefined();
-
-    const closed = setup({ tabs: [a, b] });
-    const gone = closed.tool.call("w1", { do: "click", on: "#save" });
-    await sent(closed.asks);
-    closed.tool.gone(a);
-    expect((await gone).text).toContain("may or may not have landed");
-    expect(closed.asks).toHaveLength(1);
-
-    const silent = setup({ tabs: [a, b], outcomeMs: 30 });
-    expect((await silent.tool.call("w1", { do: "click", on: "#save" })).text).toContain("may or may not have landed");
-    expect(silent.asks).toHaveLength(1);
-  });
-
-  test("a picture of a page loaded in a frame of its own leaves no picture to read a point off", async () => {
+  test("a tab that no longer holds the page, or is gone, means a picture first: no other tab is asked", async () => {
     const tab = { tab: "a" };
-    const { tool, shots, views, asks } = setup({ tabs: [tab] });
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
-    const taken = { ask: "k", upload: "u", page: "/settings", width: 1400, height: 900, leftOut: [] };
-    // the frame it was drawn in is gone, whatever view its picture names
-    shots.note("w1", { bytes: PNG, mimeType: "image/png", taken: { ...taken, fresh: true, seen: SEEN }, tab });
-    expect(views.of("w1")).toBeUndefined();
-    const refused = await tool.call("w1", { do: "click", at: [10, 10] });
-    expect(refused.isError).toBe(true);
-    expect(asks).toEqual([]);
-    // the person's own page, drawn as it stands, is one again
-    shots.note("w1", { bytes: PNG, mimeType: "image/png", taken: { ...taken, fresh: false, seen: SEEN }, tab });
-    expect(views.of("w1")).toMatchObject({ page: "/settings", tab });
+    const said = setup({ tabs: [tab, { tab: "b" }] });
+    said.up(tab);
+    const call = said.tool.call("w1", { do: "click", on: "#save" });
+    const { ask } = await sent(said.asks);
+    said.tool.failed(ask.ask, tab, "none", PRESS_NO_PAGE);
+    expect((await call).text).toStartWith("Your page has come down, so nothing was pressed");
+    expect(said.asks).toHaveLength(1);
+    expect(said.views.home("w1")).toBeUndefined();
+    // where it was is kept, for the page to go back up at
+    expect(said.views.path("w1")).toBe("/form");
+
+    const closed = setup({ tabs: [{ tab: "b" }] });
+    closed.up(tab);
+    expect((await closed.tool.call("w1", { do: "click", on: "#save" })).text).toStartWith(
+      "Your page has come down, so nothing was pressed",
+    );
+    expect(closed.asks).toEqual([]);
+  });
+
+  test("the page's refusal, a press that went unanswered and a closed tab each end the call", async () => {
+    const tab = { tab: "a" };
+    const refusal = setup({ tabs: [tab] });
+    refusal.up(tab, "/form", SEEN);
+    const refused = refusal.tool.call("w1", { do: "click", on: "#send" });
+    refusal.tool.failed((await sent(refusal.asks)).ask.ask, tab, "refused", '<button#send> "Send" is disabled.');
+    expect(await refused).toEqual({ text: '<button#send> "Send" is disabled.', isError: true });
+    // nothing was done to the page: the last picture still holds
+    expect(refusal.views.of("w1")).toBeDefined();
+
+    const silent = setup({ tabs: [tab], outcomeMs: 5 });
+    silent.up(tab, "/form", SEEN);
+    const unanswered = silent.tool.call("w1", { do: "click", on: "#send" });
+    await sent(silent.asks);
+    expect(await unanswered).toEqual({
+      text: "The tab that holds your page did not answer, so the press may or may not have landed. Take a picture to see.",
+      isError: true,
+    });
+    // whatever the page is now, it is not known to be what the last picture showed
+    expect(silent.views.of("w1")).toBeUndefined();
+
+    const closing = setup({ tabs: [tab] });
+    closing.up(tab);
+    const dropped = closing.tool.call("w1", { do: "click", on: "#send" });
+    await sent(closing.asks);
+    closing.tool.gone(tab);
+    expect((await dropped).text).toStartWith("The tab that holds your page did not answer");
+  });
+
+  test("a page that moved on under the picture asks for a new one, and any other nothing says why", async () => {
+    const tab = { tab: "a" };
+    for (const reason of [PRESS_MOVED, PRESS_ELSEWHERE]) {
+      const { tool, asks, views, up } = setup({ tabs: [tab] });
+      up(tab, "/form", SEEN);
+      const call = tool.call("w1", { do: "click", on: "#save" });
+      tool.failed((await sent(asks)).ask.ask, tab, "none", reason);
+      expect((await call).text).toStartWith("Your page is not as it was in your last picture");
+      expect(views.of("w1")).toBeUndefined();
+      // the page is still that tab's
+      expect(views.home("w1")).toBe(tab);
+    }
+    const busy = setup({ tabs: [tab] });
+    busy.up(tab);
+    const call = busy.tool.call("w1", { do: "click", on: "#save" });
+    busy.tool.failed((await sent(busy.asks)).ask.ask, tab, "none", "the preview was busy with other pictures");
+    expect(await call).toEqual({
+      text: "Nothing was pressed: The preview was busy with other pictures.",
+      isError: true,
+    });
   });
 
   test("a press with no picture after it is still told, and leaves no picture to read a point off", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, shots, views } = setup({ tabs: [tab] });
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
+    const { tool, asks, shots, views, up } = setup({ tabs: [tab] });
+    up(tab, "/form", SEEN);
     const call = tool.call("w1", { do: "click", on: "a#next" });
     const { ask } = await sent(asks);
-    tool.done(ask.ask, tab, { did: 'clicked <a#next> "Next"', page: "/" });
-    shots.failed(ask.ask, "There is no picture: the page did not draw its picture.");
-    const result = await call;
-    expect(result.isError).toBeUndefined();
-    expect(result.text).toBe(
-      'Clicked <a#next> "Next". No picture came after it: There is no picture: the page did not draw its picture. Call screenshot to see the page.',
-    );
+    tool.done(ask.ask, tab, { did: 'clicked <a#next> "Next"', page: "/next" });
+    shots.failed(ask.ask, "refused", "There is no picture: the page did not draw its picture.", tab);
+    expect(await call).toEqual({
+      text: 'Clicked <a#next> "Next". No picture came after it: There is no picture: the page did not draw its picture. Call screenshot to see the page.',
+    });
     expect(views.of("w1")).toBeUndefined();
-
-    const slow = setup({ tabs: [tab], outcomeMs: 20, pictureMs: 20 });
-    const late = slow.tool.call("w1", { do: "click", on: "a#next" });
-    const second = await sent(slow.asks);
-    slow.tool.done(second.ask.ask, tab, { did: "clicked it", page: "/" });
-    expect((await late).text).toContain("No picture came after it");
+    // where the page said it was is all there is to hold the next press to
+    expect(views.path("w1")).toBe("/next");
   });
 
-  test("a point is scaled from the last picture's pixels and asked only of the tab that drew it", async () => {
-    const drew = { tab: "drew" };
-    const other = { tab: "other" };
-    const { tool, asks, picture, views } = setup({ tabs: [other, drew] });
+  test("a point is scaled from the last picture's pixels and sent with the view it was read off", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, picture, views, up } = setup({ tabs: [{ tab: "other" }, tab] });
     // a picture 1400 pixels wide of a view 700 CSS pixels across: two to one
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/form?step=2", tab: drew });
+    up(tab, "/form?step=2", SEEN);
     const call = tool.call("w1", { do: "click", at: [824, 601] });
-    const { ask, tab } = await sent(asks);
-    expect(tab).toBe(drew);
+    const { ask, tab: asked } = await sent(asks);
+    expect(asked).toBe(tab);
     expect(ask.act).toEqual({ do: "click", at: [412, 300.5] });
     // the page presses only while it is still this view of this page
     expect(ask.seen).toEqual(SEEN);
     expect(ask.page).toBe("/form?step=2");
-    tool.done(ask.ask, drew, { did: "clicked <canvas#game>", at: [412, 300.5], page: "/form?step=2" });
-    await picture(ask.ask, drew, { seen: SEEN, page: "/form?step=2" });
+    tool.done(ask.ask, tab, { did: "clicked <canvas#game>", at: [412, 300.5], page: "/form?step=2" });
+    await picture(ask.ask, tab, { seen: SEEN, page: "/form?step=2" });
     expect((await call).isError).toBeUndefined();
 
     // a picture drawn down to fit: 2576 pixels of a view 3000 across
-    views.note("w1", { width: 2576, height: 1000, seen: [3000, 1165, 0, 0, 1], page: "/", tab: drew });
+    views.note("w1", { width: 2576, height: 1000, seen: [3000, 1165, 0, 0, 1], page: "/form?step=2", tab });
     const wide = tool.call("w1", { do: "scroll", at: [1288, 500], by: [0, 100] });
     expect((await sent(asks, 2)).ask.act).toEqual({ do: "scroll", at: [1500, 582.3], by: [0, 100] });
-    tool.failed((await sent(asks, 2)).ask.ask, drew, "refused", "nothing there");
+    tool.failed((await sent(asks, 2)).ask.ask, tab, "refused", "nothing there");
     await wide;
   });
 
   test("a press that landed at no point says none, and what the picture left out is on a line of its own", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, picture } = setup({ tabs: [tab] });
+    const { tool, asks, picture, up } = setup({ tabs: [tab] });
+    up(tab, "/done");
     const call = tool.call("w1", { do: "key", key: "Enter" });
     const { ask } = await sent(asks);
-    tool.done(ask.ask, tab, { did: "pressed Enter on <input#name>,\nwhich submitted its form", page: "/form" });
+    tool.done(ask.ask, tab, { did: "pressed Enter on <input#name>,\nwhich submitted its form", page: "/done" });
     await picture(ask.ask, tab, { seen: SEEN, leftOut: ["a frame from another site"] });
     expect((await call).text).toBe(
-      "Pressed Enter on <input#name>, which submitted its form. The picture is of /done after it, 1400 by 900 pixels.\nNot in the picture: a frame from another site.",
+      "Pressed Enter on <input#name>, which submitted its form. The picture is of your page at /done after it, 1400 by 900 pixels.\nNot in the picture: a frame from another site.",
     );
     // a picture that does not say what view it is of gives the point nothing to be scaled by
     const blind = tool.call("w1", { do: "click", on: "#save" });
     const second = (await sent(asks, 2)).ask;
-    tool.done(second.ask, tab, { did: "clicked <button#save>", at: [51, 25], page: "/form" });
+    tool.done(second.ask, tab, { did: "clicked <button#save>", at: [51, 25], page: "/done" });
     await picture(second.ask, tab);
-    expect((await blind).text).toBe("Clicked <button#save>. The picture is of /done after it, 1400 by 900 pixels.");
+    expect((await blind).text).toBe(
+      "Clicked <button#save>. The picture is of your page at /done after it, 1400 by 900 pixels.",
+    );
     // the view's last pixel rounds to the picture's edge and is held inside it; a point the
     // picture does not hold, on a page that changed size under the press, is not said
     const cases: Array<[at: [number, number], said: string]> = [
@@ -416,141 +401,112 @@ describe("PressTool", () => {
     for (const [i, [at, said]] of cases.entries()) {
       const call = tool.call("w1", { do: "click", on: "#save" });
       const { ask: asked } = await sent(asks, 3 + i);
-      tool.done(asked.ask, tab, { did: "clicked <button#save>", at, page: "/form" });
+      tool.done(asked.ask, tab, { did: "clicked <button#save>", at, page: "/done" });
       await picture(asked.ask, tab, { seen: SEEN });
       expect((await call).text).toEndWith(said);
     }
   });
 
   test("a drag's end is a point: both ends are scaled, and it is held to the picture whatever names its start", async () => {
-    const drew = { tab: "drew" };
-    const { tool, asks, views, picture } = setup({ tabs: [{ tab: "other" }, drew] });
-    // no picture, no point to end at
+    const tab = { tab: "a" };
+    const { tool, asks, picture, up } = setup({ tabs: [tab] });
+    // a page with no picture of the part on screen: no point to end at
+    up(tab, "/board");
     const none = await tool.call("w1", { do: "drag", on: "#knob", to: [500, 600] });
-    expect(none.text).toStartWith("A drag ends at a point read off a picture of the part on screen.");
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/board", tab: drew });
+    expect(none.text).toStartWith("A drag ends at a point read off a picture of the part on screen of your page.");
+    up(tab, "/board", SEEN);
     const out = await tool.call("w1", { do: "drag", at: [200, 500], to: [1400, 600] });
     expect(out.text).toBe("1400, 600 is outside your last picture, which is 1400 by 900 pixels.");
     expect(asks).toEqual([]);
 
     const call = tool.call("w1", { do: "drag", at: [200, 500], to: [500, 601], over: 800 });
-    const { ask, tab } = await sent(asks);
-    expect(tab).toBe(drew);
+    const { ask } = await sent(asks);
     expect(ask.act).toEqual({ do: "drag", at: [100, 250], to: [250, 300.5], over: 800 });
     expect(ask.seen).toEqual(SEEN);
     // the page says where it let go, and the answer says it in the new picture's pixels
-    tool.done(ask.ask, drew, { did: "dragged <div.card> and let go over <ul#done>", at: [250, 301], page: "/board" });
-    await picture(ask.ask, drew, { seen: SEEN, page: "/board" });
+    tool.done(ask.ask, tab, { did: "dragged <div.card> and let go over <ul#done>", at: [250, 301], page: "/board" });
+    await picture(ask.ask, tab, { seen: SEEN, page: "/board" });
     expect((await call).text).toBe(
-      "Dragged <div.card> and let go over <ul#done>. The picture is of /board after it, 1400 by 900 pixels, with the press at 500, 602.",
+      "Dragged <div.card> and let go over <ul#done>. The picture is of your page at /board after it, 1400 by 900 pixels, with the press at 500, 602.",
     );
 
-    // named by selector, its end still binds it to the tab that drew and to the view
+    // named by selector, its end still binds it to the view
     const named = tool.call("w1", { do: "drag", on: "#knob", to: [500, 600] });
     const second = await sent(asks, 2);
-    expect(second.tab).toBe(drew);
     expect(second.ask.act).toEqual({ do: "drag", on: "#knob", to: [250, 300] });
     expect(second.ask.seen).toEqual(SEEN);
-    tool.failed(second.ask.ask, drew, "none", PRESS_MOVED);
-    expect((await named).text).toStartWith("The preview is not as it was in your last picture");
+    tool.failed(second.ask.ask, tab, "none", PRESS_MOVED);
+    expect((await named).text).toStartWith("Your page is not as it was in your last picture");
     expect(asks).toHaveLength(2);
   });
 
-  test("a point with no picture to read it off, or outside the picture, is refused before any tab is asked", async () => {
+  test("a point with no picture of the agent's page to read it off, or outside the picture, is refused before any tab is asked", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, views } = setup({ tabs: [tab] });
-    const none = await tool.call("w1", { do: "click", at: [10, 10] });
-    expect(none.isError).toBe(true);
-    expect(none.text).toStartWith("A point is read off a picture of the part on screen.");
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
-    const out = await tool.call("w1", { do: "click", at: [1400, 10] });
-    expect(out.text).toBe("That point is outside your last picture, which is 1400 by 900 pixels.");
+    const { tool, asks, views, up } = setup({ tabs: [tab] });
+    // a page that is up, with a last picture no point can be read off (the whole page, a width)
+    up(tab);
+    expect((await tool.call("w1", { do: "click", at: [10, 10] })).text).toStartWith(
+      "A point is read off a picture of the part on screen of your page.",
+    );
+    // the last picture was of the person's own preview, where nothing is pressed
+    views.noteTheirs("w1");
+    expect((await tool.call("w1", { do: "click", at: [10, 10] })).text).toStartWith(
+      "Your last picture was of the person's own preview, where no press is made.",
+    );
+    up(tab, "/form", SEEN);
+    for (const at of [
+      [1400, 10],
+      [10, 900],
+      [-1, 10],
+    ]) {
+      expect((await tool.call("w1", { do: "click", at })).text).toBe(
+        "That point is outside your last picture, which is 1400 by 900 pixels.",
+      );
+    }
     expect(asks).toEqual([]);
   });
 
-  test("a point whose page moved on, or whose tab is gone, asks for a new picture; another tab is never tried", async () => {
-    const drew = { tab: "drew" };
-    const other = { tab: "other" };
-    for (const reason of [PRESS_MOVED, PRESS_ELSEWHERE]) {
-      const { tool, asks, views } = setup({ tabs: [drew, other] });
-      views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: drew });
-      const call = tool.call("w1", { do: "click", at: [10, 10] });
-      const { ask } = await sent(asks);
-      tool.failed(ask.ask, drew, "none", reason);
-      const result = await call;
-      expect(result.isError).toBe(true);
-      expect(result.text).toStartWith("The preview is not as it was in your last picture");
-      expect(asks).toHaveLength(1);
-    }
-    const gone = setup({ tabs: [other] });
-    gone.views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: drew });
-    const result = await gone.tool.call("w1", { do: "click", at: [10, 10] });
-    expect(result.text).toStartWith("The preview is not as it was in your last picture");
-    expect(gone.asks).toEqual([]);
-    // the tab is there and cannot press for a reason of its own: that reason is passed on
-    const busy = setup({ tabs: [drew] });
-    busy.views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: drew });
-    const call = busy.tool.call("w1", { do: "click", at: [10, 10] });
-    busy.tool.failed((await sent(busy.asks)).ask.ask, drew, "none", "the person is picking an element in the preview");
-    expect((await call).text).toBe(
-      "No tab could press in this preview: the person is picking an element in the preview.",
-    );
-  });
-
-  test("a press by selector goes first to the tab that drew the agent's last picture", async () => {
-    const drew = { tab: "drew" };
-    const { tool, asks, views } = setup({ tabs: [{ tab: "first" }, drew] });
-    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: drew });
-    const call = tool.call("w1", { do: "click", on: "#save" });
-    const { ask, tab } = await sent(asks);
-    expect(tab).toBe(drew);
-    tool.failed(ask.ask, drew, "refused", "no");
-    await call;
-  });
-
   test("plan mode refuses, and so does a page pointed at a backend other people share", async () => {
-    const plan = setup({ mode: "plan" });
-    const inPlan = await plan.tool.call("w1", { do: "click", on: "#save" });
-    expect(inPlan).toEqual({
+    const tab = { tab: "a" };
+    const plan = setup({ tabs: [tab], mode: "plan" });
+    plan.up(tab);
+    expect(await plan.tool.call("w1", { do: "click", on: "#save" })).toEqual({
       text: "This worktree is in plan mode, where nothing is changed. Say in the plan what you would press.",
       isError: true,
     });
-    const far = setup({ remotes: [{ name: "api", remote: "stage", url: "https://api.stage.example.com" }] });
-    const pointed = await far.tool.call("w1", { do: "click", on: "#save" });
-    expect(pointed.isError).toBe(true);
-    expect(pointed.text).toBe(
-      "The page here points api at stage (https://api.stage.example.com), a backend other people share, so a press there is the person's to make. Say what you would press.",
-    );
+    const far = setup({
+      tabs: [tab],
+      remotes: [{ name: "api", remote: "stage", url: "https://api.stage.example.com" }],
+    });
+    far.up(tab);
+    const r = await far.tool.call("w1", { do: "click", on: "#save" });
+    expect(r.isError).toBe(true);
+    expect(r.text).toStartWith("The page here points api at stage (https://api.stage.example.com)");
     expect([...plan.asks, ...far.asks]).toEqual([]);
-    expect((await setup().tool.call("nope", { do: "click", on: "#save" })).text).toBe("unknown worktree");
+    expect((await plan.tool.call("nope", { do: "click", on: "#save" })).text).toBe("unknown worktree");
   });
 
-  test("a hover goes on past a tab with no real pointer, and with none anywhere says where one is", async () => {
-    const browser = { tab: "browser" };
-    const app = { tab: "app" };
-    const both = setup({ tabs: [browser, app] });
-    const call = both.tool.call("w1", { do: "hover", on: "#menu" });
-    const first = await sent(both.asks);
-    expect(first.ask.act).toEqual({ do: "hover", on: "#menu" });
-    both.tool.failed(first.ask.ask, browser, "none", PRESS_NO_POINTER);
-    const second = await sent(both.asks, 2);
-    expect(second.tab).toBe(app);
-    both.tool.done(second.ask.ask, app, { did: 'moved the pointer onto <a#menu> "Products"', at: [80, 40], page: "/" });
-    await both.picture(second.ask.ask, app);
-    expect((await call).text).toStartWith('Moved the pointer onto <a#menu> "Products".');
-
-    const alone = setup({ tabs: [browser] });
-    const refused = alone.tool.call("w1", { do: "hover", on: "#menu" });
-    const { ask } = await sent(alone.asks);
-    alone.tool.failed(ask.ask, browser, "none", PRESS_NO_POINTER);
-    const result = await refused;
-    expect(result.isError).toBe(true);
-    expect(result.text).toStartWith("Hover needs Toyon's Mac app, where the pointer is real.");
-  });
-
-  test("ask mode takes a press only with the person's yes to that very press, once", async () => {
+  test("a hover goes to the page like any press: the page says what kind of hover it could make", async () => {
     const tab = { tab: "a" };
-    const { tool, asks } = setup({ tabs: [tab], mode: "ask" });
+    const { tool, asks, picture, up } = setup({ tabs: [tab] });
+    up(tab, "/done");
+    const call = tool.call("w1", { do: "hover", on: "#menu" });
+    const { ask } = await sent(asks);
+    expect(ask.act).toEqual({ do: "hover", on: "#menu" });
+    tool.done(ask.ask, tab, {
+      did: "sent hover events to <button#menu>: a menu a script opens is open, one a stylesheet opens with :hover is not",
+      page: "/done",
+    });
+    await picture(ask.ask, tab);
+    expect((await call).text).toStartWith(
+      "Sent hover events to <button#menu>: a menu a script opens is open, one a stylesheet opens with :hover is not. The picture is of your page at /done after it",
+    );
+  });
+
+  test("ask mode takes a press only with the person's yes to that very press, on that page, once", async () => {
+    const tab = { tab: "a" };
+    const { tool, asks, views, up } = setup({ tabs: [tab], mode: "ask" });
+    up(tab, "/signup");
     const act = { do: "type", text: "Ada", on: "#name" };
     const unasked = await tool.call("w1", act);
     expect(unasked.isError).toBe(true);
@@ -570,37 +526,36 @@ describe("PressTool", () => {
     // and a yes given in another worktree is not this one's
     tool.grant("w2", act);
     expect((await tool.call("w1", act)).isError).toBe(true);
-    // a hover is a press like any other here
-    const hover = { do: "hover", on: "#menu" };
-    expect((await tool.call("w1", hover)).text).toStartWith("This worktree is in ask mode");
-    tool.grant("w1", hover);
-    const hovered = tool.call("w1", hover);
-    const asked = await sent(asks, 2);
-    tool.failed(asked.ask.ask, tab, "refused", "no");
-    expect((await hovered).text).toBe("No.");
+    // a yes given with the agent's page on one page is no yes once it is on another
+    tool.grant("w1", act);
+    views.settle("w1", tab, "/account/delete");
+    expect((await tool.call("w1", act)).text).toStartWith("This worktree is in ask mode");
+    expect(asks).toHaveLength(1);
   });
 
-  test("what the page threw after the press ends the answer, under the line the row reads the point off", async () => {
+  test("what the agent's page threw after the press ends the answer, under the line the row reads the point off", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, picture, errors, clock } = setup({ tabs: [tab] });
-    // thrown before the press: the paragraph behind a message says it, and this answer does not
-    errors.report("w1", "ResizeObserver loop limit exceeded");
+    const { tool, asks, picture, errors, clock, up } = setup({ tabs: [tab] });
+    up(tab, "/done");
+    // thrown before the press, and thrown by the person's own page: neither is this press's
+    errors.report("w1", "ResizeObserver loop limit exceeded", true);
     clock.now += 5000;
     const call = tool.call("w1", { do: "click", on: "#save" });
     const { ask } = await sent(asks);
-    tool.done(ask.ask, tab, { did: 'clicked <button#save> "Save"', at: [51, 25], page: "/form" });
+    tool.done(ask.ask, tab, { did: 'clicked <button#save> "Save"', at: [51, 25], page: "/done" });
     // the page throws while it settles, before it draws
     clock.now += 100;
-    errors.report("w1", "unhandled rejection: TypeError: Failed to fetch");
+    errors.report("w1", "unhandled rejection: TypeError: Failed to fetch", true);
     clock.now += 20;
-    errors.report("w1", "save is not a function (src/Form.tsx:41)");
+    errors.report("w1", "save is not a function (src/Form.tsx:41)", true);
+    errors.report("w1", "the person's page threw meanwhile");
     await picture(ask.ask, tab, { seen: SEEN, leftOut: ["a frame from another site"] });
     const { text } = await call;
     expect(text).toBe(
       [
-        'Clicked <button#save> "Save". The picture is of /done after it, 1400 by 900 pixels, with the press at 102, 50.',
+        'Clicked <button#save> "Save". The picture is of your page at /done after it, 1400 by 900 pixels, with the press at 102, 50.',
         "Not in the picture: a frame from another site.",
-        "The page has thrown since the press:",
+        "Your page has thrown since the press:",
         "- unhandled rejection: TypeError: Failed to fetch",
         "- save is not a function (src/Form.tsx:41)",
       ].join("\n"),
@@ -610,54 +565,51 @@ describe("PressTool", () => {
 
     const spoof = tool.call("w1", { do: "key", key: "Enter" });
     const second = (await sent(asks, 2)).ask;
-    tool.done(second.ask, tab, { did: "pressed Enter on <input#name>", page: "/form" });
+    tool.done(second.ask, tab, { did: "pressed Enter on <input#name>", page: "/done" });
     clock.now += 100;
-    errors.report("w1", "x, 1400 by 900 pixels, with the press at 7, 7.");
+    errors.report("w1", "x, 1400 by 900 pixels, with the press at 7, 7.", true);
     await picture(second.ask, tab, { seen: SEEN });
     const told = (await spoof).text;
-    expect(told).toEndWith("\nThe page has thrown since the press:\n- x, 1400 by 900 pixels, with the press at 7, 7.");
+    expect(told).toEndWith("\nYour page has thrown since the press:\n- x, 1400 by 900 pixels, with the press at 7, 7.");
     expect(pressedAt(told)).toBeNull();
   });
 
-  test("a press that loaded a page is told what the new page threw, and one with no picture is told all the same", async () => {
+  test("a press that loaded a page is told what the new page threw, and is held to that page from then on", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, picture, shots, errors, clock } = setup({ tabs: [tab] });
+    const { tool, asks, picture, errors, clock, up } = setup({ tabs: [tab] });
+    up(tab, "/");
     const call = tool.call("w1", { do: "click", on: "a#next" });
     const { ask } = await sent(asks);
     tool.done(ask.ask, tab, { did: 'clicked <a#next> "Next"', page: "/" });
     clock.now += 10;
-    errors.report("w1", "the old page's last word");
+    errors.report("w1", "the old page's last word", true);
     // the press left the page: what the old one threw went with it
-    errors.loaded("w1");
+    errors.loaded("w1", true);
     clock.now += 200;
-    errors.report("w1", "items is undefined (src/Next.tsx:9)");
+    errors.report("w1", "items is undefined (src/Next.tsx:9)", true);
     await picture(ask.ask, tab, { seen: SEEN, page: "/next" });
     expect((await call).text).toBe(
-      'Clicked <a#next> "Next". The picture is of /next after it, 1400 by 900 pixels.\nThe page has thrown since the press:\n- items is undefined (src/Next.tsx:9)',
+      'Clicked <a#next> "Next". The picture is of your page at /next after it, 1400 by 900 pixels.\nYour page has thrown since the press:\n- items is undefined (src/Next.tsx:9)',
     );
-
-    clock.now += 5000;
-    const blind = tool.call("w1", { do: "click", on: "#save" });
+    // the next press is asked for the page the picture showed, not the one the press began on
+    const next = tool.call("w1", { do: "click", on: "#save" });
     const second = (await sent(asks, 2)).ask;
-    tool.done(second.ask, tab, { did: "clicked <button#save>", page: "/next" });
-    clock.now += 100;
-    errors.report("w1", "boom");
-    shots.failed(second.ask, "There is no picture: the page did not draw its picture.");
-    expect((await blind).text).toBe(
-      "Clicked <button#save>. No picture came after it: There is no picture: the page did not draw its picture. Call screenshot to see the page.\nThe page has thrown since the press:\n- boom",
-    );
+    expect(second.page).toBe("/next");
+    tool.failed(second.ask, tab, "refused", "no");
+    await next;
   });
 
   test("two presses of one worktree go one behind the other, and a stopped turn's second is not made", async () => {
     const tab = { tab: "a" };
-    const { tool, asks, picture } = setup({ tabs: [tab] });
+    const { tool, asks, picture, up } = setup({ tabs: [tab] });
+    up(tab, "/done");
     const first = tool.call("w1", { do: "type", text: "Ada", on: "#name" });
     const second = tool.call("w1", { do: "key", key: "Enter" });
     const one = await sent(asks);
     await new Promise((r) => setTimeout(r, 5));
     // the second waits on the first's whole answer
     expect(asks).toHaveLength(1);
-    tool.done(one.ask.ask, tab, { did: "typed 3 characters into <input#name>", page: "/" });
+    tool.done(one.ask.ask, tab, { did: "typed 3 characters into <input#name>", page: "/done" });
     await picture(one.ask.ask, tab);
     await first;
     const two = await sent(asks, 2);
@@ -666,6 +618,7 @@ describe("PressTool", () => {
     await second;
 
     const stopped = setup({ tabs: [tab] });
+    stopped.up(tab);
     const a = stopped.tool.call("w1", { do: "click", on: "#one" });
     const b = stopped.tool.call("w1", { do: "click", on: "#two" });
     const asked = await sent(stopped.asks);
@@ -679,29 +632,33 @@ describe("PressTool", () => {
     expect(stopped.asks).toHaveLength(1);
   });
 
-  describe("a preview command that takes input for its own program", () => {
+  describe("a preview command that gives a still of its own: a program behind a page", () => {
     const own = { still: STILL_AT, input: INPUT_AT };
 
-    test("with no tab, a key goes to the command, and the still after it is the answer", async () => {
-      const { tool, posts, views } = setup({ tabs: [], ...own });
-      const r = await tool.call("w1", { do: "key", key: "Enter" });
-      expect(posts).toEqual([
-        { t: "key", key: "Enter", code: "Enter", down: true, repeat: false },
-        { t: "key", key: "Enter", code: "Enter", down: false, repeat: false },
-      ]);
-      expect(r).toEqual({
-        text: "Toyon is not open in any browser tab, so this went to `web`'s own screen (/input): pressed Enter. The picture is its still (/still.png) after it, the program's screen without the page around it, 1080 by 2400 pixels.",
-        images: [{ data: PNG.toString("base64"), mimeType: "image/png" }],
-      });
-      // the next point is read off that still
-      expect(views.still("w1")).toEqual({ width: 1080, height: 2400 });
+    test("a key goes to the command, with a tab open or none, and the still after it is the answer", async () => {
+      for (const tabs of [[], [{ tab: "a" }]]) {
+        const { tool, posts, views, asks } = setup({ tabs, ...own });
+        const r = await tool.call("w1", { do: "key", key: "Enter" });
+        expect(posts).toEqual([
+          { t: "key", key: "Enter", code: "Enter", down: true, repeat: false },
+          { t: "key", key: "Enter", code: "Enter", down: false, repeat: false },
+        ]);
+        expect(r).toEqual({
+          text: `${PROGRAM}, so this went to \`web\`'s own screen (/input): pressed Enter. The picture is its still (/still.png) after it, the program's screen without the page around it, 1080 by 2400 pixels.`,
+          images: [{ data: PNG.toString("base64"), mimeType: "image/png" }],
+        });
+        // no page of the agent's is asked for: a second viewer could take the program's screen
+        expect(asks).toEqual([]);
+        // the next point is read off that still
+        expect(views.still("w1")).toEqual({ width: 1080, height: 2400 });
+      }
     });
 
     test("a point is read off the command's still: the one screenshot gave, then the one each press gives", async () => {
-      const { tool, shots, posts, views, screen } = setup({ tabs: [], ...own });
+      const { tool, shots, posts, views, screen } = setup({ tabs: [{ tab: "a" }], ...own });
       // no picture yet: there is nothing a point could have been read off
-      expect((await tool.call("w1", { do: "click", at: [540, 600] })).text).toStartWith(
-        "A point is read off a picture",
+      expect((await tool.call("w1", { do: "click", at: [540, 600] })).text).toContain(
+        "A place on the program's screen is read off a picture of it.",
       );
       expect(posts).toEqual([]);
       await shots.call("w1", {});
@@ -710,8 +667,9 @@ describe("PressTool", () => {
       screen.read = { ...SCREEN, width: 2400, height: 1080 };
       const r = await tool.call("w1", { do: "click", at: [540, 600] });
       expect(r.text).toStartWith(
-        "That point is read off the preview command's own still, so this went to `web`'s own screen (/input): tapped at 540, 600. The picture is its still (/still.png) after it, the program's screen without the page around it, 2400 by 1080 pixels, with the press at 1200, 270.",
+        `${PROGRAM}, so this went to \`web\`'s own screen (/input): tapped at 540, 600. The picture is its still (/still.png) after it, the program's screen without the page around it, 2400 by 1080 pixels, with the press at 1200, 270.`,
       );
+      expect(pressedAt(r.text)).toEqual([0.5, 0.25]);
       expect(posts).toEqual([
         { t: "touch", phase: "start", id: 0, x: 0.5, y: 0.25 },
         { t: "touch", phase: "end", id: 0, x: 0.5, y: 0.25 },
@@ -723,23 +681,14 @@ describe("PressTool", () => {
       );
     });
 
-    test("a point off the still is the program's, whatever tab has opened since", async () => {
-      const { tool, asks, posts, views } = setup({ tabs: [{ tab: "a" }], ...own });
-      views.noteStill("w1", { width: 1080, height: 2400 });
-      const r = await tool.call("w1", { do: "click", at: [108, 240] });
-      expect(asks).toEqual([]);
-      expect(posts[0]).toEqual({ t: "touch", phase: "start", id: 0, x: 0.1, y: 0.1 });
-      expect(r.isError).toBeUndefined();
-    });
-
     test("a drag between two points of the still is one finger carried across the program's screen", async () => {
       const { tool, asks, posts, views } = setup({ tabs: [{ tab: "a" }], ...own });
-      // an end with no picture at all to read it off is refused as it is for a page
+      // an element is a page's, and the program's screen has none
       expect((await tool.call("w1", { do: "drag", on: "#knob", to: [540, 1200] })).isError).toBe(true);
       views.noteStill("w1", { width: 1080, height: 2400 });
       const r = await tool.call("w1", { do: "drag", at: [108, 240], to: [540, 1200] });
       expect(r.text).toStartWith(
-        "That point is read off the preview command's own still, so this went to `web`'s own screen (/input): dragged a finger from 108, 240 to 540, 1200.",
+        `${PROGRAM}, so this went to \`web\`'s own screen (/input): dragged a finger from 108, 240 to 540, 1200.`,
       );
       expect(asks).toEqual([]);
       expect(posts[0]).toEqual({ t: "touch", phase: "start", id: 0, x: 0.1, y: 0.1 });
@@ -750,11 +699,14 @@ describe("PressTool", () => {
     test("what a screen cannot take is refused with nothing sent, and the still stays the picture", async () => {
       const { tool, posts, views } = setup({ tabs: [], ...own });
       views.noteStill("w1", { width: 1080, height: 2400 });
-      const r = await tool.call("w1", { do: "click", on: "#save" });
-      expect(r.isError).toBe(true);
-      expect(r.text).toStartWith(
-        "Toyon is not open in any browser tab, so a press goes to `web`'s own screen (/input). `on` names an element of a page",
-      );
+      for (const act of [
+        { do: "click", on: "#save" },
+        { do: "hover", at: [10, 10] },
+      ]) {
+        const r = await tool.call("w1", act);
+        expect(r.isError).toBe(true);
+        expect(r.text).toStartWith(`${PROGRAM}, so a press goes to \`web\`'s own screen (/input). `);
+      }
       expect(posts).toEqual([]);
       expect(views.still("w1")).toEqual({ width: 1080, height: 2400 });
     });
@@ -765,56 +717,12 @@ describe("PressTool", () => {
       views.noteStill("w1", { width: 1080, height: 2400 });
       const r = await tool.call("w1", { do: "click", at: [540, 600] });
       expect(r).toEqual({
-        text: `That point is read off the preview command's own still, so this went to \`web\`'s own screen (/input): tapped at 540, 600. No picture came after it: ${failed}`,
+        text: `${PROGRAM}, so this went to \`web\`'s own screen (/input): tapped at 540, 600. No picture came after it: ${failed}`,
       });
       expect(posts).toHaveLength(2);
       expect(views.still("w1")).toBeUndefined();
-      expect((await tool.call("w1", { do: "click", at: [540, 600] })).text).toStartWith(
-        "A point is read off a picture",
-      );
+      expect((await tool.call("w1", { do: "click", at: [540, 600] })).isError).toBe(true);
       expect(posts).toHaveLength(2);
-    });
-
-    test("when every tab sent its page nothing, the command is sent the press, and the answer says why", async () => {
-      const a = { tab: "a" };
-      const { tool, asks, posts } = setup({ tabs: [a], ...own });
-      const call = tool.call("w1", { do: "type", text: "Ada" });
-      const { ask } = await sent(asks);
-      tool.failed(ask.ask, a, "none", "this tab holds no page for an agent");
-      expect((await call).text).toStartWith(
-        "No tab could press in this preview: this tab holds no page for an agent, so this went to `web`'s own screen (/input): sent 3 characters as text.",
-      );
-      expect(posts).toEqual([{ t: "text", text: "Ada" }]);
-    });
-
-    test("a press a tab may have made, or its page refused, is never sent to the command as well", async () => {
-      const a = { tab: "a" };
-      for (const why of ["refused", "unknown"] as const) {
-        const { tool, asks, posts } = setup({ tabs: [a, { tab: "b" }], ...own });
-        const call = tool.call("w1", { do: "key", key: "Enter" });
-        const { ask } = await sent(asks);
-        tool.failed(ask.ask, a, why, "no");
-        expect((await call).isError).toBe(true);
-        expect(posts).toEqual([]);
-      }
-      // a point off a tab's picture is a place on its page, which is not the program's screen
-      const gone = setup({ tabs: [], ...own });
-      gone.views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: a });
-      expect((await gone.tool.call("w1", { do: "click", at: [10, 10] })).text).toStartWith(
-        "The preview is not as it was in your last picture",
-      );
-      expect(gone.posts).toEqual([]);
-    });
-
-    test("going to a page and hovering are a page's alone, and are never sent to the command", async () => {
-      const { tool, posts } = setup({ tabs: [], ...own });
-      expect((await tool.call("w1", { do: "go", path: "/settings" })).text).toStartWith(
-        "Toyon is not open in any browser tab, so there is no page to press in",
-      );
-      expect((await tool.call("w1", { do: "hover", on: "#menu" })).text).toStartWith(
-        "Toyon is not open in any browser tab, so there is no page to press in",
-      );
-      expect(posts).toEqual([]);
     });
 
     test("the gates hold before the command is sent anything", async () => {
@@ -829,31 +737,54 @@ describe("PressTool", () => {
     });
 
     test("a command that names no input path, or is not running, takes none", async () => {
-      const none = setup({ tabs: [], still: STILL_AT });
-      expect((await none.tool.call("w1", { do: "key", key: "Enter" })).text).toStartWith(
-        "Toyon is not open in any browser tab, so there is no page to press in",
-      );
+      const none = setup({ tabs: [{ tab: "a" }], still: STILL_AT });
       none.views.noteStill("w1", { width: 1080, height: 2400 });
       expect(await none.tool.call("w1", { do: "click", at: [540, 600] })).toEqual({
-        text: "That point is read off the preview command's own still, and the command names no `input` path to take a press on its screen. A press is otherwise made in the page, with Toyon open in a browser tab.",
+        text: `${PROGRAM}, and its command names no \`input\` path to take a press on its screen. Add \`input\` beside \`still\` in the settings file, or say what you would press.`,
         isError: true,
       });
+      // no page of the agent's is put in its place
+      expect(none.asks).toEqual([]);
       const down = setup({ tabs: [], still: "down", input: "down" });
       expect(await down.tool.call("w1", { do: "key", key: "Enter" })).toEqual({
-        text: "Toyon is not open in any browser tab. Its preview command takes input for its own screen, and is not running to take any.",
+        text: `${PROGRAM}. Its preview command takes input for its own screen, and is not running to take any.`,
         isError: true,
       });
       expect([...none.posts, ...down.posts]).toEqual([]);
     });
+  });
+});
 
-    test("a tab's picture takes the still's place as the last one, and the still takes a tab's", () => {
-      const views = new Views();
-      views.noteStill("w1", { width: 160, height: 144 });
-      views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab: {} });
-      expect(views.still("w1")).toBeUndefined();
-      views.noteStill("w1", { width: 160, height: 144 });
-      expect(views.of("w1")).toBeUndefined();
-      expect(views.still("w1")).toEqual({ width: 160, height: 144 });
-    });
+describe("Views", () => {
+  const tab = {};
+
+  test("a picture of the agent's page takes the still's place as the last one, and the still takes a page's", () => {
+    const views = new Views();
+    views.noteStill("w1", { width: 160, height: 144 });
+    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/", tab });
+    expect(views.still("w1")).toBeUndefined();
+    views.noteStill("w1", { width: 160, height: 144 });
+    expect(views.of("w1")).toBeUndefined();
+    expect(views.still("w1")).toEqual({ width: 160, height: 144 });
+    views.noteTheirs("w1");
+    expect(views.still("w1")).toBeUndefined();
+    expect(views.wasTheirs("w1")).toBe(true);
+    views.note("w1", null);
+    expect(views.wasTheirs("w1")).toBe(false);
+  });
+
+  test("a tab that closed took the pages it held, and each is remembered as one the agent had", () => {
+    const views = new Views();
+    const other = {};
+    views.settle("w1", tab, "/form");
+    views.note("w1", { width: 1400, height: 900, seen: SEEN, page: "/form", tab });
+    views.settle("w2", other, "/");
+    views.left(tab);
+    expect(views.home("w1")).toBeUndefined();
+    expect(views.of("w1")).toBeUndefined();
+    expect(views.path("w1")).toBe("/form");
+    expect(views.had("w1")).toBe(true);
+    expect(views.home("w2")).toBe(other);
+    expect(views.had("w3")).toBe(false);
   });
 });

@@ -405,20 +405,29 @@ describe("parseClientMsg", () => {
       ask: "k",
       upload: "u1",
       page: "/a?b#c",
-      fresh: false,
+      agent: true,
       width: 1400,
       height: 900,
       leftOut: [],
     };
     expect(parseClientMsg(taken).ok).toBe(true);
     expect(parseClientMsg({ ...taken, leftOut: ["a frame from another site"] }).ok).toBe(true);
-    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "There is no picture." }).ok).toBe(true);
+    expect(parseClientMsg({ ...taken, agent: false, opened: true, across: 700 }).ok).toBe(true);
+    // a tab says whose page it drew, and a page it did not put up says nothing of putting one up
+    const { agent: _agent, ...whose } = taken;
+    expect(parseClientMsg(whose).ok).toBe(false);
+    expect(parseClientMsg({ ...taken, opened: false }).ok).toBe(false);
+    const failed = { t: "shot-failed", ask: "k", why: "none", reason: "There is no picture." };
+    expect(parseClientMsg(failed).ok).toBe(true);
+    // and a tab that drew nothing says whether it did anything to a page
+    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "There is no picture." }).ok).toBe(false);
+    expect(parseClientMsg({ ...failed, why: "maybe" }).ok).toBe(false);
     // bytes never ride the frame, and a size past what an image may be is not one the shell sends
     expect(parseClientMsg({ ...taken, upload: "../x" }).ok).toBe(false);
     expect(parseClientMsg({ ...taken, width: 2577 }).ok).toBe(false);
     expect(parseClientMsg({ ...taken, leftOut: Array(13).fill("x") }).ok).toBe(false);
-    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "" }).ok).toBe(false);
-    expect(parseClientMsg({ t: "shot-failed", ask: "k", reason: "x".repeat(201) }).ok).toBe(false);
+    expect(parseClientMsg({ ...failed, reason: "" }).ok).toBe(false);
+    expect(parseClientMsg({ ...failed, reason: "x".repeat(201) }).ok).toBe(false);
   });
 
   test("a picture of the part on screen may say the view it showed", () => {
@@ -427,7 +436,7 @@ describe("parseClientMsg", () => {
       ask: "k",
       upload: "u1",
       page: "/",
-      fresh: false,
+      agent: true,
       width: 1400,
       height: 900,
       leftOut: [],

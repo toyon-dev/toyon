@@ -7,6 +7,11 @@
 // and a row for each would fill the chat with the turn's rough drafts. The agent's own look at
 // the page is asked: the answer to a picture or a press carries what the page threw (`thrown`),
 // since a throw a moment after a press leaves the picture as it was and says nothing of why.
+//
+// Two pages of a worktree throw: the person's preview, and the agent's own page of it, which a
+// tab keeps where nobody sees it. Each is held apart. What the agent's page threw answers the
+// agent's own pictures and presses of that page and nothing else: the block behind a message is
+// about the page the person has in front of them.
 
 import type { Hub } from "../core/hub.ts";
 import { log } from "../core/log.ts";
@@ -45,27 +50,37 @@ export function thrown(lead: string, errors: string[]): string {
   return `\n${lead}:\n${errors.map((e) => `- ${said(e)}`).join("\n")}`;
 }
 
+/** `again` is when a throw was last heard a second time and taken for the one before it */
+type Held = Map<string, Array<{ message: string; ts: number; again?: number }>>;
+
 export class PageErrorService {
-  /** `again` is when a throw was last heard a second time and taken for the one before it */
-  private held = new Map<string, Array<{ message: string; ts: number; again?: number }>>();
+  /** what the person's preview threw, and what the agent's own page did, by worktree */
+  private theirs: Held = new Map();
+  private agents: Held = new Map();
 
   constructor(private d: PageErrorDeps) {
-    // a worktree that went takes what its page threw with it
+    // a worktree that went takes what its pages threw with it
     d.hub.on("worktreesChanged", () => {
-      for (const id of this.held.keys()) if (!d.known(id)) this.held.delete(id);
+      for (const held of [this.theirs, this.agents]) for (const id of held.keys()) if (!d.known(id)) held.delete(id);
     });
   }
 
-  /** the page threw, as the bridge worded it */
-  report(worktreeId: string, message: string): void {
+  private held(agent: boolean): Held {
+    return agent ? this.agents : this.theirs;
+  }
+
+  /** a page threw, as the bridge worded it: the person's preview, or with `agent` the agent's
+   * own page */
+  report(worktreeId: string, message: string, agent = false): void {
     if (!this.d.known(worktreeId)) {
       log.debug("pages", `an error from unknown worktree ${worktreeId} was dropped`);
       return;
     }
-    let h = this.held.get(worktreeId);
+    const held = this.held(agent);
+    let h = held.get(worktreeId);
     if (!h) {
       h = [];
-      this.held.set(worktreeId, h);
+      held.set(worktreeId, h);
     }
     const now = this.now();
     const last = h.at(-1);
@@ -79,13 +94,17 @@ export class PageErrorService {
 
   /** the page started over, or hot-swapped what it runs: what it threw before is gone with it,
    * and a throw that is still there comes again on the fresh render */
-  loaded(worktreeId: string): void {
-    this.held.delete(worktreeId);
+  loaded(worktreeId: string, agent = false): void {
+    this.held(agent).delete(worktreeId);
   }
 
   /** what the page has thrown since it last loaded, oldest first */
-  recent(worktreeId: string): string[] {
-    return this.held.get(worktreeId)?.map((e) => e.message) ?? [];
+  recent(worktreeId: string, agent = false): string[] {
+    return (
+      this.held(agent)
+        .get(worktreeId)
+        ?.map((e) => e.message) ?? []
+    );
   }
 
   /** the moment on the clock the throws are stamped with, to ask `since` about later */
@@ -97,12 +116,12 @@ export class PageErrorService {
    * comes back from a browser, never in the millisecond the call began. A page that loaded in
    * between holds only what it threw since. A throw heard twice counts by the second hearing: the
    * same press made twice in a second throws the same thing, and the second call is told so too. */
-  since(worktreeId: string, from: number): string[] {
-    const held = this.held.get(worktreeId) ?? [];
+  since(worktreeId: string, from: number, agent = false): string[] {
+    const held = this.held(agent).get(worktreeId) ?? [];
     return held.filter((e) => (e.again ?? e.ts) > from).map((e) => e.message);
   }
 
-  /** the paragraph behind a message that says what the page has thrown, or nothing */
+  /** the paragraph behind a message that says what the person's preview has thrown, or nothing */
   ambient(worktreeId: string): string | undefined {
     const errors = this.recent(worktreeId);
     if (errors.length === 0) return undefined;

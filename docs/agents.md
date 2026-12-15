@@ -21,7 +21,7 @@ Sign in to an agent from the chat, with that agent's account. MCP servers run th
 
 ## Tools
 
-Toyon gives each agent seven tools over MCP.
+Toyon gives each agent eight tools over MCP.
 
 | Tool | What it does |
 |---|---|
@@ -30,12 +30,13 @@ Toyon gives each agent seven tools over MCP.
 | [`own`](#own) | Starts the copy's own instance of a shared command. |
 | [`stop`](#stop) | Stops the turn of a chat started from one of this chat's tasks. |
 | [`restart`](#restart) | Restarts one of the copy's run commands. |
-| [`screenshot`](#screenshot) | Takes a picture of the copy's preview. |
-| [`press`](#press) | Clicks, types, scrolls or drags in the copy's preview. |
+| [`screenshot`](#screenshot) | Takes a picture of the agent's page of the preview, or of your preview. |
+| [`press`](#press) | Clicks, types, scrolls or drags on the agent's page. |
+| [`show`](#show) | Offers you a page to open in your preview. |
 
 An agent gets the tools if it announces HTTP MCP support when a session starts. Claude Code and Codex do. Who can call the tools is in [trust.md](trust.md).
 
-An agent has six tools and no `press` on a machine whose [policy file](policy.md) sets `press` to `false`.
+An agent has seven tools and no `press` on a machine whose [policy file](policy.md) sets `press` to `false`.
 
 ### `worktrees`
 
@@ -121,71 +122,95 @@ Restarts one run command of the copy, by its name in the settings file. The agen
 - In a new project with no settings file yet, it is refused. Toyon starts the commands once the agent writes the file.
 - It is refused in plan mode.
 
+### The agent's page
+
+The agent does not use your preview. It has a page of the same preview that you do not see, in the Mac app or in one browser tab.
+
+- [`screenshot`](#screenshot) opens the page. [`press`](#press) acts on it.
+- Your preview is not moved, resized or pressed by the agent.
+- The page opens where your preview is. It is a new load, so it has nothing you typed, opened or scrolled to.
+- The page shares cookies and local storage with your preview. If the agent signs out on its page, you are signed out too.
+- A page that does something when it loads does it twice: once for you and once for the agent.
+- The page is the size the preview had when the page opened. It keeps that size if you resize the window or open a file.
+- The page stays open while the agent's turn runs, and for 2 minutes after the turn ends and after it was last used. It closes when the copy sleeps or its command restarts.
+- A tab keeps at most four agents' pages. A fifth closes the one used least recently.
+- Toyon must be open in the Mac app or in a browser tab. The app's window counts as a tab below. A tab on a phone keeps no agent's page.
+- The page is allowed no camera, microphone, clipboard, fullscreen or other [permission](preview.md#permissions).
+- A preview whose command [gives a still](adapters.md#a-still-for-the-agent) has no agent's page. See [A program behind a page](#a-program-behind-a-page).
+
 ### `screenshot`
 
-Takes a picture of the copy's preview and gives it to the agent. The chat shows the picture under the call.
+Takes a picture and gives it to the agent. The chat shows the picture under the call.
 
-- The page draws the picture in the Mac app or your browser, as it does for a [mark](preview.md#marking-the-page). Toyon must be open in the app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that there is no picture.
-- The tab can be on another chat. It then draws this chat's page out of sight, at the size of the preview it shows. The preview must be running.
-- A page that [asked whether it is hidden](preview.md#when-the-preview-is-hidden) is told it is shown while the picture is taken.
+- The picture is of the agent's page. The page draws it, as it does for a [mark](preview.md#marking-the-page).
+- If the copy's commands are asleep, Toyon starts them first. If they do not start, the agent is told why.
+- If no tab is open, the agent is told that there is no picture.
 - The picture is of the part on screen. The agent can ask for the whole page.
-- The agent can name another page of the preview. Toyon loads that page out of sight for the picture. Your preview stays on its page. The picture has nothing you typed or opened. The agent cannot press in that picture. To press on that page, it sends your preview there with [`press`](#press).
-- The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. For the page you are on, your preview is that wide for the moment of the picture, then as it was. For another page, your preview does not change.
+- The agent can name a page of the preview. Its page loads that page first. A page that is named always loads, so what the agent typed on its page is lost.
+- The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. The width is for that picture only.
+- The agent can ask for your preview instead. The picture is your page as it is, with what you typed and opened. The agent cannot press in that picture, send your preview to a page or resize it.
+- A picture of your preview can come from a tab on another chat. That tab draws your page out of sight. A page that [asked whether it is hidden](preview.md#when-the-preview-is-hidden) is told it is shown while the picture is taken.
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
-- If no tab can draw the preview and its command [gives a still](adapters.md#a-still-for-the-agent), the agent gets that picture. It shows the program's screen without the page. If the command sends a sentence about the picture, the agent is given it.
+- The agent is told when its page was opened for the picture, and when a page it had before was closed in between.
 - The picture leaves out [what a mark's picture leaves out](preview.md#what-the-picture-leaves-out). The agent is told what was left out.
-- With a picture of the page you are on, the agent is told the errors that page has thrown since it last loaded, up to five. A page that threw none adds nothing. A picture of another page comes without errors.
+- The agent is told the errors the page in the picture has thrown since it last loaded, up to five. A page that threw none adds nothing.
 
 ### `press`
 
-Clicks, types, presses a key, scrolls or drags in the copy's preview, in the Mac app or your browser. The chat shows what was pressed, with a picture of the page after it.
+Clicks, types, presses a key, scrolls, drags or hovers on the agent's page. The chat shows what was pressed, with a picture of the page after it.
 
-- The page does the pressing, in one Toyon tab. Toyon must be open in the Mac app or in a browser tab. The app's window counts as a tab below. If no tab is open, the agent is told that nothing was pressed.
-- If no tab can press and the preview's command [takes input](adapters.md#input-from-the-agent), Toyon sends the press to that command. See [With no tab](#with-no-tab).
-- The tab can be on another chat. The preview must be running. A tab on a phone does not press.
+- A press needs the agent's page to be open. If it is not, nothing is pressed and the agent is told to take a picture first.
+- A press is refused if the agent's page went to another page after the agent's last picture.
 - A press is real. A form it submits is submitted.
-- The agent can send the preview to another page of the same preview. Your preview goes to that page. What you typed on the page it leaves is lost.
-- If the preview is already on that page, it stays as it is.
-- The agent names an element with a CSS selector, or a point in the last picture it was given. An element off screen is scrolled to first.
+- The agent names an element with a CSS selector, or a point in the last picture of its page. An element off screen is scrolled to first.
 - A click can be a double click or a right click. A right click reaches the page's own menu. The browser's menu does not open.
 - A point is refused if the page scrolled, changed size, reloaded or went to another page after that picture. The agent takes a new picture.
 - The agent is told which element was pressed. The picture is taken when the page has not changed for half a second.
 - The picture in the chat has a ring where the press landed. For a drag, the ring is where it was let go.
-- The agent is told the errors the page threw after the press, up to five. An error thrown after the picture is taken is not in the answer.
+- The agent is told the errors its page threw after the press, up to five. An error thrown after the picture is taken is not in the answer.
 - Typed text goes in at the end of a field. The agent can empty the field first. On a select, the text is the option's label. On a date, time, colour or range field, the text is the value.
 - Enter, Space, Tab, Escape and Backspace do what they do in a browser. Any other key reaches only the page's own key handlers.
 - A key can be pressed with Shift, Control, Alt or Meta.
 - A key can be held for up to 2 seconds, for a game.
 - A key goes to the element the last press focused. Typed text with no element named goes there too.
-- After a press the keyboard goes back to where you had it in Toyon. The element in the page loses focus until the next key.
+- A press takes the keyboard for a moment. Toyon gives it back to where you had it: the chat box, or the field you were typing in in your preview. A key you type in that moment can be lost.
 - A list that closes when its field loses focus is closed in the picture.
 - A drag starts on an element or a point and ends at a second point in the picture. It takes 300 milliseconds unless the agent sets a time, up to 2 seconds.
 - A drag sends pointer and mouse events. An element that captures the pointer follows it. A drag does not select text, move a native range field or move an element marked `draggable`.
 - Toyon's own shortcuts are refused.
 - A press cannot open a file chooser, a new tab, a download, fullscreen or pointer lock.
 - A press cannot reach inside a frame from another site. A disabled control and a covered element are refused.
-- In a browser tab CSS `:hover` does not apply.
-- In the Mac app the pointer is real. It moves to each click, `:hover` applies under it, and a hover moves it without pressing.
-- The pointer stays there until you move yours over the preview.
+- In the Mac app the pointer is real. It moves to each click, and `:hover` applies under it. A hover moves it without pressing.
+- In a browser tab a hover sends the hover events. A menu that a script opens is open. A menu that CSS `:hover` opens is not. The agent is told which.
 - The list of a native select or date field does not open.
-- It is refused in plan mode. In ask mode each press is a card.
+- It is refused in plan mode. In ask mode each press is a card. The card names the page the agent's page is on.
 - It is refused while a command of the copy is pointed at a remote.
 
 The limits are in [trust.md](trust.md#what-press-can-do).
 
-#### With no tab
+### `show`
 
-A [preview adapter](adapters.md) shows a program that is not a web page, such as an emulator. Its command can take a press itself, at the `input` path of the settings file.
+Offers you a page of the preview. The call's row in the chat has a button that opens the page in your preview.
 
-- Toyon sends the press there when no tab is open, or when no open tab has the page.
-- The agent reads a point off the command's [still](adapters.md#a-still-for-the-agent). It gets that still from `screenshot` with no tab open.
+- Your preview does not move until you press the button.
+- The agent names the page as a path, such as `/orders?tab=open`.
+- What the agent did on its own page reaches yours only through the path, a cookie or local storage.
+- It is allowed in every mode. Nothing happens until you press.
+
+### A program behind a page
+
+A [preview adapter](adapters.md) shows a program that is not a web page, such as an emulator. If its command names a `still` in the settings file, the agent has no page of that preview. A second page would be a second viewer of one program.
+
+- `screenshot` gives the agent the command's [still](adapters.md#a-still-for-the-agent), with a tab open or without. It shows the program's screen without the page. If the command sends a sentence about the picture, the agent is given it.
+- `press` goes to the command's [`input`](adapters.md#input-from-the-agent) path. A command that names no `input` cannot be pressed.
+- The agent reads a point off the still.
 - A click is one finger down and up at the point. A scroll is one finger dragged the other way. A drag is one finger carried from the first point to the second.
 - Typed text and keys go to the program.
-- The agent cannot name an element, right-click, clear a field, hover or go to a page. Those are refused.
+- The agent cannot name an element, right-click, clear a field or hover. Those are refused.
 - The agent gets the still taken half a second after the press. The next point is read off that still.
-- A point read off a still goes to the command even if a tab has opened since.
 - If the command refuses a message part of the way through a press, Toyon tells it to lift the finger and the keys, and tells the agent.
 - The same modes apply: refused in plan mode, a card in ask mode.
+- The agent can still ask `screenshot` for your preview. A tab draws your page.
 
 ## Claude Code
 

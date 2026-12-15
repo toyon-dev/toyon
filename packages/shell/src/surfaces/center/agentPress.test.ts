@@ -1,45 +1,34 @@
 import { describe, expect, test } from "bun:test";
-import { type ClientMsg, PRESS_ELSEWHERE, PRESS_NO_POINTER, type Seen } from "@toyon/shared";
-import { answerPress, PICKING, type PressAskMsg, type PressDeps } from "./agentPress.ts";
+import { type ClientMsg, PRESS_ELSEWHERE, PRESS_NO_PAGE, type Seen } from "@toyon/shared";
+import { NoPage } from "./agentPage.ts";
+import { answerPress, type PressAskMsg, type PressDeps } from "./agentPress.ts";
 import { PressMissed } from "./asks.ts";
 
-// One tab's answer to an agent's press in the preview. What matters most is which way a tab that
-// did not press says so: only one that sent the page nothing leaves another tab free to be asked.
+// One tab's answer to an agent's press on its own page. What matters most is which way a tab
+// that did not press says so: one that sent the page nothing leaves the agent free to ask again,
+// and one that sent the press cannot say it did not land.
 
 const png = () => new Blob(["png"], { type: "image/png" });
 const SEEN: Seen = [700, 450, 0, 120, 1765670000000];
 
-function tab(o: Partial<PressDeps> & { at?: string } = {}) {
+function tab(o: Partial<PressDeps> & { own?: string | null } = {}) {
   const sent: ClientMsg[] = [];
   const steps: string[] = [];
-  const world = { at: o.at ?? "/form", held: null as string | null };
+  // where the agent's own page is; null when the tab has none up
+  const world = { own: o.own === undefined ? "/form" : o.own };
   const deps: PressDeps = {
-    hold: async (id, run) => {
-      world.held = id;
-      try {
-        return await run();
-      } finally {
-        world.held = null;
-      }
+    on: async (_id, run) => {
+      if (world.own === null) throw new NoPage();
+      return run("agent:1");
     },
-    page: () => world.at,
-    picking: () => false,
-    real: false,
-    go: async (id, path) => {
-      expect(world.held).toBe(id);
-      steps.push(`go ${path}`);
-      world.at = path;
-    },
-    press: async (id, act, seen) => {
-      // pressed while its frame is held, whatever the tab has on screen
-      expect(world.held).toBe(id);
-      steps.push(`press ${JSON.stringify(act)}${seen ? " seen" : ""}`);
+    at: () => world.own,
+    press: async (key, act, seen) => {
+      steps.push(`press ${key} ${JSON.stringify(act)}${seen ? " seen" : ""}`);
       return { did: 'clicked <button#save> "Save"', at: [51, 25] };
     },
-    shot: async (id, how) => {
-      expect(world.held).toBe(id);
-      steps.push(`shot ${JSON.stringify(how)}`);
-      return { blob: png(), warnings: ["iframe-cross-origin"], seen: SEEN };
+    shot: async (key, how) => {
+      steps.push(`shot ${key} ${JSON.stringify(how)}`);
+      return { blob: png(), warnings: ["iframe-cross-origin"], across: 700, seen: SEEN };
     },
     prepare: async (file) => ({ blob: file, name: file.name, mimeType: "image/png", width: 1400, height: 900 }),
     upload: async () => ({ upload: "u1", bytes: 3, text: false }),
@@ -54,14 +43,15 @@ const ask = (extra: Partial<PressAskMsg> = {}): PressAskMsg => ({
   worktreeId: "w1",
   ask: "k",
   act: { do: "click", on: "#save" },
+  page: "/form",
   ...extra,
 });
 
 describe("a tab's answer to an agent's press", () => {
-  test("the page presses, the tab says what it said at once, and the picture of the page after follows", async () => {
+  test("the agent's page presses, the tab says what it said at once, and the picture of the page after follows", async () => {
     const t = tab();
     await answerPress(t.deps, ask());
-    expect(t.steps).toEqual(['press {"do":"click","on":"#save"}', 'shot {"settle":true}']);
+    expect(t.steps).toEqual(['press agent:1 {"do":"click","on":"#save"}', 'shot agent:1 {"settle":true}']);
     expect(t.sent).toEqual([
       { t: "press-done", ask: "k", did: 'clicked <button#save> "Save"', at: [51, 25], page: "/form" },
       {
@@ -69,9 +59,10 @@ describe("a tab's answer to an agent's press", () => {
         ask: "k",
         upload: "u1",
         page: "/form",
-        fresh: false,
+        agent: true,
         width: 1400,
         height: 900,
+        across: 700,
         leftOut: ["a frame from another site"],
         seen: SEEN,
       },
@@ -88,7 +79,7 @@ describe("a tab's answer to an agent's press", () => {
     t.deps.shot = async () => {
       order.push("drawing");
       // the press followed a link
-      t.world.at = "/thanks";
+      t.world.own = "/thanks";
       return { blob: png(), warnings: [] };
     };
     await answerPress(t.deps, ask());
@@ -99,80 +90,32 @@ describe("a tab's answer to an agent's press", () => {
 
   test("a point goes to the page with the view it was read off", async () => {
     const t = tab();
-    await answerPress(t.deps, ask({ act: { do: "click", at: [412, 300] }, seen: SEEN, page: "/form" }));
-    expect(t.steps[0]).toBe('press {"do":"click","at":[412,300]} seen');
+    await answerPress(t.deps, ask({ act: { do: "click", at: [412, 300] }, seen: SEEN }));
+    expect(t.steps[0]).toBe('press agent:1 {"do":"click","at":[412,300]} seen');
   });
 
-  test("a tab with no page of the worktree sent it nothing", async () => {
-    const t = tab({ hold: async () => Promise.reject(new Error("this tab cannot draw that preview")) });
+  test("a tab with no page of the agent's up presses nothing, and puts none up", async () => {
+    const t = tab({ own: null });
     await answerPress(t.deps, ask());
-    expect(t.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: "this tab cannot draw that preview" }]);
+    expect(t.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PRESS_NO_PAGE }]);
     expect(t.steps).toEqual([]);
   });
 
-  test("a press is not made over an armed picker, or on another page than the point's", async () => {
-    const picking = tab({ picking: () => true });
-    await answerPress(picking.deps, ask());
-    expect(picking.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PICKING }]);
-    const moved = tab({ at: "/other" });
-    await answerPress(moved.deps, ask({ act: { do: "click", at: [1, 2] }, seen: SEEN, page: "/form" }));
-    expect(moved.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PRESS_ELSEWHERE }]);
-    expect([...picking.steps, ...moved.steps]).toEqual([]);
+  test("a press is not made on another page than the one the agent was shown", async () => {
+    // the page went on by itself since the picture: a redirect, a timer
+    const t = tab({ own: "/form/expired" });
+    await answerPress(t.deps, ask());
+    expect(t.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PRESS_ELSEWHERE }]);
+    expect(t.steps).toEqual([]);
   });
 
-  test("a hover is left to a tab with a real pointer: one without sends its page nothing", async () => {
-    const browser = tab();
-    await answerPress(browser.deps, ask({ act: { do: "hover", on: "#menu" } }));
-    expect(browser.sent).toEqual([{ t: "press-failed", ask: "k", why: "none", reason: PRESS_NO_POINTER }]);
-    expect(browser.steps).toEqual([]);
-    const app = tab({ real: true });
-    await answerPress(app.deps, ask({ act: { do: "hover", on: "#menu" } }));
-    expect(app.steps).toEqual(['press {"do":"hover","on":"#menu"}', 'shot {"settle":true}']);
+  test("a hover goes to the page like any press, whatever pointer the tab has", async () => {
+    const t = tab();
+    await answerPress(t.deps, ask({ act: { do: "hover", on: "#menu" } }));
+    expect(t.steps).toEqual(['press agent:1 {"do":"hover","on":"#menu"}', 'shot agent:1 {"settle":true}']);
   });
 
-  test("a go sends the preview to the path, says where it went, and the picture is of that page", async () => {
-    const t = tab({ at: "/" });
-    await answerPress(t.deps, ask({ act: { do: "go", path: "/settings" } }));
-    // the page is asked nothing: the one that would be asked is the one being left
-    expect(t.steps).toEqual(["go /settings", 'shot {"settle":true}']);
-    expect(t.sent[0]).toEqual({ t: "press-done", ask: "k", did: "went to /settings", page: "/settings" });
-    expect(t.sent[1]).toMatchObject({ t: "shot-taken", page: "/settings", fresh: false, seen: SEEN });
-  });
-
-  test("a go that a redirect takes elsewhere says where the preview landed", async () => {
-    const t = tab({ at: "/" });
-    t.deps.go = async () => {
-      t.world.at = "/login?next=%2Fsettings";
-    };
-    await answerPress(t.deps, ask({ act: { do: "go", path: "/settings" } }));
-    expect(t.sent[0]).toMatchObject({
-      t: "press-done",
-      did: "went to /settings and landed on /login?next=%2Fsettings",
-      page: "/login?next=%2Fsettings",
-    });
-  });
-
-  test("a go to the page the preview is on leaves it as it stands", async () => {
-    const t = tab({ at: "/settings" });
-    await answerPress(t.deps, ask({ act: { do: "go", path: "/settings" } }));
-    expect(t.steps).toEqual(['shot {"settle":true}']);
-    expect(t.sent[0]).toMatchObject({ t: "press-done", did: "the preview is already on /settings" });
-  });
-
-  test("a go whose page never says it arrived may have landed, and is not asked of another tab", async () => {
-    const t = tab({
-      at: "/",
-      go: async () => {
-        throw new Error("the preview did not open that page");
-      },
-    });
-    await answerPress(t.deps, ask({ act: { do: "go", path: "/nope" } }));
-    expect(t.sent).toEqual([
-      { t: "press-failed", ask: "k", why: "unknown", reason: "the preview did not open that page" },
-    ]);
-  });
-
-  test("the page's no ends it: a refusal is final, and a view that moved lets another tab be asked", async () => {
+  test("the page's no ends it: a refusal is final, and a view that moved has the agent look again", async () => {
     const no = tab({ press: async () => ({ refused: '<button#send> "Send" is disabled.' }) });
     await answerPress(no.deps, ask());
     expect(no.sent).toEqual([
@@ -217,6 +160,7 @@ describe("a tab's answer to an agent's press", () => {
     expect(undrawn.sent[1]).toEqual({
       t: "shot-failed",
       ask: "k",
+      why: "refused",
       reason: "There is no picture: the page did not draw its picture.",
     });
     const lost = tab({ upload: async () => null });
@@ -224,6 +168,7 @@ describe("a tab's answer to an agent's press", () => {
     expect(lost.sent[1]).toEqual({
       t: "shot-failed",
       ask: "k",
+      why: "refused",
       reason: "The picture was drawn and did not reach Toyon.",
     });
   });

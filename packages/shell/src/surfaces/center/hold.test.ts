@@ -5,19 +5,13 @@ import { createHolds, NOT_LOADED, NOT_RUNNING } from "./hold.ts";
 // tab with no page to hold says.
 
 function centre(o: { refuse?: () => string | null; waitMs?: number } = {}) {
-  // a worktree's own frame by the worktree, a frame of its own by what it was opened as
   const put: Array<string | null> = [];
   // which pages the centre was to count as on screen, and when it was to stop
   const told: string[] = [];
   const holds = createHolds({
     drawn: (id, on) => told.push(`${id} ${on ? "on" : "off"} screen`),
     refuse: o.refuse ?? (() => null),
-    put: (h) =>
-      put.push(
-        h?.fresh
-          ? `${h.id} ${h.fresh.key} at ${h.fresh.path}${h.fresh.width ? ` ${h.fresh.width} wide` : ""}`
-          : (h?.id ?? null),
-      ),
+    put: (id) => put.push(id),
     waitMs: o.waitMs,
   });
   return { holds, put, told };
@@ -82,16 +76,12 @@ describe("a frame held for a picture", () => {
     expect(none.told).toEqual([]);
   });
 
-  test("a frame put up only to have its page loaded, and a frame of its own, tell no page", async () => {
+  test("a frame put up only to have its page loaded tells no page", async () => {
     const { holds, told } = centre();
     const warm = holds.hold("w1", async () => "loaded", false);
     await tick();
     holds.ready("w1");
     await warm;
-    const fresh = holds.fresh("w1", { path: "/settings" }, async () => "picture");
-    await tick();
-    holds.ready("fresh:1");
-    await fresh;
     expect(told).toEqual([]);
   });
 
@@ -132,46 +122,5 @@ describe("a frame held for a picture", () => {
     holds.ready("w2");
     expect(await second).toBe(2);
     expect(put).toEqual(["w1", null, "w2", null]);
-  });
-
-  test("a page the preview is not on gets a frame of its own, gone when the page is drawn", async () => {
-    const { holds, put } = centre();
-    const drawn = holds.fresh("w1", { path: "/settings", width: 390 }, async (key) => `drawn in ${key}`);
-    await tick();
-    expect(put).toEqual(["w1 fresh:1 at /settings 390 wide"]);
-    // the worktree's own frame saying it loaded is not this one
-    holds.ready("w1");
-    await tick();
-    expect(put).toHaveLength(1);
-    holds.ready("fresh:1");
-    expect(await drawn).toBe("drawn in fresh:1");
-    expect(put).toEqual(["w1 fresh:1 at /settings 390 wide", null]);
-  });
-
-  test("each frame of its own goes by a new key, and takes its turn with the rest", async () => {
-    const { holds, put } = centre();
-    const first = holds.fresh("w1", { path: "/a" }, async (key) => key);
-    const own = holds.hold("w1", async () => "own");
-    const second = holds.fresh("w1", { path: "/a" }, async (key) => key);
-    await tick();
-    expect(put).toEqual(["w1 fresh:1 at /a"]);
-    holds.ready("fresh:1");
-    expect(await first).toBe("fresh:1");
-    await tick();
-    holds.ready("w1");
-    expect(await own).toBe("own");
-    await tick();
-    // the first one's key is spent: its page saying it loaded again starts nothing
-    holds.ready("fresh:1");
-    await tick();
-    expect(put).toEqual(["w1 fresh:1 at /a", null, "w1", null, "w1 fresh:2 at /a"]);
-    holds.ready("fresh:2");
-    expect(await second).toBe("fresh:2");
-  });
-
-  test("a tab with no page of the worktree mounts no frame of its own either", async () => {
-    const { holds, put } = centre({ refuse: () => NOT_RUNNING });
-    await expect(holds.fresh("w1", { path: "/a" }, async () => "picture")).rejects.toThrow(NOT_RUNNING);
-    expect(put).toEqual([]);
   });
 });

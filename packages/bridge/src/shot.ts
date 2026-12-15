@@ -7,7 +7,7 @@
 import type { Pt } from "@toyon/shared/press";
 import type { BridgeToShellMsg, ShellToBridgeMsg } from "@toyon/shared/protocol/bridge";
 import { snapdom } from "@zumer/snapdom";
-import { laidOut, press, seenNow } from "./press.ts";
+import { keyboard, laidOut, press, seenNow } from "./press.ts";
 import { standIn, stills } from "./still.ts";
 
 type Shot = Extract<ShellToBridgeMsg, { type: "shot" }>;
@@ -125,6 +125,8 @@ window.__toyonShot ??= (ask, post) => {
   if (ask.type === "shot") return void draw(ask, post);
   // the tab's answer to a `point`, which comes in under the press's own name
   if ("pointed" in ask) return void pointing.get(ask.id)?.(ask.pointed);
+  // and its word about this page's keyboard, for a person typing here beside an agent's page
+  if ("keyboard" in ask) return keyboard(ask.keyboard);
   // A tab with a real pointer (the Mac app) puts it where the press lands when asked, once. One
   // that never answers leaves the press to go on as script alone.
   const point = ask.real

@@ -143,8 +143,7 @@ describe("planInput", () => {
     expect(why({ do: "click", at: [1, 1], button: "right" })).toContain("a press there is one finger");
     expect(why({ do: "type", text: "x", clear: true })).toContain("there is no field to empty");
     expect(why({ do: "type", text: "", clear: true })).toContain("there is no field to empty");
-    // what only a page has: an address to go to, and a pointer that rests without pressing
-    expect(why({ do: "go", path: "/settings" })).toContain("the program's own screen is no page");
+    // what only a page has: a pointer that rests without pressing
     expect(why({ do: "hover", at: [10, 10] })).toContain("a finger there is down, or it is not there");
   });
 });

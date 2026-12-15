@@ -97,7 +97,7 @@ export interface Services {
   /** what each worktree's preview page threw, as the shell forwards it */
   pageErrors: Pick<PageErrorService, "report" | "loaded">;
   /** the pictures of a preview the agents asked for, as the tabs that drew them answer */
-  shots: Pick<ShotTool, "taken" | "failed">;
+  shots: Pick<ShotTool, "taken" | "failed" | "gone">;
   /** the presses in a preview the agents asked for, as the one tab asked for each answers */
   presses: Pick<PressTool, "done" | "failed" | "gone">;
   /** a plan's pieces across worktrees: a fate moved on the list, the answer to Toyon's card, and
@@ -311,11 +311,11 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
   },
 
   "page-error"(msg, _ctx, s) {
-    s.pageErrors.report(msg.worktreeId, msg.message);
+    s.pageErrors.report(msg.worktreeId, msg.message, msg.agent);
   },
 
   "page-loaded"(msg, _ctx, s) {
-    s.pageErrors.loaded(msg.worktreeId);
+    s.pageErrors.loaded(msg.worktreeId, msg.agent);
   },
 
   async "shot-taken"(msg, ctx, s) {
@@ -324,8 +324,8 @@ export const handlers: { [K in ClientMsg["t"]]: Handler<K> } = {
     await s.shots.taken(taken, ctx.socket);
   },
 
-  "shot-failed"(msg, _ctx, s) {
-    s.shots.failed(msg.ask, msg.reason);
+  "shot-failed"(msg, ctx, s) {
+    s.shots.failed(msg.ask, msg.why, msg.reason, ctx.socket);
   },
 
   "press-done"(msg, ctx, s) {

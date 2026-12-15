@@ -19,7 +19,6 @@ import {
   type KeyMods,
   keyEventCode,
   NO_MODS,
-  type PageAct,
   PRESS_DRAG_MAX_MS,
   PRESS_DRAG_MS,
   PRESS_HOLD_MAX_MS,
@@ -307,6 +306,8 @@ let following = false;
 function follow(): void {
   if (following) return;
   following = true;
+  // where the keyboard already is: the events below say only where it goes next
+  keep();
   window.addEventListener("focusin", (e) => note(e.composedPath()[0]), true);
   window.addEventListener(
     "focusout",
@@ -315,6 +316,16 @@ function follow(): void {
     },
     true,
   );
+}
+
+/** The keyboard of a page a person types in, as its tab asks while an agent's own page is up
+ * beside it. A press on that other page takes the tab's keyboard into its frame, and this page's
+ * field is blurred with nobody having left it. `follow` starts the noting, so there is an element
+ * and a caret to go back to; `regain` goes back, which takes the keyboard into this frame again
+ * the way any focus a script makes does. A page that had the keyboard on nothing regains nothing. */
+export function keyboard(what: "follow" | "regain"): void {
+  if (what === "follow") follow();
+  else regain();
 }
 
 /** `arrived`: the tab's real pointer is already on the point, and the browser fired what a
@@ -931,7 +942,7 @@ export async function laidOut(): Promise<boolean> {
 export type Point = (at: Pt) => Promise<boolean>;
 
 /** One press. Never rejects: a throw from the page's own handlers is part of what happened. */
-export async function press(act: PageAct, seen?: Seen, point?: Point): Promise<Pressed> {
+export async function press(act: PressAct, seen?: Seen, point?: Point): Promise<Pressed> {
   if (!(await laidOut())) return { refused: "the page is not laid out in this tab, so nothing on it can be pressed" };
   if (seen && moved(seen)) return { refused: PRESS_MOVED, moved: true };
   follow();
@@ -958,9 +969,18 @@ export async function press(act: PageAct, seen?: Seen, point?: Point): Promise<P
   // leave the pointer where it was.
   const arrived = !!point && !!at && aimed && act.do !== "scroll" && act.do !== "drag" && (await point([at.x, at.y]));
   if (act.do === "hover") {
-    // script cannot stand in for it: :hover follows the browser's own pointer and no event
-    if (!arrived) return { refused: "the pointer could not be moved in this preview, so nothing is hovered" };
-    return { did: clip(`moved the pointer onto ${describe(at!.el)}`), ...(where ? { at: where } : {}) };
+    const on = where ? { at: where } : {};
+    if (arrived) return { did: clip(`moved the pointer onto ${describe(at!.el)}`), ...on };
+    // No real pointer in this tab: :hover follows the browser's own and no event, so the events
+    // a pointer arriving fires are all there is to send. A menu the page's script opens on them
+    // is open; one its stylesheet opens is not, and the answer says which this was.
+    arrive(at!.el, at!.x, at!.y);
+    return {
+      did: clip(
+        `sent hover events to ${describe(at!.el)}: a menu a script opens is open, one a stylesheet opens with :hover is not`,
+      ),
+      ...on,
+    };
   }
   try {
     const did =

@@ -37,22 +37,13 @@ import { bridgeThemeMsg } from "../../theme.ts";
 import { cx } from "../../ui/cx.ts";
 import { useDragResize, usePersisted } from "../../ui/hooks.ts";
 import { hasToken } from "../../ws.ts";
+import { type AgentFrame, createAgentPages, isAgentPage } from "./agentPage.ts";
 import { createAsks } from "./asks.ts";
-import {
-  createHolds,
-  type Held,
-  isFresh,
-  LEFT_APP,
-  NO_FRAMES,
-  NO_PAGE,
-  NO_PORT,
-  NO_ROOM,
-  NOT_RUNNING,
-  OTHER_MACHINE,
-} from "./hold.ts";
+import { createHolds, LEFT_APP, NO_FRAMES, NO_PAGE, NO_PORT, NO_ROOM, NOT_RUNNING, OTHER_MACHINE } from "./hold.ts";
 import { Mark } from "./Mark.tsx";
 import { outlined, shootPick } from "./pickShot.ts";
 import { ReleaseNotes } from "./ReleaseNotes.tsx";
+import { keyboardBack } from "./seat.ts";
 import { TerminalView } from "./TerminalView.tsx";
 import { terminalUp } from "./terminalView.ts";
 
@@ -60,8 +51,12 @@ import { terminalUp } from "./terminalView.ts";
  * backend's --watch restart to settle first. */
 const AFTER_TURN_MS = 1200;
 
-/** how long a preview sent to a path has to say it got there: a cold route compiles first */
-const ARRIVE_WAIT_MS = 8000;
+/** The box an agent's own page is laid out in when the centre has none to copy: a pane has the
+ * whole of it, and a frame in there measures nothing. A desk's worth of page. */
+const AGENT_PAGE_BOX = { width: 1280, height: 800 };
+/** how long a page a person was typing in has to take the keyboard back onto its own field
+ * before the frame is given it with nothing focused: a message there and a focus back */
+const REGAIN_WAIT_MS = 80;
 /** How long a frame put up ahead of a press stays laid out once its page has loaded: time for
  * the app to render and fetch at the size it will be seen at. After that it is not displayed,
  * which is the state a browser stops drawing a frame in, and showing it is a frame's work. */
@@ -289,18 +284,11 @@ export function Center({
       appPointer() ?? undefined,
     ),
   );
-  // the previews an agent's `go` sent to a path whose page has yet to say it arrived, by worktree
-  const arrivals = useRef(new Map<string, () => void>());
   // The frame held for a picture (hold.ts): a worktree's own, kept laid out whether or not it is
-  // the one on screen and put up when it is down, or one of its own on that worktree's preview,
-  // mounted for the picture. A fresh object for each hold, so the effect that answers "is it up"
-  // runs for a frame held twice in a row.
-  const [hold, setHold] = useState<Held | null>(null);
-  const heldId = hold && !hold.fresh ? hold.id : null;
-  const fresh = hold?.fresh;
-  const freshOf = fresh ? hold.id : null;
-  // where a frame of its own is, as its page last told: what its picture is said to be of
-  const freshPage = useRef<{ key: string; url: string } | null>(null);
+  // the one on screen and put up when it is down. A fresh object for each hold, so the effect
+  // that answers "is it up" runs for a frame held twice in a row.
+  const [hold, setHold] = useState<{ id: string } | null>(null);
+  const heldId = hold?.id ?? null;
   const heldRef = useRef<string | null>(null);
   heldRef.current = heldId;
   // frames whose time hidden ran out while they were held: they come down when let go
@@ -310,23 +298,55 @@ export function Center({
   storeRef.current = store;
   const hostRef = useRef(host);
   hostRef.current = host;
+  /** why this tab has no page of a worktree at all, whichever frame would show it */
+  const noPage = useRef((id: string): string | null => {
+    const s = storeRef.current.getState();
+    const row = rowById(s, id);
+    if (!row || !isOwned(row) || !rowHasPage(s, id)) return NO_PAGE;
+    if (!row.procs.some((p) => p.status === "running")) return NOT_RUNNING;
+    // no address here to put a frame up at, and the wait for one would end with no reason
+    return previewUrl(id, previewPorts(row), s.remote, hostRef.current) === null ? NO_PORT : null;
+  });
+  // The agents' own pages (agentPage.ts): a second frame on a worktree's preview, in a holder of
+  // its own under everything the centre shows. Not in the centre's area, which is not displayed
+  // while a pane has its whole height: a frame in there measures nothing, and an agent at work
+  // would be stopped by a file the person opened. Each is laid out at the size the centre had
+  // when it went up and keeps it, so a point the agent read off a picture stays good while the
+  // person moves a pane or the window.
+  const [agentFrames, setAgentFrames] = useState<readonly AgentFrame[]>([]);
+  const agentBoxes = useRef(new Map<string, { width: number; height: number }>());
+  /** the worktree each agent's frame is of, by the frame's key */
+  const agentOf = useRef(new Map<string, string>());
+  const framesBox = useRef<HTMLDivElement | null>(null);
+  const agentPages = useRef(
+    createAgentPages({
+      refuse: (id) => noPage.current(id),
+      put: (frames) => {
+        const box = framesBox.current;
+        const room = box && box.clientWidth > 0 && box.clientHeight > 0;
+        agentOf.current = new Map(frames.map((f) => [f.key, f.id]));
+        for (const key of [...agentBoxes.current.keys()]) if (!agentOf.current.has(key)) agentBoxes.current.delete(key);
+        for (const f of frames) {
+          if (agentBoxes.current.has(f.key)) continue;
+          agentBoxes.current.set(f.key, room ? { width: box.clientWidth, height: box.clientHeight } : AGENT_PAGE_BOX);
+        }
+        setAgentFrames(frames);
+      },
+      go: (key, path) => previewBus.post(key, path === null ? { type: "reload" } : { type: "navigate", path }),
+    }),
+  );
   const holds = useRef(
     createHolds({
-      refuse: (id, ofItsOwn) => {
-        const s = storeRef.current.getState();
-        const row = rowById(s, id);
-        if (!row || !isOwned(row) || !rowHasPage(s, id)) return NO_PAGE;
-        if (!row.procs.some((p) => p.status === "running")) return NOT_RUNNING;
-        // no address here to put a frame up at, and the wait for one would end with no reason
-        if (previewUrl(id, previewPorts(row), s.remote, hostRef.current) === null) return NO_PORT;
-        // Nothing in such a frame hears the ask, and the wait for it would end with no reason.
-        // A frame of its own opens the page it was asked for, wherever the worktree's has got to.
-        const gone = ofItsOwn ? undefined : lostRef.current[id];
+      refuse: (id) => {
+        const why = noPage.current(id);
+        if (why) return why;
+        // nothing in such a frame hears the ask, and the wait for it would end with no reason
+        const gone = lostRef.current[id];
         if (gone) return lostPicture(gone);
-        if (!ofItsOwn && deadFrames.current.has(id)) return LEFT_APP;
+        if (deadFrames.current.has(id)) return LEFT_APP;
         return areaHiddenRef.current ? NO_ROOM : null;
       },
-      put: setHold,
+      put: (id) => setHold(id ? { id } : null),
       drawn: (id, on) => {
         drawnRef.current = on ? id : null;
         // Only the end is said here. A frame that is not displayed measures nothing, and a page
@@ -350,26 +370,15 @@ export function Center({
     previewBus.marked = asks.current.marked;
     previewBus.shot = asks.current.shot;
     previewBus.press = asks.current.press;
-    previewBus.go = (id, path) =>
-      new Promise((resolve, reject) => {
-        const late = setTimeout(() => {
-          arrivals.current.delete(id);
-          reject(new Error("the preview did not open that page"));
-        }, ARRIVE_WAIT_MS);
-        arrivals.current.set(id, () => {
-          clearTimeout(late);
-          arrivals.current.delete(id);
-          resolve();
-        });
-        previewBus.post(id, { type: "navigate", path });
-      });
   }, []);
 
   // what the Mac app says of the frames and of the windows it showed pages in
   useEffect(() => {
     if (!inMacApp()) return;
     const frameOf = (home: string) => {
-      for (const [id, origin] of originRefs.current) if (origin === home) return id;
+      // An agent's page is a second frame on the same origin, and the app names a frame by its
+      // origin alone: what it says is taken to be of the frame the person has.
+      for (const [id, origin] of originRefs.current) if (origin === home && !isAgentPage(id)) return id;
       return null;
     };
     const onNote = (e: Event) => {
@@ -391,8 +400,42 @@ export function Center({
     // a frame reports no related target either, and the frame is the active element only once the
     // event has run its course, so the body is read a task later, not in the event.
     let held: HTMLElement | null = null;
+    // The worktree whose own page a hand put the keyboard in, while it is still there. A person
+    // typing in their preview holds no seat here, and an agent's press on its own page takes the
+    // tab's one keyboard all the same: this is where it goes back to then.
+    let hand: string | null = null;
     const onFocusIn = (e: FocusEvent) => {
-      if (e.target instanceof HTMLElement && e.target.tagName !== "IFRAME") held = e.target;
+      if (!(e.target instanceof HTMLElement) || e.target.tagName === "IFRAME") return;
+      held = e.target;
+      hand = null;
+    };
+    // The keyboard out of an agent's page, which no hand reaches (seat.ts). A page a person was
+    // typing in takes it back itself, onto the field and the caret it had (the bridge's
+    // `regain`): a focus from here lands on the frame with nothing in it focused. Should that
+    // page have noted no field, the frame is given the keyboard anyway, so no key of theirs goes
+    // on into a page they cannot see.
+    const giveBack = (frame: HTMLIFrameElement) => {
+      if (document.activeElement !== frame) return;
+      const back = keyboardBack({
+        seat: !!held?.isConnected && held !== document.body,
+        hand,
+        up: (id) => frameRefs.current.has(id),
+      });
+      if (back.to === "seat") held?.focus();
+      else if (back.to === "nobody") frame.blur();
+      else {
+        const own = frameRefs.current.get(back.id);
+        previewBus.post(back.id, { type: "press", id: 0, keyboard: "regain" });
+        setTimeout(() => {
+          if (document.activeElement === frame) own?.focus();
+        }, REGAIN_WAIT_MS);
+      }
+    };
+    // a person back in the window finds the keyboard where they left it, whatever an agent's
+    // press did while they were away: no page said so then
+    const onWindowFocus = () => {
+      const at = document.activeElement;
+      if (at instanceof HTMLIFrameElement && isAgentPage(at.dataset.frame ?? "")) giveBack(at);
     };
     const onFocusOut = (e: FocusEvent) => {
       if (e.relatedTarget !== null) return;
@@ -407,31 +450,56 @@ export function Center({
         if (e.origin !== originRefs.current.get(id)) return;
         const d = parseBridgeMsg(e.data);
         if (!d) return;
-        // A frame of its own is there to be drawn and nothing else. Its page is not the one the
-        // person is on, so where it is, what it threw and what it links to stay out of the store
-        // and the daemon, and a key or a drop cannot come from a frame no hand reaches.
-        if (isFresh(id)) {
+        // An agent's own page is there for its agent and nobody else. Where it is and what it
+        // threw go to the daemon as the agent's, never into the store as the person's, and what
+        // a hand would send from a page (a chord, a pick, a drop) cannot come from one no hand
+        // reaches.
+        if (isAgentPage(id)) {
+          const of = agentOf.current.get(id);
+          if (!of) return;
           switch (d.type) {
             case "visible":
-              // nobody sees it, and it is up only to be drawn: a page that streams its picture
-              // has to ask for one
+              // nobody sees it, and it is up to be drawn and pressed: a page that streams its
+              // picture has to ask for one
               previewBus.post(id, { type: "visible", on: true });
               break;
             case "loaded":
+              helloSinceLoad.current.add(id);
               // the theme the person's own frame was given, so the page is drawn as they see it
               previewBus.post(id, bridgeThemeMsg(themeRef.current));
-              freshPage.current = { key: id, url: d.url };
-              holds.current.ready(id);
+              agentPages.current.arrived(id, mountPath(d.url));
+              asks.current.loaded(id);
+              // the page started over: what it threw before is the daemon's to forget
+              sockRef.current?.send({ t: "page-loaded", worktreeId: of, agent: true });
               break;
             case "navigated":
-              freshPage.current = { key: id, url: d.url };
+              agentPages.current.arrived(id, mountPath(d.url));
               break;
+            case "hmr":
+              sockRef.current?.send({ t: "page-loaded", worktreeId: of, agent: true });
+              break;
+            case "page-error": {
+              const message = pageErrorText(d);
+              if (message) sockRef.current?.send({ t: "page-error", worktreeId: of, message, agent: true });
+              break;
+            }
             case "shot":
+            case "point":
+              asks.current.hear(d, id);
+              break;
+            case "pressed":
               asks.current.hear(d);
+              // A press that gave a field of the page the keyboard took it from whoever had it,
+              // and the page's `focus` that says so (below) only comes while this window has the
+              // system's focus. With the person in another app nothing says so, and they would
+              // come back to a chat box that no longer takes what they type.
+              giveBack(frame);
               break;
             case "focus":
-              // a field focused on load takes the keyboard from whoever is typing: back it goes
-              if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
+            case "key":
+              // the keyboard is in this page: a press focused a field, a field focused itself on
+              // load, or a key of the person's landed here before the last of these was heard
+              giveBack(frame);
               break;
           }
           return;
@@ -475,12 +543,13 @@ export function Center({
             sockRef.current?.send({ t: "page-loaded", worktreeId: id });
             visits.note(id, d.url, d.title);
             asks.current.loaded(id);
-            arrivals.current.get(id)?.();
+            // a person may type here beside an agent's page: this page's field is what the
+            // keyboard goes back to, once the page is noting which one that is
+            if (agentOf.current.size > 0) previewBus.post(id, { type: "press", id: 0, keyboard: "follow" });
             break;
           case "navigated":
             dispatch({ a: "page", id, url: d.url, ...(d.title !== undefined ? { title: d.title } : {}) });
             visits.note(id, d.url, d.title);
-            arrivals.current.get(id)?.();
             break;
           case "title":
             dispatch({ a: "page", id, title: d.title });
@@ -532,17 +601,7 @@ export function Center({
             break;
           case "marked":
           case "shot":
-          case "point":
             asks.current.hear(d, id);
-            break;
-          case "pressed":
-            asks.current.hear(d);
-            // A press that gave a field of the page the keyboard took it from the seat here, and
-            // the page's `focus` that hands it back (below) only comes while this window has the
-            // system's focus. With the person in another app nothing says so, and they would come
-            // back to a chat box that no longer takes what they type. A person who put the
-            // keyboard in the page themselves left no seat held, and keeps it there.
-            if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
             break;
           case "drag-files":
             // the pointer is inside a preview, which is the centre, or just left it for another
@@ -561,10 +620,11 @@ export function Center({
             // a hand clicked or typed in the page: the keyboard is the page's and the seat is
             // released. Taken with no hand in it (a field focused on load, an app reloading under
             // someone typing in the terminal), it goes back to the seat that held it; with none
-            // held, the page keeps it. A field an agent's press focused is no hand's doing either,
-            // even in the seconds after a real click, when the page still counts as activated
-            if (d.gesture && !asks.current.pressing(id)) held = null;
-            else if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
+            // held, the page keeps it.
+            if (d.gesture) {
+              held = null;
+              hand = id;
+            } else if (document.activeElement === frame && held?.isConnected && held !== document.body) held.focus();
             break;
           case "highlight-miss":
             console.warn(
@@ -577,10 +637,12 @@ export function Center({
       }
     };
     window.addEventListener("message", onMsg);
+    window.addEventListener("focus", onWindowFocus);
     document.addEventListener("focusin", onFocusIn);
     document.addEventListener("focusout", onFocusOut);
     return () => {
       window.removeEventListener("message", onMsg);
+      window.removeEventListener("focus", onWindowFocus);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
     };
@@ -600,6 +662,9 @@ export function Center({
   useOnChange([reloadReq?.id, reloadReq?.n], () => {
     if (!reloadReq) return;
     const { id } = reloadReq;
+    // the agent's own page shows what the old code served too, and nothing reloads a page nobody
+    // sees: it comes down, and the next picture loads a new one
+    agentPages.current.drop(id);
     clearTimeout(reloadTimers.current.get(id));
     reloadTimers.current.set(
       id,
@@ -683,9 +748,36 @@ export function Center({
   // the hold is told once its frame is up with a page on it; the frame is laid out by then, since
   // this runs after the render that held it
   useEffect(() => {
-    if (hold && !hold.fresh && mountedIds.includes(hold.id) && loadedFrames.includes(hold.id))
-      holds.current.ready(hold.id);
+    if (hold && mountedIds.includes(hold.id) && loadedFrames.includes(hold.id)) holds.current.ready(hold.id);
   }, [hold, mountedIds, loadedFrames]);
+  // An agent's own page is kept while its worktree's turn runs, and comes down with the commands
+  // that serve it: asleep, a page that polls would wake them, and one left up over a command that
+  // stopped or started over shows what the old process served. A worktree with several commands
+  // keeps its page while any of them runs; a `path` asked for loads the page again all the same.
+  const turnsKey = rows
+    .filter((w) => isBusy(w.agent))
+    .map((w) => w.id)
+    .join(" ");
+  const servedKey = rows
+    .filter((w) => isOwned(w) && w.procs.some((p) => p.status === "running"))
+    .map((w) => w.id)
+    .join(" ");
+  useEffect(() => {
+    const busy = new Set(turnsKey.split(" ").filter(Boolean));
+    const served = new Set(servedKey.split(" ").filter(Boolean));
+    for (const f of agentFrames) {
+      if (served.has(f.id)) agentPages.current.turn(f.id, busy.has(f.id));
+      else agentPages.current.drop(f.id);
+    }
+  }, [turnsKey, servedKey, agentFrames]);
+  // A person may type in their own page beside an agent's: the pages they have up note which
+  // field has the keyboard from here on, for it to go back to (`giveBack`).
+  const agentsUp = agentFrames.length > 0;
+  useEffect(() => {
+    if (!agentsUp) return;
+    for (const id of frameRefs.current.keys())
+      if (!isAgentPage(id)) previewBus.post(id, { type: "press", id: 0, keyboard: "follow" });
+  }, [agentsUp]);
   // a frame that has been hidden a while comes down; the timers start over on every switch, so
   // "a while" counts from the last time the set of hidden frames changed (a frame sent back to
   // its page keeps its clock: the set is the same)
@@ -732,15 +824,15 @@ export function Center({
         const frame = { title: w.worktree.title };
         return [
           // a remembered route that would leave the preview's origin opens the root instead
-          ...(m ? [{ ...frame, id: w.worktree.id, url: routeUrl(m.path, base) ?? base, fresh: undefined }] : []),
-          // one of its own on the same preview, under its own key: every ask of it mounts a new
-          // frame, and the address it gets on another machine is its own too
-          ...(fresh && freshOf === w.id
-            ? [{ ...frame, id: fresh.key, url: routeUrl(fresh.path, base) ?? base, fresh }]
-            : []),
+          ...(m ? [{ ...frame, id: w.worktree.id, url: routeUrl(m.path, base) ?? base, agent: false }] : []),
+          // its agent's own page on the same preview, under a key of its own for each mount: the
+          // address it gets on another machine is its own too
+          ...agentFrames
+            .filter((a) => a.id === w.id)
+            .map((a) => ({ ...frame, id: a.key, url: routeUrl(a.path, base) ?? base, agent: true })),
         ];
       }),
-    [rows, mounted, fresh, freshOf, remote, host],
+    [rows, mounted, agentFrames, remote, host],
   );
   // each frame's address: as built here, or carrying a one-time code for another machine
   const gated = previewsGated(machine, remote);
@@ -817,6 +909,7 @@ export function Center({
   const frameShown = frameDue && !lostShown && !noPort;
   // the frames' box is the app's window: its size is read off it for the bar
   const [framesEl, setFramesEl] = useState<HTMLDivElement | null>(null);
+  framesBox.current = framesEl;
   const mark = useMark(frameShown ? shownId : null, frameRefs);
   // which page is on screen, for an ask that comes from outside the render (an agent's picture):
   // the selected worktree's own frame, painted, and never one carried over from the row before
@@ -825,20 +918,17 @@ export function Center({
     previewBus.shown = (s) => (s === store ? onScreen.current : null);
     previewBus.hold = (s, id, run) =>
       s === store ? holds.current.hold(id, run) : Promise.reject(new Error(OTHER_MACHINE));
-    previewBus.fresh = (s, id, how) =>
-      s === store
-        ? holds.current.fresh(id, { path: how.path, width: how.width }, async (key) => {
-            // laid out at the width already, and asked at it all the same: the page then says
-            // how wide it was when it drew
-            const drawn = await asks.current.shot(key, { full: how.full, settle: true, width: how.width });
-            const at = freshPage.current?.key === key ? freshPage.current.url : undefined;
-            return { ...drawn, page: at ? mountPath(at) : how.path };
-          })
-        : Promise.reject(new Error(OTHER_MACHINE));
+    previewBus.agentOpen = (s, id, path, fallback, run) =>
+      s === store ? agentPages.current.open(id, path, fallback, run) : Promise.reject(new Error(OTHER_MACHINE));
+    previewBus.agentOn = (s, id, run) =>
+      s === store ? agentPages.current.on(id, run) : Promise.reject(new Error(OTHER_MACHINE));
+    previewBus.agentAt = (s, id) => (s === store ? agentPages.current.at(id) : null);
     return () => {
       previewBus.shown = () => null;
       previewBus.hold = () => Promise.reject(new Error(NO_FRAMES));
-      previewBus.fresh = () => Promise.reject(new Error(NO_FRAMES));
+      previewBus.agentOpen = () => Promise.reject(new Error(NO_FRAMES));
+      previewBus.agentOn = () => Promise.reject(new Error(NO_FRAMES));
+      previewBus.agentAt = () => null;
     };
   }, [store]);
   const sayPreviewSize = useCallback((text: string | null) => dispatch({ a: "preview-size", text }), [dispatch]);
@@ -942,6 +1032,40 @@ export function Center({
 
   return (
     <div className="center-root" ref={rootRef}>
+      {/* the agents' own pages: laid out, drawn and pressed where nobody sees them, each at the
+          size it went up at */}
+      <div className="center-agent-frames" aria-hidden="true">
+        {frames
+          .filter((f) => f.agent)
+          .map((f) => (
+            <iframe
+              key={f.id}
+              // how the Mac app finds this frame's page when its pointer is asked for
+              data-frame={f.id}
+              ref={(el) => {
+                if (el) {
+                  frameRefs.current.set(f.id, el);
+                  originRefs.current.set(f.id, new URL(f.url).origin);
+                } else {
+                  frameRefs.current.delete(f.id);
+                  originRefs.current.delete(f.id);
+                  helloSinceLoad.current.delete(f.id);
+                }
+              }}
+              onLoad={() => {
+                // a load with no hello brought a page nothing of Toyon's is in: it answers no ask,
+                // and the next picture puts a new page up
+                if (!helloSinceLoad.current.delete(f.id)) agentPages.current.dead(f.id);
+              }}
+              src={granted.urlOf(f.id) ?? undefined}
+              title={f.title}
+              // a page nobody sees is let do nothing a person would have to be there for
+              allow=""
+              style={agentBoxes.current.get(f.id) ?? AGENT_PAGE_BOX}
+              tabIndex={-1}
+            />
+          ))}
+      </div>
       {/* a full-height pane takes the preview's place; in zen the panes are hidden (app.css), so
           the preview comes back for the window rather than leaving the column blank, unless zen
           gave the window to the file, which then has the column whatever its height was. Only a
@@ -950,48 +1074,42 @@ export function Center({
           any other and takes the column from that page's chat. */}
       <div className={cx("center-area", dropOver && "drop-over")} style={{ display: areaHidden ? "none" : undefined }}>
         <div className="frames-wrap" ref={setFramesEl}>
-          {frames.map((f) => {
-            const shown = frameShown && f.id === shownId;
-            const held = f.id === heldId || f.fresh !== undefined;
-            return (
-              <iframe
-                key={f.id}
-                // how the Mac app finds this frame's page when its pointer is asked for
-                data-frame={f.id}
-                ref={(el) => {
-                  if (el) {
-                    frameRefs.current.set(f.id, el);
-                    originRefs.current.set(f.id, new URL(f.url).origin);
-                  } else {
-                    frameRefs.current.delete(f.id);
-                    originRefs.current.delete(f.id);
-                    deadFrames.current.delete(f.id);
-                    helloSinceLoad.current.delete(f.id);
-                  }
-                }}
-                onLoad={() => {
-                  // one of its own is never reloaded: a page that did not come is a picture not taken
-                  if (f.fresh) return;
-                  if (helloSinceLoad.current.delete(f.id)) deadFrames.current.delete(f.id);
-                  else deadFrames.current.add(f.id);
-                }}
-                // no address yet (the code for another machine still on its way): the frame waits
-                // unmounted rather than opening an address it would be refused at
-                src={granted.urlOf(f.id) ?? undefined}
-                title={f.title}
-                allow={FRAME_ALLOW}
-                // one held for a picture is laid out too, behind what the centre shows; one of
-                // its own at the width asked for, and what runs past the centre is clipped by it
-                className={!shown && held ? "frame-held" : undefined}
-                style={{
-                  display: shown || held ? "block" : "none",
-                  ...(f.fresh?.width ? { width: f.fresh.width, maxWidth: "none" } : {}),
-                }}
-                // nothing in a frame nobody sees is a stop for the Tab key
-                tabIndex={f.fresh ? -1 : undefined}
-              />
-            );
-          })}
+          {frames
+            .filter((f) => !f.agent)
+            .map((f) => {
+              const shown = frameShown && f.id === shownId;
+              const held = f.id === heldId;
+              return (
+                <iframe
+                  key={f.id}
+                  // how the Mac app finds this frame's page when its pointer is asked for
+                  data-frame={f.id}
+                  ref={(el) => {
+                    if (el) {
+                      frameRefs.current.set(f.id, el);
+                      originRefs.current.set(f.id, new URL(f.url).origin);
+                    } else {
+                      frameRefs.current.delete(f.id);
+                      originRefs.current.delete(f.id);
+                      deadFrames.current.delete(f.id);
+                      helloSinceLoad.current.delete(f.id);
+                    }
+                  }}
+                  onLoad={() => {
+                    if (helloSinceLoad.current.delete(f.id)) deadFrames.current.delete(f.id);
+                    else deadFrames.current.add(f.id);
+                  }}
+                  // no address yet (the code for another machine still on its way): the frame waits
+                  // unmounted rather than opening an address it would be refused at
+                  src={granted.urlOf(f.id) ?? undefined}
+                  title={f.title}
+                  allow={FRAME_ALLOW}
+                  // one held for a picture is laid out too, behind what the centre shows
+                  className={!shown && held ? "frame-held" : undefined}
+                  style={{ display: shown || held ? "block" : "none" }}
+                />
+              );
+            })}
           {mark && <Mark mode={mark.mode} onPress={mark.press} onLapse={mark.lapse} onMark={mark.finish} />}
           {/* the page stands in for every pane below: it is about a project that is not one of them;
               the release notes stand for everything but it, over whatever row is underneath */}

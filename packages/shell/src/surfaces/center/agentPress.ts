@@ -1,58 +1,44 @@
-// A press in the preview for the worktree's agent. The daemon asks one tab at a time
-// (`press-ask`), never several, since each would press; this is that tab's answer. The page does
-// the pressing (bridge/src/press.ts), in its frame as it stands on screen or held unseen behind
-// another row's (hold.ts), and the tab says what the page said the moment it says it, then sends
-// the picture of the page after it the way an asked-for picture goes.
+// A press for the worktree's agent, on its own page of the preview (agentPage.ts). The daemon
+// asks the one tab that holds that page (`press-ask`); this is that tab's answer. The page does
+// the pressing (bridge/src/press.ts), in a frame nobody sees, and the tab says what the page said
+// the moment it says it, then sends the picture of the page after it the way an asked-for picture
+// goes. Nothing here reaches the frame the person has: their preview is theirs.
 //
-// A `go` is the one act the page is not asked for: the tab sends the frame to the path, and says
-// where it landed. It is the person's own preview that moves, which is why it is a press and
-// not a picture: a picture of another page is drawn in a frame of its own and moves nothing.
+// A press never puts the page up. What an agent names in a press it read off the page it was
+// last shown, so a tab with no page of its own for the worktree says so and presses nothing, and
+// so does one whose page has gone somewhere else since.
 //
 // What the daemon most needs from a tab that did not press is which way. A tab that sent the
-// page nothing (it has no page of that worktree, the person is picking an element there, the
-// page moved on) leaves another tab free to be asked. A tab that sent the press and heard
-// nothing cannot say it did not land, and says that: asking another tab then could press twice.
+// page nothing leaves the agent free to ask again. A tab that sent the press and heard nothing
+// cannot say it did not land, and says that.
 
 import {
   type ClientMsg,
-  type PageAct,
   PRESS_ELSEWHERE,
-  PRESS_NO_POINTER,
+  type PressAct,
   type PressMiss,
   type Seen,
   type ServerMsg,
   type Uploaded,
-  wentWords,
 } from "@toyon/shared";
-import { appPointer } from "../../app/macApp.ts";
 import { previewBus } from "../../app/previewBus.ts";
 import type { Store } from "../../state/context.tsx";
 import { type DaemonSocket, uploadAttachment } from "../../ws.ts";
 import { type PreparedImage, prepareImage } from "../chat/images.ts";
-import { type Pressed, PressMissed, type Shot } from "./asks.ts";
-import { mountPath } from "./frames.ts";
+import { type Drawn, type Pressed, PressMissed, type Shot } from "./asks.ts";
 import { leftOutParts } from "./picture.ts";
 
 export type PressAskMsg = Extract<ServerMsg, { t: "press-ask" }>;
 
-/** said when the person has the element picker armed on the page: the press would be their pick */
-export const PICKING = "the person is picking an element in the preview, and a press would be taken as their pick";
-
 /** what an answer needs of the tab, so a test can stand in for the page and the daemon */
 export interface PressDeps {
-  /** keep the worktree's page pressable and drawable for as long as `run` takes: rejects with
-   * the reason when this tab has no page of it */
-  hold: <T>(id: string, run: () => Promise<T>) => Promise<T>;
-  /** the page a preview is on: its path, query and hash */
-  page: (id: string) => string;
-  /** whether the element picker is armed over that preview */
-  picking: (id: string) => boolean;
-  press: (id: string, act: PageAct, seen?: Seen) => Promise<Pressed>;
-  /** send the preview to a path, settling once its page says it arrived */
-  go: (id: string, path: string) => Promise<void>;
-  /** whether this tab has a real pointer to put on a page (the Mac app's window has) */
-  real: boolean;
-  shot: (id: string, how: Shot) => Promise<{ blob: Blob; warnings: string[]; seen?: Seen }>;
+  /** the agent's own page, for as long as `run` takes: rejects with a `NoPage` when this tab
+   * has none up for the worktree */
+  on: <T>(id: string, run: (key: string) => Promise<T>) => Promise<T>;
+  /** the page the agent's own page is on (path, query and hash), or null when it has none up */
+  at: (id: string) => string | null;
+  press: (key: string, act: PressAct, seen?: Seen) => Promise<Pressed>;
+  shot: (key: string, how: Shot) => Promise<Drawn>;
   /** the picture within the bounds an image is sent under */
   prepare: (file: File) => Promise<PreparedImage>;
   upload: (blob: Blob) => Promise<Uploaded | string | null>;
@@ -60,16 +46,10 @@ export interface PressDeps {
 }
 
 export const pressDeps = (store: Store, sock: DaemonSocket): PressDeps => ({
-  hold: (id, run) => previewBus.hold(store, id, run),
-  page: (id) => mountPath(store.getState().local[id]?.page.url),
-  picking: (id) => {
-    const s = store.getState();
-    return !!s.picking && s.activeId === id;
-  },
-  press: (id, act, seen) => previewBus.press(id, act, seen),
-  go: (id, path) => previewBus.go(id, path),
-  real: appPointer() !== null,
-  shot: (id, how) => previewBus.shot(id, how),
+  on: (id, run) => previewBus.agentOn(store, id, run),
+  at: (id) => previewBus.agentAt(store, id)?.path ?? null,
+  press: (key, act, seen) => previewBus.press(key, act, seen),
+  shot: (key, how) => previewBus.shot(key, how),
   prepare: prepareImage,
   upload: (blob) => uploadAttachment(sock.urls, "image", blob),
   send: (msg) => sock.send(msg),
@@ -77,14 +57,6 @@ export const pressDeps = (store: Store, sock: DaemonSocket): PressDeps => ({
 
 /** a press this tab did not send to the page, and why */
 class Unsent extends Error {}
-
-/** The preview sent to a path, said the way a page says a press. A path it is already on is left
- * as it stands: opening it again would reload it, and lose what the person typed there. */
-async function went(d: PressDeps, id: string, path: string): Promise<Pressed> {
-  const was = d.page(id);
-  if (path !== was) await d.go(id, path);
-  return { did: wentWords(path, was, d.page(id)) };
-}
 
 /** Answer one ask. Never rejects. */
 export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void> {
@@ -94,29 +66,36 @@ export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void>
   // set as the press goes to the page: whatever fails after that, the press may have landed
   let sent = false;
   try {
-    const shot = await d.hold(id, async () => {
-      if (d.picking(id)) throw new Unsent(PICKING);
-      if (msg.page !== undefined && msg.page !== d.page(id)) throw new Unsent(PRESS_ELSEWHERE);
-      // a hover is the real pointer or it is nothing: a tab without one leaves it to one with
-      if (msg.act.do === "hover" && !d.real) throw new Unsent(PRESS_NO_POINTER);
+    const shot = await d.on(id, async (key) => {
+      // the page went somewhere of its own accord since the agent's last picture of it
+      if (msg.page !== d.at(id)) throw new Unsent(PRESS_ELSEWHERE);
       sent = true;
-      const pressed = msg.act.do === "go" ? await went(d, id, msg.act.path) : await d.press(id, msg.act, msg.seen);
+      const pressed = await d.press(key, msg.act, msg.seen);
       if (pressed.did === undefined) {
         // the page's no, decided before it did anything. A view that moved is no fault of the
-        // press, and another tab may still hold the view the point was read off
+        // press: the agent takes a new picture and reads the point off that
         miss(pressed.moved ? "none" : "refused", pressed.refused ?? "the page refused the press");
         return null;
       }
-      d.send({ t: "press-done", ask, did: pressed.did, ...(pressed.at ? { at: pressed.at } : {}), page: d.page(id) });
+      d.send({
+        t: "press-done",
+        ask,
+        did: pressed.did,
+        ...(pressed.at ? { at: pressed.at } : {}),
+        page: d.at(id) ?? msg.page,
+      });
       // the picture is its own answer from here: the press is told, whatever becomes of this
       try {
-        return await d.shot(id, { settle: true });
+        const drawn = await d.shot(key, { settle: true });
+        return { ...drawn, page: d.at(id) ?? msg.page };
       } catch (e) {
         return String((e as Error)?.message || "the page did not draw one");
       }
     });
     if (shot === null) return;
-    const noPicture = (reason: string) => d.send({ t: "shot-failed", ask, reason: reason.slice(0, 200) });
+    // the page is this tab's to draw, whatever became of the picture
+    const noPicture = (reason: string) =>
+      d.send({ t: "shot-failed", ask, why: "refused", reason: reason.slice(0, 200) });
     if (typeof shot === "string") return noPicture(`There is no picture: ${shot}.`);
     try {
       const image = await d.prepare(new File([shot.blob], "preview.png", { type: shot.blob.type || "image/png" }));
@@ -127,11 +106,11 @@ export async function answerPress(d: PressDeps, msg: PressAskMsg): Promise<void>
         t: "shot-taken",
         ask,
         upload: up.upload,
-        page: d.page(id),
-        // a press is made in the person's own frame, and so is its picture
-        fresh: false,
+        page: shot.page,
+        agent: true,
         width: image.width,
         height: image.height,
+        ...(shot.across ? { across: Math.round(shot.across) } : {}),
         leftOut: leftOutParts(shot.warnings),
         ...(shot.seen ? { seen: shot.seen } : {}),
       });

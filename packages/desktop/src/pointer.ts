@@ -8,17 +8,19 @@
 // both, and there is no code here for either. It goes to a preview's own session and never to the
 // window's, so nothing is ever moved over Toyon's own page.
 
-import { PRESS_POINT_MAX, type Pt } from "@toyon/shared";
+import { AGENT_FRAME, PRESS_POINT_MAX, type Pt } from "@toyon/shared";
 
 /** which preview, and where in its viewport, in the page's CSS pixels */
 export interface PointAsk {
-  /** the worktree, as the shell names the frame in `data-frame` */
+  /** the frame, as the shell names it in `data-frame`: a worktree's own, or an agent's page */
   frame: string;
   at: Pt;
 }
 
-/** a worktree's id as the shell writes it; nothing else is ever put into the expression below */
-const FRAME = /^[0-9a-z]{4,40}$/;
+/** A frame's name as the shell writes it: a worktree's id for the frame the person has, or the
+ * agent's-page prefix and the count of its mount for an agent's own page. Nothing else is ever
+ * put into the expression below. */
+const FRAME = new RegExp(`^(?:[0-9a-z]{4,40}|${AGENT_FRAME}[0-9]{1,9})$`);
 
 const within = (n: unknown): n is number =>
   typeof n === "number" && Number.isFinite(n) && n >= 0 && n <= PRESS_POINT_MAX;

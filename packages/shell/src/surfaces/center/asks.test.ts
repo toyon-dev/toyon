@@ -165,11 +165,8 @@ describe("what a preview's page is asked", () => {
     const pressed = asks.press("a", { do: "click", at: [412, 300] }, seen);
     await turn();
     expect(posted).toEqual([["a", { type: "press", id: 1, act: { do: "click", at: [412, 300] }, seen }]]);
-    expect(asks.pressing("a")).toBe(true);
-    expect(asks.pressing("b")).toBe(false);
     expect(asks.hear({ type: "pressed", id: 1, did: "clicked <canvas#game>", at: [412, 300] })).toBe(true);
     expect(await pressed).toEqual({ did: "clicked <canvas#game>", at: [412, 300] });
-    expect(asks.pressing("a")).toBe(false);
     // the page's no is an answer too
     const refused = asks.press("a", { do: "click", on: "#send" });
     await turn();
@@ -190,6 +187,23 @@ describe("what a preview's page is asked", () => {
     expect(posted.map(([, m]) => m.type)).toEqual(["shot", "press"]);
     asks.hear({ type: "pressed", id: 2, did: "pressed Enter on <body>" });
     await pressed;
+  });
+
+  test("each frame takes its own turns: an agent's press waits on nothing asked of the person's page", async () => {
+    const { posted, asks } = page(frameAt());
+    // the person's page is held at a width for a picture, which can take seconds
+    const sized = asks.shot("w1", { width: 390 });
+    const queued = asks.shot("w1");
+    const pressed = asks.press("agent:1", { do: "key", key: "Enter" });
+    await turn();
+    expect(posted.map(([id, m]) => `${id} ${m.type}`)).toEqual(["w1 shot", "agent:1 press"]);
+    asks.hear({ type: "pressed", id: 2, did: "pressed Enter on <body>" });
+    expect(await pressed).toEqual({ did: "pressed Enter on <body>" });
+    asks.hear({ type: "shot", id: 1, blob: new Blob(["png"]), wide: 390, warnings: [] });
+    await sized;
+    await turn();
+    asks.hear({ type: "shot", id: 3, blob: new Blob(["png"]), wide: 980, warnings: [] });
+    await queued;
   });
 
   test("a page that loads again is asked for the picture again, and never for the press", async () => {

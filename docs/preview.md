@@ -15,18 +15,19 @@ With every message, Toyon tells the agent:
 
 Toyon reads the page when you press send. A reload clears the errors. The errors sent with a message are not saved to the transcript, because a half-written edit throws errors while the dev server reloads it.
 
-The agent is also told the errors when it uses a preview tool. A picture of the page you are on comes with the errors that page has thrown since it last loaded. A press comes with the errors the page threw after the press. They are in the tool's answer, in the call's row in the chat.
+The agent is also told the errors when it uses a preview tool. A picture comes with the errors the page in it has thrown since it last loaded. A press comes with the errors the agent's page threw after the press. They are in the tool's answer, in the call's row in the chat. The errors of the agent's page are not sent with your messages.
 
 A message that is only a slash command is sent without any of this, so the command still runs.
 
 ## What the agent can do
 
-The agent has two tools for the preview.
+The agent has three tools for the preview. It works on [a page of its own](agents.md#the-agents-page) that you do not see. Your preview is not moved, resized or pressed.
 
-- [`screenshot`](agents.md#screenshot) takes a picture of the page.
-- [`press`](agents.md#press) clicks, types, presses a key, scrolls or drags in the page.
+- [`screenshot`](agents.md#screenshot) takes a picture of the agent's page, or of your preview.
+- [`press`](agents.md#press) clicks, types, presses a key, scrolls or drags on the agent's page.
+- [`show`](agents.md#show) puts a button in the chat that opens a page in your preview.
 
-Both run in the Mac app or your browser. The chat shows each call as a row, with the picture under it. The limits of `press` are in [trust.md](trust.md#what-press-can-do).
+The first two run in the Mac app or your browser. The chat shows each call as a row, with the picture under it. The limits are in [trust.md](trust.md#the-agents-page).
 
 ## How the picker finds the line
 

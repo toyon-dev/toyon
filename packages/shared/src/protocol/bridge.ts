@@ -7,7 +7,7 @@
 
 import { z } from "zod";
 import { ATTACHMENT_LIMITS } from "../attachment.ts";
-import { type PageAct, PRESS_POINT_MAX, PRESS_SAID_MAX, type Seen } from "../press.ts";
+import { PRESS_POINT_MAX, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
 
 declare global {
@@ -50,11 +50,17 @@ export type ShellToBridgeMsg =
    * still that view. The answer is a `pressed` carrying the same `id`, and is the only one: a
    * press is never asked twice. With `real` the tab can put its real pointer on the page (the Mac
    * app can, a browser cannot): the page may ask for that once, with a `point`, before it presses. */
-  | { type: "press"; id: number; act: PageAct; seen?: Seen; real?: true }
+  | { type: "press"; id: number; act: PressAct; seen?: Seen; real?: true }
   /** The answer to a `point`, under the press's `id`: whether the real pointer is there now. It
    * goes by the name `press` so that the bridge hands it to the half that presses with no case of
    * its own, which the script every page carries has no bytes for. */
   | { type: "press"; id: number; pointed: boolean }
+  /** The keyboard of a page a person types in, while an agent's own page is up in the same tab:
+   * a press there takes the tab's one keyboard into that frame, and this page's field loses it.
+   * `follow` has the page note which element has the keyboard and where its caret is, from now
+   * on; `regain` has it give the keyboard back to that element. Under the name `press` for the
+   * reason above. */
+  | { type: "press"; id: number; keyboard: "follow" | "regain" }
   /** ranges: changed line spans (post-offset numbering); null/absent = whole file */
   | { type: "highlight-file"; path: string; ranges?: Array<[number, number]> | null }
   | { type: "highlight-selector"; selector: string; label?: string }

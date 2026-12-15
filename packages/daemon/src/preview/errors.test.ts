@@ -82,6 +82,39 @@ describe("PageErrorService", () => {
   });
 });
 
+describe("the agent's own page", () => {
+  test("what it threw is held apart from the person's preview, each forgotten when its own page loads", () => {
+    const { svc, tick } = setup();
+    svc.report("w1", "theirs");
+    const from = svc.now();
+    tick(10);
+    svc.report("w1", "the agent's", true);
+    expect(svc.recent("w1")).toEqual(["theirs"]);
+    expect(svc.recent("w1", true)).toEqual(["the agent's"]);
+    expect(svc.since("w1", from)).toEqual([]);
+    expect(svc.since("w1", from, true)).toEqual(["the agent's"]);
+    // the paragraph behind a message is about the page the person has
+    expect(svc.ambient("w1")).toBe("The preview has thrown since it last loaded:\n- theirs");
+    svc.loaded("w1", true);
+    expect(svc.recent("w1", true)).toEqual([]);
+    expect(svc.recent("w1")).toEqual(["theirs"]);
+    svc.report("w1", "again", true);
+    svc.loaded("w1");
+    expect(svc.recent("w1")).toEqual([]);
+    expect(svc.recent("w1", true)).toEqual(["again"]);
+  });
+
+  test("a worktree that goes takes what both of its pages threw with it", () => {
+    const { svc, hub, known } = setup();
+    svc.report("w1", "theirs");
+    svc.report("w1", "the agent's", true);
+    known.delete("w1");
+    hub.emit("worktreesChanged");
+    known.add("w1");
+    expect([...svc.recent("w1"), ...svc.recent("w1", true)]).toEqual([]);
+  });
+});
+
 describe("thrown", () => {
   test("no throws add nothing, and some are lines of their own under the sentence that leads them in", () => {
     expect(thrown("The page has thrown since the press", [])).toBe("");

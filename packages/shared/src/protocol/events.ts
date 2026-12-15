@@ -64,16 +64,22 @@ export const STOP_TOOL = "stop";
  * restart loses nothing a press does not bring back, and the call's row says what and why. */
 export const RESTART_TOOL = "restart";
 
-/** The agent asks Toyon for a picture of its worktree's preview, drawn by the page in the tab that
- * has it on screen. No card: it reads what the person is already looking at and changes nothing
- * but, with a path, which page that is. The call's row carries the picture. */
+/** The agent asks Toyon for a picture of its worktree's preview: of a page of its own there, which
+ * a tab keeps where nobody sees it, or of the person's own preview as it stands. No card: it reads
+ * what the preview serves and changes nothing the person has in front of them. The call's row
+ * carries the picture. */
 export const SHOT_TOOL = "screenshot";
 
-/** The agent asks Toyon to press something in its worktree's preview (a click, typed text, a key,
- * a scroll), done by the page in one tab that has it, and is told what was under the press, with
- * a picture of the page after it. Refused in plan mode and a card in ask mode: unlike a picture,
- * it does to the page what a hand would. The call's row says what was pressed. */
+/** The agent asks Toyon to press something on its own page of the preview (a click, typed text, a
+ * key, a scroll), done by the page in the tab that holds it, and is told what was under the
+ * press, with a picture of the page after it. Refused in plan mode and a card in ask mode: unlike
+ * a picture, it does to the page what a hand would. The call's row says what was pressed. */
 export const PRESS_TOOL = "press";
+
+/** The agent offers the person a page of the preview: the call's row carries a press that sends
+ * their own preview there. Nothing moves until they press it, so there is no card and no mode
+ * refuses it. */
+export const SHOW_TOOL = "show";
 
 /** where one piece of a plan goes: the agent proposes one of the first three, the person may
  * change it, and `skip` is theirs alone */

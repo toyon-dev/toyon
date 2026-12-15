@@ -571,30 +571,44 @@ describe("toolLabel", () => {
     ).toMatchObject({ name: "", icon: "reload", hint: "restart web: a new system was added" });
     expect(toolLabel({ name: "restart", title: "restart", input: { name: "web" } }).hint).toBe("restart web");
     expect(toolLabel({ name: "restart", title: "restart", input: {} }).hint).toBe("restart a command");
-    // the screenshot tool takes a picture of the preview: the camera, and the line says what it
+    // the screenshot tool takes a picture of a page: the camera, and the line says whose page it
     // is a picture of, with its path read as a page and never as a file
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: {} })).toMatchObject({
       name: "",
       icon: "camera",
-      hint: "a picture of the preview",
+      hint: "a picture of its page",
     });
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { full: true } }).hint).toBe(
-      "a picture of the whole page",
+      "a picture of its whole page",
     );
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/settings" } }, ["/"]).hint).toBe(
-      "a picture of /settings",
+      "a picture of its page at /settings",
     );
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/settings", full: true } }).hint).toBe(
-      "a picture of the whole page at /settings",
+      "a picture of its whole page at /settings",
     );
-    // a width is said: the person's preview goes that wide for the picture, and the row is why
+    // a width is said: it is how the agent's page was laid out for that picture
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { width: 390 } }).hint).toBe(
-      "a picture of the preview, 390 wide",
+      "a picture of its page, 390 wide",
     );
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/cart", width: 768 } }).hint).toBe(
-      "a picture of /cart, 768 wide",
+      "a picture of its page at /cart, 768 wide",
     );
-    // the press tool acts on the preview: the pointer, and the line says what it was asked to
+    // and one of the person's own preview says so: that is the page they are looking at
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { theirs: true } }).hint).toBe(
+      "a picture of your preview",
+    );
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { theirs: true, full: true } }).hint).toBe(
+      "a picture of the whole page in your preview",
+    );
+    // the show tool offers a page: the line names it, read as a page and never as a file
+    expect(toolLabel({ name: "show", title: "show", input: { path: "/orders?tab=open" } }, ["/"])).toMatchObject({
+      name: "",
+      icon: "external",
+      hint: "show /orders?tab=open",
+    });
+    expect(toolLabel({ name: "show", title: "show", input: {} }).hint).toBe("show a page");
+    // the press tool acts on a page: the pointer, and the line says what it was asked to
     // press, with a selector read as a selector and never as a file
     expect(toolLabel({ name: "press", title: "press", input: { do: "click", on: "#save" } })).toMatchObject({
       name: "",

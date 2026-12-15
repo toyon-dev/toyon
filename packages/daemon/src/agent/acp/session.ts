@@ -206,6 +206,9 @@ export interface AcpSessionDeps {
    * press tool takes a call only with that yes on record, so the card holds whatever the agent
    * or its settings would have let through. */
   onPressGranted?: (input: unknown) => void;
+  /** where the agent's own page of the preview is (path, query and hash), for a press's card to
+   * name the page the press is made on; nothing when the agent has no page up */
+  agentPage?: () => string | undefined;
   /** a plan card went up with no list handed over for it: takes the plan's markdown and its file,
    * for a list read off the plan by Toyon, which arrives held and rides the card like one the
    * agent handed over */
@@ -2216,7 +2219,7 @@ export class AcpSession implements AgentAdapter {
     review?: ReviewFlag,
   ): Promise<acp.RequestPermissionResponse> {
     const plan = params.toolCall.kind === "switch_mode";
-    const parts = permissionParts(params, escapes);
+    const parts = permissionParts(params, escapes, this.d.agentPage?.());
     const detail = parts.detail ?? "";
     // the card names a file that is already there to open: the agent's own plan file (Claude
     // reports it beside the plan, and goes on editing it after a no), else one written before the
@@ -2656,7 +2659,11 @@ function stringField(raw: unknown, key: string): string | undefined {
  * from there and the sentence is the input's description, else whichever text the request carries
  * that is not the command. The card's title is the sentence, so a four-line pipeline is never what
  * a person reads as the question, and the command goes apart for the code face. */
-export function permissionParts(params: acp.RequestPermissionRequest, escapes = false): PermissionParts {
+export function permissionParts(
+  params: acp.RequestPermissionRequest,
+  escapes = false,
+  agentPage?: string,
+): PermissionParts {
   const { toolCall } = params;
   const parts: { text: boolean; md: string }[] = [];
   for (const c of toolCall.content ?? []) {
@@ -2669,8 +2676,12 @@ export function permissionParts(params: acp.RequestPermissionRequest, escapes = 
     }
   }
   const raw = toolCall.rawInput;
-  // a press reads as what it presses: its bare name would leave the person saying yes to "press"
-  if (toyonTool(toolCall) === PRESS_TOOL) return { title: `${pressWords(raw)} in the preview` };
+  // A press reads as what it presses: its bare name would leave the person saying yes to "press".
+  // It is made on the agent's own page, which the person does not see, so the card says where
+  // that page is: a yes to a button is a yes to it on that page.
+  if (toyonTool(toolCall) === PRESS_TOOL) {
+    return { title: `${pressWords(raw)} on its page${agentPage ? ` at ${agentPage}` : ""}` };
+  }
   const command = stringField(raw, "command");
   if (!command) {
     const detail = parts.map((p) => p.md).join("\n\n") || stringField(raw, "plan") || "";

@@ -60,3 +60,4 @@ Toyon started from the Mac app reads these from your login shell, so set them in
 | `TOYON_PROC_SLEEP_MS` | How long an unopened copy keeps its servers running, in milliseconds. Set to `off` to keep them running. See [settings.md](settings.md#sleep). |
 | `TOYON_STOP_AFTER_MS` | How long Toyon stays up with nothing open or running, in milliseconds. Set to `off` to keep it running. |
 | `TOYON_KEEP_AWAKE` | Set to `off` to stop Toyon from keeping a Mac awake. |
+| `TOYON_LOGIN_SESSION` | Set to `off` to stop Toyon from checking for a macOS logout. Use it when Toyon does not start and `toyon logs` says macOS cannot look up the account. |

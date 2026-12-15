@@ -244,6 +244,7 @@ environment
   TOYON_HOME              where state lives (default ~/.toyon)
   TOYON_PORT              the daemon's port (default 4141)
   TOYON_UPDATES           off stops Toyon checking for and installing updates on this machine
+  TOYON_LOGIN_SESSION     off stops Toyon checking, on a Mac, that the login it started in still stands
 
 policy
   a root-owned file turns updates, deploy, remote access, agents and the plan sign-in off for

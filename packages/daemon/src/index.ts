@@ -44,7 +44,7 @@ import { Hub } from "./core/hub.ts";
 import { IdleExit, stopAfterFrom } from "./core/idleExit.ts";
 import { Knocks } from "./core/knocks.ts";
 import { fireAndForget, log } from "./core/log.ts";
-import { accountProbe, LoginSession } from "./core/loginSession.ts";
+import { accountProbe, LoginSession, SESSION_ENV } from "./core/loginSession.ts";
 import { Machine } from "./core/machine.ts";
 import { limits, startLagSampler } from "./core/metrics.ts";
 import { Origins } from "./core/origins.ts";
@@ -135,7 +135,7 @@ const loginSession = new LoginSession({ probe: accountProbe() });
 if (await loginSession.check()) {
   log.error(
     "daemon",
-    "macOS cannot look up the account this daemon runs as, which is what a logout leaves behind; not starting. Open Toyon again, or run `toyon` in a new terminal window",
+    `macOS cannot look up the account this daemon runs as, which is what a logout leaves behind; not starting. Open Toyon again, or run \`toyon\` in a new terminal window. If this Mac never logged out, ${SESSION_ENV}=off skips this check`,
   );
   process.exit(1);
 }

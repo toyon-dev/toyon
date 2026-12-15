@@ -66,7 +66,12 @@ describe("readLookup", () => {
 describe("accountProbe", () => {
   test("only a Mac has a session to read for", () => {
     expect(accountProbe("linux", 1000)).toBeNull();
-    expect(accountProbe("darwin", 501)).not.toBeNull();
+    expect(accountProbe("darwin", 501, undefined)).not.toBeNull();
+  });
+
+  test("TOYON_LOGIN_SESSION=off makes no read, for a Mac whose account never has a name", () => {
+    expect(accountProbe("darwin", 501, "off")).toBeNull();
+    expect(accountProbe("darwin", 501, "on")).not.toBeNull();
   });
 });
 

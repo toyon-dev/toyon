@@ -35,14 +35,21 @@ export function readLookup(r: { ok: boolean; out: string }, uid: number): boolea
   return said !== String(uid);
 }
 
+/** `TOYON_LOGIN_SESSION=off` makes no read at all. A nameless account is the only sign there is of
+ * an ended session, and it is not proof of one: an account whose name comes from a directory
+ * server that is out of reach, or a daemon started under a sandbox that denies the lookup, reads
+ * the same at every boot and would never come up. */
+export const SESSION_ENV = "TOYON_LOGIN_SESSION";
+
 /** The read on this machine, or null where there is none to make. Only a Mac ends a session this
  * way, and there every account that runs a daemon has a name, so a uid with none is the lookup
  * failing, at boot as much as later. Elsewhere a uid with no entry is an ordinary container. */
 export function accountProbe(
   platform: NodeJS.Platform = process.platform,
   uid: number | undefined = process.geteuid?.(),
+  raw: string | undefined = process.env[SESSION_ENV],
 ): AccountProbe | null {
-  if (platform !== "darwin" || uid === undefined) return null;
+  if (raw === "off" || platform !== "darwin" || uid === undefined) return null;
   // by its full path: a GNU `id` ahead on PATH prints an error where the system's prints the uid
   return async () => readLookup(await run("/usr/bin/id", ["-un"], "/", undefined, { timeoutMs: PROBE_MS }), uid);
 }

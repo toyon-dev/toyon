@@ -2,6 +2,37 @@
 
 What changed in each release of Toyon, newest first.
 
+## 0.34.0 (2026-12-15)
+
+The agent works on a page of the preview that you do not see, so your preview stays where it is.
+
+### New
+- The agent's `press` and `screenshot` tools use a page of the preview that the agent has to itself, in the Mac app or in one browser tab. Your preview is not moved, resized or pressed.
+- The agent has a `show` tool that offers you a page. Its row in the chat has a button that opens the page in your preview.
+- `press` can hover. In the Mac app a click or typed text moves a real pointer.
+- A press or a picture tells the agent the errors the page threw, in the call's row in the chat.
+- A run command that sets `still` can also set `input`, a path that takes the agent's clicks, typed text and keys. With it the agent can press in a program behind an adapter, such as an emulator.
+- The usage ring shows Codex plan usage as well as Claude's, with one labelled bar for each window.
+- The Mac app has Find and Preview menus. A panel that is open has a checkmark in the View menu.
+- In the Mac app, a sign-in window for another site can hand off to Okta Verify.
+
+### Changed
+- Claude Code runs through the official adapter, `@agentclientprotocol/claude-agent-acp`, at 0.117.1. Toyon's own build of it is no longer used. The Codex adapter is updated too.
+- On a Mac, Toyon exits within a minute after you log out of macOS. Open the Mac app or run `toyon` after you log in.
+- A copy that cannot get one of the eight preview ports still runs its commands. It has no preview.
+- A file row for a symlink that leads outside the copy, to a folder or to nothing opens as the path it names, read-only.
+- In a new window the worktree drawer starts open. A window where you closed it keeps it closed.
+- The settings card lists theme above mode, and the theme row shows the theme's family name.
+- A screenshot row has a camera icon. A row with a picture has an eye button that opens the picture at full size.
+- In the Mac app, a page of another site shown in its own window cannot send requests to this machine or to your local network.
+
+### Fixed
+- After a macOS logout, a Toyon that kept running could not make commits and still answered as if it worked.
+- Command output that printed a code fence of its own broke its row in the chat.
+- In a short window the settings card ran past the bottom edge with no way to scroll.
+- Clicking a row in the chat drew a line above and below it.
+- Hovering a symlink row in the changes list wrote errors to the chat.
+
 ## 0.33.0 (2026-12-14)
 
 The agent can click and type in the preview, and the Mac app replaces the browser's install button on a desktop.

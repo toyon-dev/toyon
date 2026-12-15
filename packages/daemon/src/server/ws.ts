@@ -5,7 +5,6 @@ import { homedir, hostname } from "node:os";
 import {
   type HelloFull,
   type HelloMsg,
-  MAC_APP_RELEASED,
   type ManagedResolved,
   machineLabel,
   managedView,
@@ -449,8 +448,8 @@ export function startServer(opts: ServerOpts): { server: Server<WsData>; branded
       t: "hello",
       version,
       install: s.update.install(),
-      // null where there is no app to offer: not a Mac, or no release of the app yet
-      macApp: MAC_APP_RELEASED && process.platform === "darwin" && !cloud.enabled ? macAppInstalled() : null,
+      // null where there is no app to offer: not a Mac, or a machine in the cloud
+      macApp: process.platform === "darwin" && !cloud.enabled ? macAppInstalled() : null,
       registry: read.registry,
       protocol: PROTOCOL_VERSION,
       ...parts,

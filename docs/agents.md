@@ -200,7 +200,7 @@ Offers you a page of the preview. The call's row in the chat has a button that o
 
 ### A program behind a page
 
-A [preview adapter](adapters.md) shows a program that is not a web page, such as an emulator. If its command names a `still` in the settings file, the agent has no page of that preview. A second page would be a second viewer of one program.
+A [preview adapter](adapters.md) shows a program that is not a web page, such as an emulator. If the adapter [names a `still`](adapters.md#paths-from-the-adapter), the agent has no page of that preview. A second page would be a second viewer of one program.
 
 - `screenshot` gives the agent the command's [still](adapters.md#a-still-for-the-agent), with a tab open or without. It shows the program's screen without the page. If the command sends a sentence about the picture, the agent is given it.
 - `press` goes to the command's [`input`](adapters.md#input-from-the-agent) path. A command that names no `input` cannot be pressed.

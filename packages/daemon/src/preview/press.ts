@@ -55,9 +55,9 @@ import {
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { Hub } from "../core/hub.ts";
 import { type PageErrorService, thrown } from "./errors.ts";
-import { type InputSource, pressScreen, type ScreenPressOptions } from "./input.ts";
+import { type InputAt, pressScreen, type ScreenPressOptions } from "./input.ts";
 import type { Drawn } from "./shot.ts";
-import type { StillSource } from "./still.ts";
+import type { StillAt } from "./still.ts";
 import type { TabPick } from "./tabs.ts";
 import type { Views } from "./views.ts";
 
@@ -82,9 +82,9 @@ export interface PressDeps {
   /** what the agent's page threw, for the answer to say what it has thrown since the press */
   errors: Pick<PageErrorService, "now" | "since">;
   /** where the preview command takes input for its own program, and where its still is: null
-   * when it names no such path, `down` when it names one and is not running */
-  input: (worktreeId: string) => InputSource | "down" | null;
-  still: (worktreeId: string) => StillSource | "down" | null;
+   * when it declares no such path, `down` when it declares one and is not running */
+  input: (worktreeId: string) => InputAt | Promise<InputAt>;
+  still: (worktreeId: string) => StillAt | Promise<StillAt>;
   /** the post, the read and the wait of a press sent to the command; the real ones when absent */
   screen?: Pick<ScreenPressOptions, "post" | "readStill" | "sleep">;
   /** how long a tab has to say what became of a press */
@@ -108,7 +108,7 @@ const NO_PAGE =
 const NO_PAGE_AGAIN =
   "Your page has come down, so nothing was pressed, and what you typed or opened on it is gone. Take a picture with screenshot to load it again, then press.";
 const PROGRAM = "This preview is a program behind a page, which has no page of yours";
-const NO_INPUT = `${PROGRAM}, and its command names no \`input\` path to take a press on its screen. Add \`input\` beside \`still\` in the settings file, or say what you would press.`;
+const NO_INPUT = `${PROGRAM}, and its command declares no \`input\` path to take a press on its screen. Say what you would press.`;
 const STALE =
   "Your page is not as it was in your last picture: it scrolled, changed size, reloaded or went to another page. Take a new picture and read the press off that.";
 const TAKE_ONE =
@@ -274,7 +274,8 @@ export class PressTool implements ToolProvider {
     if (!this.d.turning(worktreeId)) return refused(STOPPED);
     const { views } = this.d;
     // a program behind a page takes the press itself: there is no page of the agent's to press on
-    if (this.d.still(worktreeId) !== null) return (await this.toScreen(worktreeId, act, PROGRAM)) ?? refused(NO_INPUT);
+    const still = await this.d.still(worktreeId);
+    if (still !== null) return (await this.toScreen(worktreeId, act, still, PROGRAM)) ?? refused(NO_INPUT);
     const home = views.home(worktreeId);
     const page = views.path(worktreeId);
     if (!home || page === undefined) return refused(views.had(worktreeId) ? NO_PAGE_AGAIN : NO_PAGE);
@@ -330,13 +331,19 @@ export class PressTool implements ToolProvider {
   }
 
   /** The press, sent to the preview command's own program; null when the command takes none.
-   * `lead` says why no page took it. The still after it is the agent's picture from here on, and
-   * a press that went out and brought none back leaves no picture to read a point off. */
-  private async toScreen(worktreeId: string, act: PressAct, lead: string): Promise<McpToolResult | null> {
-    const input = this.d.input(worktreeId);
+   * `from` is where its still is read, and `lead` says why no page took the press. The still
+   * after it is the agent's picture from here on, and a press that went out and brought none back
+   * leaves no picture to read a point off. */
+  private async toScreen(
+    worktreeId: string,
+    act: PressAct,
+    from: StillAt,
+    lead: string,
+  ): Promise<McpToolResult | null> {
+    const input = await this.d.input(worktreeId);
     if (input === null) return null;
     const seen = this.d.views.still(worktreeId) ?? null;
-    const { result, sent, still } = await pressScreen(input, this.d.still(worktreeId), act, seen, {
+    const { result, sent, still } = await pressScreen(input, from, act, seen, {
       ...this.d.screen,
       lead,
     });

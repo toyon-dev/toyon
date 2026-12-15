@@ -46,7 +46,7 @@ import { log } from "../core/log.ts";
 import { type PageErrorService, thrown } from "./errors.ts";
 import { NO_TAB } from "./input.ts";
 import { measuredLines } from "./measured.ts";
-import { readStill, type StillSource } from "./still.ts";
+import { readStill, type StillAt } from "./still.ts";
 import type { TabPick } from "./tabs.ts";
 import type { Views } from "./views.ts";
 
@@ -57,9 +57,9 @@ export interface ShotDeps {
   /** whether the worktree is on the record */
   known: (worktreeId: string) => boolean;
   uploads: Pick<UploadStore, "path" | "imageType" | "hold" | "release">;
-  /** where the preview command's own still is: null when it names none, `down` when it names one
-   * and is not running */
-  still: (worktreeId: string) => StillSource | "down" | null;
+  /** where the preview command's own still is: null when it declares none, `down` when it
+   * declares one and is not running */
+  still: (worktreeId: string) => StillAt | Promise<StillAt>;
   /** what the pages threw, for the answer to say what it holds of the page in the picture */
   errors: Pick<PageErrorService, "recent">;
   /** what the agent has of the preview: the tab that holds its page, and its last picture */
@@ -211,7 +211,7 @@ export class ShotTool implements ToolProvider {
     if (asleep) return refused(asleep);
     if (asked.theirs) return this.theirs(worktreeId, asked);
     // a program behind a page: its own still is the agent's look, whatever tabs are open
-    if (this.d.still(worktreeId) !== null) return this.orStill(worktreeId, asked, null, true);
+    if ((await this.d.still(worktreeId)) !== null) return this.orStill(worktreeId, asked, null, true);
     return this.own(worktreeId, asked);
   }
 
@@ -353,7 +353,7 @@ export class ShotTool implements ToolProvider {
     tabs: string | null,
     program: boolean,
   ): Promise<McpToolResult> {
-    const src = this.d.still(worktreeId);
+    const src = await this.d.still(worktreeId);
     if (src === null) return refused(tabs ?? NOT_OPEN);
     const lead = program ? "This preview is a program behind a page." : (tabs ?? `${NO_TAB}.`);
     if (src === "down") {

@@ -139,6 +139,7 @@ Reach:
 - It cannot press in your preview, in another chat's preview, in Toyon's window, or inside a frame from another site.
 - It cannot open the agent's page or send it to another page. `screenshot` does that.
 - A preview command that [names a `still`](adapters.md#a-still-for-the-agent) has no agent's page. If it [names an `input` path](adapters.md#input-from-the-agent), it is sent the press. Toyon posts to that path on the command's own port and to no other address. A redirect is refused. The command is the project's own, and Toyon already runs it.
+- Toyon reads both paths from the command, with a `GET` on its own port. A redirect is refused. An answer with a path to another address is ignored.
 - It acts with the session your preview has: its cookies and the accounts the app is signed in to. The page already runs the code the agent writes, with the same session.
 
 What the browser refuses:

@@ -13,12 +13,16 @@ import { IMAGE_MAX_BYTES, IMAGE_MAX_EDGE } from "@toyon/shared";
 export interface StillSource {
   /** the run command, as the settings name it */
   name: string;
-  /** the path its settings give */
+  /** the path it declares */
   path: string;
   /** that path on the port the command answers on */
   url: string;
   port: number;
 }
+
+/** where a worktree's preview command has its still: null for one with none, `down` for one that
+ * has one and is not answering */
+export type StillAt = StillSource | "down" | null;
 
 export interface Still {
   bytes: Buffer;

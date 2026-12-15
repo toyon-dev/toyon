@@ -74,26 +74,6 @@ describe("resolveRun and terminal commands", () => {
   });
 });
 
-describe("resolveRun and stills", () => {
-  test("names the path of each command that gives one", () => {
-    const config = {
-      run: { api: "a", web: { cmd: "w", still: "/still.png" }, game: { cmd: "g", still: "/frame.jpg" } },
-    };
-    const r = resolveRun({ ...base, config }, { id: "w", kind: "worktree" }, NONE);
-    expect(r.still).toEqual({ web: "/still.png", game: "/frame.jpg" });
-    expect(resolveRun(base, { id: "w", kind: "worktree" }, NONE).still).toEqual({});
-  });
-
-  test("names the path each command takes input at, apart from its still", () => {
-    const config = {
-      run: { api: "a", web: { cmd: "w", still: "/still.png", input: "/input" }, game: { cmd: "g", still: "/f.jpg" } },
-    };
-    const r = resolveRun({ ...base, config }, { id: "w", kind: "worktree" }, NONE);
-    expect(r.input).toEqual({ web: "/input" });
-    expect(resolveRun(base, { id: "w", kind: "worktree" }, NONE).input).toEqual({});
-  });
-});
-
 describe("resolveRun and the shared tier", () => {
   const tiered: WorktreeConfig = {
     ...base,

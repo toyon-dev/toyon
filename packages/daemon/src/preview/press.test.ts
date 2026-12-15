@@ -738,11 +738,11 @@ describe("PressTool", () => {
       expect([...plan.posts, ...ask.posts, ...stopped.posts]).toEqual([]);
     });
 
-    test("a command that names no input path, or is not running, takes none", async () => {
+    test("a command that declares no input path, or is not running, takes none", async () => {
       const none = setup({ tabs: [{ tab: "a" }], still: STILL_AT });
       none.views.noteStill("w1", { width: 1080, height: 2400 });
       expect(await none.tool.call("w1", { do: "click", at: [540, 600] })).toEqual({
-        text: `${PROGRAM}, and its command names no \`input\` path to take a press on its screen. Add \`input\` beside \`still\` in the settings file, or say what you would press.`,
+        text: `${PROGRAM}, and its command declares no \`input\` path to take a press on its screen. Say what you would press.`,
         isError: true,
       });
       // no page of the agent's is put in its place

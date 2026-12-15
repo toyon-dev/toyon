@@ -74,6 +74,7 @@ bun add @toyon-dev/preview-kit
 
 - [Give a still](#a-still-for-the-agent) if the program can draw its screen with no browser.
 - [Take input](#input-from-the-agent) at a path if it gives a still.
+- [Name both paths](#paths-from-the-adapter) in a document. Toyon uses only the paths it names.
 - Draw on a 2D canvas, or redraw a WebGL canvas at least ten times a second. A [picture of the page](preview.md#what-the-picture-leaves-out) leaves out a WebGL canvas that redraws less often.
 - Send a frame only after the page has drawn the ones before it. A slow page then gets fewer frames and no backlog.
 - [Ask whether the preview is hidden](preview.md#when-the-preview-is-hidden), and stop sending frames while it is. Send a frame as soon as it is shown again. Before a picture of a hidden page, Toyon tells the page it is shown.
@@ -120,15 +121,7 @@ In the page:
 
 The agent's [`screenshot`](agents.md#screenshot) tool draws a page of the preview that the agent has to itself. For an adapter that would be a second viewer of one program.
 
-An adapter can give the picture itself. Name a path in the settings file:
-
-```json
-{
-  "run": {
-    "web": { "cmd": "bun preview/server.ts", "still": "/still.png" }
-  }
-}
-```
+An adapter can give the picture itself, at a path it [names in its document](#paths-from-the-adapter) as `still`.
 
 - The path must return a PNG or a JPEG of the program's screen as it is now.
 - At most 5 MB, and 2576 pixels on a side.
@@ -143,15 +136,7 @@ An adapter can give the picture itself. Name a path in the settings file:
 
 The agent's [`press`](agents.md#press) tool clicks, types, presses keys and scrolls on the agent's page of the preview. A command that names a `still` has no such page, so the agent cannot press unless the command takes the input.
 
-An adapter can take the input itself. Name a path in the settings file, beside the still:
-
-```json
-{
-  "run": {
-    "web": { "cmd": "bun preview/server.ts", "still": "/still.png", "input": "/input" }
-  }
-}
-```
+An adapter can take the input itself, at a path it [names in its document](#paths-from-the-adapter) as `input`.
 
 - An `input` needs a `still`. The agent reads a point off the still, and gets the next still as the answer.
 - An adapter built on the [kit](#the-preview-kit) takes input at `/input`.
@@ -188,6 +173,36 @@ Toyon sends three messages:
 
 The agent cannot name an element, right-click, clear a field or hover this way. Those need a page.
 
+## Paths from the adapter
+
+An adapter names its `still` and `input` paths in a JSON document. A project's settings file names neither.
+
+Serve the document at `/.well-known/toyon-adapter.json`:
+
+```json
+{ "toyon": "adapter", "still": "/still.png", "input": "/input" }
+```
+
+The document:
+
+- `"toyon": "adapter"` is required.
+- `still` and `input` are paths on the command, each starting with one `/`. Leave out a path the adapter does not serve.
+- Each path must answer as its section above describes.
+- Answer with status 200 and the content type `application/json`. At most 4096 bytes.
+- Toyon ignores a field it does not know.
+
+What Toyon does with it:
+
+- Toyon asks the command directly, with a `GET`. It waits 3 seconds. A redirect is refused.
+- Toyon asks when the agent first calls `screenshot` or `press` after the command starts. It keeps the answer until the command restarts.
+- A command that does not answer in time is asked again on the next call.
+- An `input` is used only with a `still`.
+- Any other answer names no paths: another status, another content type, no `"toyon": "adapter"`. A dev server that returns its index page for that path is treated as a web page.
+- If `still` or `input` is not a path starting with one `/`, Toyon ignores the whole document.
+- Only the [`preview`](settings.md#keys) command is asked.
+
+Toyon reads the document from version 0.35.0. Version 0.34.0 read the two paths from `still` and `input` in the settings file. Those keys are ignored now.
+
 ## Reloading
 
 How a change reaches the screen is up to the adapter.
@@ -204,7 +219,7 @@ A phone emulator takes seconds to start and gigabytes of disk. Run it as a comma
 ```json
 {
   "run": {
-    "web": { "cmd": "bun preview/server.ts", "from": "copy", "still": "/still.png" },
+    "web": { "cmd": "bun preview/server.ts", "from": "copy" },
     "device": {
       "cmd": "bun preview/device.ts",
       "from": "copy",

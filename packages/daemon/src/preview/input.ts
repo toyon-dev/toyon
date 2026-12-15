@@ -11,11 +11,13 @@
 
 import { keyEventCode, landedEnd, PRESS_DRAG_MS, type PressAct, type Pt, parseKey } from "@toyon/shared";
 import type { McpToolResult } from "../agent/mcp.ts";
-import { oneLine, readStill, type Still, type StillSource } from "./still.ts";
+import { oneLine, readStill, type Still, type StillAt, type StillSource } from "./still.ts";
 import type { Picture } from "./views.ts";
 
 /** where a command's input goes: the same four facts as where its still is read */
 export type InputSource = StillSource;
+/** where a worktree's preview command takes its input: as `StillAt` */
+export type InputAt = StillAt;
 
 /** One message, as the adapter's own page sends it on its socket. `x` and `y` are fractions of
  * the picture from 0 to 1, so they hold whatever size the still was drawn at. */

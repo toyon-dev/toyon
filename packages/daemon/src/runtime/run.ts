@@ -3,18 +3,7 @@
 // record. Pure so the registry's start path, the flip, the tool and the tests share one answer.
 
 import type { TierProc, WorktreeInfo } from "@toyon/shared";
-import {
-  ownedBy,
-  previewProc,
-  remoteOf,
-  runCmd,
-  runInput,
-  runRemotes,
-  runRerun,
-  runStill,
-  runStopMs,
-  runView,
-} from "@toyon/shared";
+import { ownedBy, previewProc, remoteOf, runCmd, runRemotes, runRerun, runStopMs, runView } from "@toyon/shared";
 import { log } from "../core/log.ts";
 import type { WorktreeConfig } from "../repos/config.ts";
 
@@ -38,10 +27,6 @@ export interface ResolvedRun {
   terminal: string[];
   /** the terminal commands Toyon runs again when the files change, in config order */
   rerun: string[];
-  /** proc -> the path it answers at with a picture of its own screen, for the procs that name one */
-  still: Record<string, string>;
-  /** proc -> the path it takes an input message at, for the procs that name one */
-  input: Record<string, string>;
   /** proc -> how long it has to exit between the two signals of a stop, for the ones that asked */
   stopMs: Record<string, number>;
 }
@@ -56,8 +41,6 @@ export const EMPTY_RUN: ResolvedRun = {
   paths: {},
   terminal: [],
   rerun: [],
-  still: {},
-  input: {},
   stopMs: {},
 };
 
@@ -95,14 +78,6 @@ export function resolveRun(
     }
   }
   const borrowed = wt.kind === "main" ? [] : shared.filter((n) => !owned.has(n) && !(n in pointed));
-  const still: Record<string, string> = {};
-  const input: Record<string, string> = {};
-  for (const n of names) {
-    const path = runStill(cfg.run[n]!);
-    if (path !== undefined) still[n] = path;
-    const takes = runInput(cfg.run[n]!);
-    if (takes !== undefined) input[n] = takes;
-  }
   const stopMs: Record<string, number> = {};
   for (const n of names) {
     const ms = runStopMs(cfg.run[n]!);
@@ -117,8 +92,6 @@ export function resolveRun(
     paths,
     terminal,
     rerun: names.filter((n) => runRerun(cfg.run[n]!)),
-    still,
-    input,
     stopMs,
   };
 }

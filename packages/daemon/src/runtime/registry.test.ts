@@ -4,9 +4,15 @@ import { join } from "node:path";
 import { LOGIN_STREAM, type Remote, type RepoInfo, SHELL_STREAM, type WorktreeInfo } from "@toyon/shared";
 import { fakeAgents, fakeFactories } from "../../test/helpers/fakes.ts";
 import { tmpRepo } from "../../test/helpers/tmp-repo.ts";
+import { UploadStore } from "../agent/uploads.ts";
 import { UserError } from "../core/errors.ts";
 import { Hub } from "../core/hub.ts";
 import { StateStore } from "../core/state.ts";
+import { DECLARED_PATH, type Declared, type DeclaredSource, readDeclared } from "../preview/declared.ts";
+import { PageErrorService } from "../preview/errors.ts";
+import { PressTool } from "../preview/press.ts";
+import { ShotTool } from "../preview/shot.ts";
+import { Views } from "../preview/views.ts";
 import { type PortLease, pickFrontPort } from "./ports.ts";
 import { oldestViewed, procUrlEnv, RuntimeRegistry, terminalEnv, worktreeEnv } from "./registry.ts";
 import type { WorktreeProcs } from "./supervisor.ts";
@@ -74,6 +80,8 @@ function make(
     makeFront?: () => never;
     /** real listeners on real ports for the proxy and its forwarded port, in place of the fakes */
     listen?: true;
+    /** what a preview command answers when asked what it serves; nothing, unless a test says */
+    declares?: (src: DeclaredSource) => Promise<Declared | null>;
   } = {},
 ) {
   const t = tmpRepo();
@@ -89,6 +97,8 @@ function make(
   const hub = new Hub();
   const f = fakeFactories();
   const agents = fakeAgents(t.paths.agentsDir);
+  /** every ask of a preview command for what it serves, in order */
+  const declareAsks: DeclaredSource[] = [];
   const registry = new RuntimeRegistry({
     hub,
     state,
@@ -100,12 +110,16 @@ function make(
     shown: opts.shown,
     mainLeads: opts.mainLeads,
     groupAlive: opts.groupAlive ?? (() => false),
+    readDeclared: (src) => {
+      declareAsks.push(src);
+      return opts.declares?.(src) ?? Promise.resolve({});
+    },
     ...(opts.shell ? { shell: opts.shell } : {}),
     ...f.factories,
     ...(opts.makeFront ? { makeFront: opts.makeFront } : {}),
     ...(opts.listen ? { makeProxy: undefined, makeFront: undefined } : {}),
   });
-  return { state, hub, registry, ...f };
+  return { state, hub, registry, declareAsks, uploadsDir: t.paths.uploadsDir, ...f };
 }
 
 describe("worktreeEnv", () => {
@@ -262,65 +276,195 @@ describe("RuntimeRegistry", () => {
     expect(registry.runOf(wt.id)).toBeUndefined();
   });
 
-  describe("the preview command's own still", () => {
-    const stills: RepoInfo = {
-      ...repo,
-      config: { run: { api: { cmd: "true", still: "/api.png" }, web: { cmd: "true", still: "/still.png?scale=2" } } },
+  describe("the still and the input path the preview command declares", () => {
+    const both = async () => ({ still: "/screen.png", input: "/touch" });
+    /** the preview command comes up again as another process, as a restart leaves it */
+    const again = async (m: ReturnType<typeof make>, pid: number) => {
+      m.procs.get(wt.id)!.fate.set("web", { pid });
+      await m.registry.restartProc(wt.id, "web", "restarting: a test asked");
     };
 
-    test("is on the port the preview command answers on", async () => {
-      const { registry } = make({ repo: stills });
-      await registry.start(wt, stills);
-      const port = registry.previewTarget(wt.id)!.port;
-      expect(registry.stillOf(wt.id)).toEqual({
-        name: "web",
-        path: "/still.png?scale=2",
-        url: `http://127.0.0.1:${port}/still.png?scale=2`,
-        port,
-      });
-    });
-
-    test("is down while the command is, and is not looked for on another command", async () => {
-      const { registry } = make({ repo: stills });
-      expect(registry.stillOf(wt.id)).toBeNull();
-      await registry.start(wt, stills);
-      await registry.sleep(wt.id, "test");
-      expect(registry.stillOf(wt.id)).toBe("down");
-      // only `api` names one here, and `api` is not what the preview shows
-      const apiOnly: RepoInfo = { ...repo, config: { run: { api: { cmd: "true", still: "/api.png" }, web: "true" } } };
-      const other = make({ repo: apiOnly });
-      await other.registry.start(wt, apiOnly);
-      expect(other.registry.stillOf(wt.id)).toBeNull();
-    });
-
-    test("is nothing for a command that names none", async () => {
-      const { registry } = make();
+    test("are on the port the preview command answers on, and asked for once for a run of it", async () => {
+      const { registry, declareAsks } = make({ declares: both });
+      expect(await registry.stillOf(wt.id)).toBeNull();
+      expect(await registry.stillOf("nope")).toBeNull();
       await registry.start(wt, repo);
-      expect(registry.stillOf(wt.id)).toBeNull();
-      expect(registry.stillOf("nope")).toBeNull();
-    });
-
-    test("has the command's input path beside it, on the same port and down with it", async () => {
-      const takes: RepoInfo = {
-        ...repo,
-        config: { run: { web: { cmd: "true", still: "/still.png", input: "/input" } } },
-      };
-      const { registry } = make({ repo: takes });
-      expect(registry.inputOf(wt.id)).toBeNull();
-      await registry.start(wt, takes);
+      // nothing is asked until a tool needs the answer
+      expect(declareAsks).toEqual([]);
       const port = registry.previewTarget(wt.id)!.port;
-      expect(registry.inputOf(wt.id)).toEqual({
+      expect(await registry.stillOf(wt.id)).toEqual({
         name: "web",
-        path: "/input",
-        url: `http://127.0.0.1:${port}/input`,
+        path: "/screen.png",
+        url: `http://127.0.0.1:${port}/screen.png`,
         port,
       });
-      await registry.sleep(wt.id, "test");
-      expect(registry.inputOf(wt.id)).toBe("down");
-      // a still alone takes no input
-      const other = make({ repo: stills });
-      await other.registry.start(wt, stills);
-      expect(other.registry.inputOf(wt.id)).toBeNull();
+      expect(await registry.inputOf(wt.id)).toEqual({
+        name: "web",
+        path: "/touch",
+        url: `http://127.0.0.1:${port}/touch`,
+        port,
+      });
+      // the preview command alone, on its own port, and once
+      expect(declareAsks).toEqual([{ name: "web", url: `http://127.0.0.1:${port}${DECLARED_PATH}`, port }]);
+    });
+
+    test("are asked for again when the command restarts", async () => {
+      let serves: Declared = {};
+      const m = make({ declares: async () => serves });
+      await m.registry.start(wt, repo);
+      expect(await m.registry.stillOf(wt.id)).toBeNull();
+      expect(await m.registry.stillOf(wt.id)).toBeNull();
+      expect(m.declareAsks).toHaveLength(1);
+      // the next build of the adapter says more
+      serves = await both();
+      expect(await m.registry.stillOf(wt.id)).toBeNull();
+      await again(m, 4001);
+      expect(await m.registry.stillOf(wt.id)).toMatchObject({ path: "/screen.png" });
+      expect(m.declareAsks).toHaveLength(2);
+    });
+
+    test("an input with no still is no program behind a page, and a still alone takes no input", async () => {
+      const m = make({ declares: async () => ({ input: "/touch" }) });
+      await m.registry.start(wt, repo);
+      expect(await m.registry.stillOf(wt.id)).toBeNull();
+      expect(await m.registry.inputOf(wt.id)).toBeNull();
+      const alone = make({ declares: async () => ({ still: "/still.png?scale=2" }) });
+      await alone.registry.start(wt, repo);
+      expect(await alone.registry.stillOf(wt.id)).toMatchObject({ path: "/still.png?scale=2" });
+      expect(await alone.registry.inputOf(wt.id)).toBeNull();
+    });
+
+    test("stand while the command is down, and through a run that does not answer", async () => {
+      let answers = true;
+      const m = make({ declares: async () => (answers ? both() : null) });
+      await m.registry.start(wt, repo);
+      // never asked, a command that is down is a web page as far as anyone knows
+      await m.registry.sleep(wt.id, "test");
+      expect(await m.registry.stillOf(wt.id)).toBeNull();
+      await m.registry.wake(wt.id);
+      expect(await m.registry.stillOf(wt.id)).toMatchObject({ path: "/screen.png" });
+      // asked while it ran: down, it is still a program behind a page
+      await m.registry.sleep(wt.id, "test");
+      expect(await m.registry.stillOf(wt.id)).toBe("down");
+      expect(await m.registry.inputOf(wt.id)).toBe("down");
+      expect(m.declareAsks).toHaveLength(1);
+      // up again and listening before it can say anything: its last word stands, and it is asked
+      // again by each call until it answers
+      await m.registry.wake(wt.id);
+      answers = false;
+      await again(m, 4002);
+      expect(await m.registry.stillOf(wt.id)).toMatchObject({ path: "/screen.png" });
+      expect(await m.registry.stillOf(wt.id)).toMatchObject({ path: "/screen.png" });
+      expect(m.declareAsks).toHaveLength(3);
+      answers = true;
+      expect(await m.registry.inputOf(wt.id)).toMatchObject({ path: "/touch" });
+      expect(await m.registry.inputOf(wt.id)).toMatchObject({ path: "/touch" });
+      expect(m.declareAsks).toHaveLength(4);
+      // gone with the procs
+      await m.registry.stopProcs(wt.id);
+      expect(await m.registry.stillOf(wt.id)).toBeNull();
+    });
+
+    describe("against a stand-in server", () => {
+      /** a PNG as far as its header, which carries the size */
+      const png = (width: number, height: number) => {
+        const head = Buffer.alloc(33);
+        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(head);
+        head.writeUInt32BE(13, 8);
+        head.write("IHDR", 12, "latin1");
+        head.writeUInt32BE(width, 16);
+        head.writeUInt32BE(height, 20);
+        return head;
+      };
+      const servers: Array<{ stop: (force: boolean) => unknown }> = [];
+      afterEach(() => {
+        for (const s of servers.splice(0)) s.stop(true);
+      });
+
+      /** The registry with the real ask, its preview command answering on a server here, and the
+       * two tools reading the registry as the daemon wires them. No tab is open. */
+      async function wired(fetch: (req: Request) => Response | Promise<Response>) {
+        const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch });
+        servers.push(server);
+        const m = make({ declares: (src) => readDeclared(src) });
+        await m.registry.start(wt, repo);
+        m.procs.get(wt.id)!.fate.set("web", { pid: 4003, boundPort: server.port });
+        await m.registry.restartProc(wt.id, "web", "restarting: a test asked");
+        const views = new Views();
+        const errors = new PageErrorService({ hub: m.hub, known: () => true });
+        const shots = new ShotTool({
+          hub: m.hub,
+          known: () => true,
+          uploads: new UploadStore(m.uploadsDir),
+          still: (id) => m.registry.stillOf(id),
+          views,
+          errors,
+        });
+        const press = new PressTool({
+          hub: m.hub,
+          standing: () => ({ mode: "sandbox", remotes: [] }),
+          turning: () => true,
+          shots,
+          views,
+          errors,
+          input: (id) => m.registry.inputOf(id),
+          still: (id) => m.registry.stillOf(id),
+          screen: { sleep: async () => {} },
+        });
+        return { ...m, shots, press, port: server.port };
+      }
+
+      /** an adapter: it says what it serves, gives its still, takes input, and serves a page */
+      function adapter(posted: unknown[]) {
+        return async (req: Request): Promise<Response> => {
+          const { pathname } = new URL(req.url);
+          if (pathname === DECLARED_PATH) {
+            return Response.json({ toyon: "adapter", still: "/screen.png", input: "/touch" });
+          }
+          if (pathname === "/screen.png") {
+            return new Response(new Uint8Array(png(160, 144)), {
+              headers: { "content-type": "image/png", "x-toyon-note": `served at ${pathname}` },
+            });
+          }
+          if (req.method === "POST") {
+            posted.push([pathname, await req.json()]);
+            return new Response(null, { status: 204 });
+          }
+          return new Response("<!doctype html><canvas></canvas>", { headers: { "content-type": "text/html" } });
+        };
+      }
+
+      test("a command that declares both paths gives its still and takes a press", async () => {
+        const posted: unknown[] = [];
+        const { shots, press } = await wired(adapter(posted));
+        const shot = await shots.call(wt.id, {});
+        expect(shot.isError).toBeUndefined();
+        expect(shot.text).toBe(
+          "This preview is a program behind a page, which has no page of yours, so this is `web`'s own still (/screen.png), 160 by 144 pixels: the program's screen, without the page around it. `web` says of it: \"served at /screen.png\".",
+        );
+        expect(shot.images).toHaveLength(1);
+        const pressed = await press.call(wt.id, { do: "click", at: [80, 72] });
+        expect(pressed.isError).toBeUndefined();
+        expect(pressed.text).toContain("so this went to `web`'s own screen (/touch): tapped at 80, 72.");
+        expect(posted).toEqual([
+          ["/touch", { t: "touch", phase: "start", id: 0, x: 0.5, y: 0.5 }],
+          ["/touch", { t: "touch", phase: "end", id: 0, x: 0.5, y: 0.5 }],
+        ]);
+      });
+
+      test("a dev server that answers every path with its page, or with JSON of its own, is a web page as before", async () => {
+        const index = () => new Response("<!doctype html><div id=root>", { headers: { "content-type": "text/html" } });
+        // what an API might say at any path: JSON, and a still of its own that nobody declared
+        const api = () => Response.json({ still: "/screen.png", input: "/touch", status: "ok" });
+        for (const fetch of [index, api]) {
+          const { shots, press, registry } = await wired(fetch);
+          expect(await registry.stillOf(wt.id)).toBeNull();
+          const shot = await shots.call(wt.id, {});
+          expect(shot.isError).toBe(true);
+          expect(shot.text).toStartWith("Toyon is not open in any browser tab");
+          expect((await press.call(wt.id, { do: "key", key: "Enter" })).text).toStartWith("You have no page up");
+        }
+      });
     });
   });
 
@@ -1183,10 +1327,6 @@ describe("RuntimeRegistry sleep and wake", () => {
     });
 
     test("nine copies over eight ports: the ninth's commands run, restart answers and its still is there", async () => {
-      const stills: RepoInfo = {
-        ...repo,
-        config: { run: { api: "true", web: { cmd: "true", still: "/still.png", input: "/input" } } },
-      };
       const nine = Array.from({ length: 9 }, (_, i) => ({
         ...wt,
         id: `n${i + 1}`,
@@ -1195,9 +1335,13 @@ describe("RuntimeRegistry sleep and wake", () => {
         title: `n${i + 1}`,
       }));
       const ports = fewPorts(8);
-      const { registry, procs } = make({ worktrees: nine, ports, repo: stills });
+      const { registry, procs } = make({
+        worktrees: nine,
+        ports,
+        declares: async () => ({ still: "/still.png", input: "/input" }),
+      });
       for (const w of nine) {
-        await registry.start(w, stills);
+        await registry.start(w, repo);
         // each is mid-turn, as nine agents at work are
         registry.hold(w.id, "turn");
       }
@@ -1207,13 +1351,13 @@ describe("RuntimeRegistry sleep and wake", () => {
       expect(await registry.restartProc(ninth.id, "web", "restarting: the agent asked (new build)")).toBe("restarted");
       expect(procs.get(ninth.id)!.restarts).toEqual(["web"]);
       const port = registry.previewTarget(ninth.id)!.port;
-      expect(registry.stillOf(ninth.id)).toEqual({
+      expect(await registry.stillOf(ninth.id)).toEqual({
         name: "web",
         path: "/still.png",
         url: `http://127.0.0.1:${port}/still.png`,
         port,
       });
-      expect(registry.inputOf(ninth.id)).toMatchObject({ name: "web", path: "/input", port });
+      expect(await registry.inputOf(ninth.id)).toMatchObject({ name: "web", path: "/input", port });
       // asleep, a restart wakes it whatever the ports
       await registry.sleep(ninth.id, "short of memory");
       expect(await registry.restartProc(ninth.id, "web", "why")).toBe("woke");

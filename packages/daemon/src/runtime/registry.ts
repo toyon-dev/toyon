@@ -58,6 +58,7 @@ import type { Machine } from "../core/machine.ts";
 import type { Paths } from "../core/paths.ts";
 import type { PreviewGate } from "../core/remote.ts";
 import type { GroupEntry, StateStore } from "../core/state.ts";
+import { DECLARED_PATH, type Declared, readDeclared } from "../preview/declared.ts";
 import type { InputSource } from "../preview/input.ts";
 import type { StillSource } from "../preview/still.ts";
 import { configFor, settingsLines, type WorktreeConfig } from "../repos/config.ts";
@@ -93,6 +94,11 @@ export interface Runtime {
    * siblings did not start with. Gone with the procs. */
   cfg: WorktreeConfig | null;
   run: ResolvedRun | null;
+  /** What the preview command said it serves for the agent (preview/declared.ts), and which run
+   * of it was asked: a command is asked once each time it comes up, when a tool first needs the
+   * answer. Kept while the command is down, so a program behind a page still reads as one. Gone
+   * with the procs. */
+  declared: { name: string; run: string; paths: Promise<Declared | null> } | null;
   /** the worktree's own settings file, watched while its procs run; main's is the repo's watcher */
   configWatch: (() => void) | null;
   /** a stop of the procs whose kills are still out. `procs` is null from the stop's first line,
@@ -207,6 +213,8 @@ export interface RuntimeDeps {
     onProcess: () => void,
   ) => AgentAdapter;
   makeProcs?: (wt: WorktreeInfo, deps: RuntimeDeps) => WorktreeProcs;
+  /** the ask of a preview command for what it serves; the real one when absent */
+  readDeclared?: typeof readDeclared;
   makeForward?: (opts: ForwardOpts) => ProcForwarder;
   makeProxy?: (
     wt: WorktreeInfo,
@@ -546,6 +554,9 @@ function targetOf(st: ProcState | undefined): ForwardTarget | null {
   if (st?.status !== "running" || st.view === "terminal") return null;
   return { port: st.boundPort ?? st.port, host: st.host ?? "127.0.0.1" };
 }
+
+/** a target's host as a URL writes it */
+const hostOf = (target: ForwardTarget): string => (target.host.includes(":") ? `[${target.host}]` : target.host);
 
 /** the terminal command a run's centre shows, with whether Toyon runs it again; null for a page
  * or a run with nothing in it */
@@ -939,6 +950,7 @@ export class RuntimeRegistry {
       previewName: undefined,
       cfg: null,
       run: null,
+      declared: null,
       configWatch: null,
       halt: null,
       forwards: new Map(),
@@ -1495,6 +1507,7 @@ export class RuntimeRegistry {
     rt.proxy = null;
     rt.cfg = null;
     rt.run = null;
+    rt.declared = null;
     rt.configWatch?.();
     rt.configWatch = null;
     rt.pointed.clear();
@@ -1711,28 +1724,59 @@ export class RuntimeRegistry {
     return { proc: rt.previewName, view: rt.run.terminal.includes(rt.previewName) ? "terminal" : "page" };
   }
 
-  /** Where the preview command's own still is, for a picture no tab can draw: null when the
-   * command names none, `down` when it names one and is not answering on its port (asleep,
-   * starting, crashed). Only the preview's: it is the command whose page the picture stands for. */
-  stillOf(id: string): StillSource | "down" | null {
+  /** Where the preview command's own still is: null when the command declares none, `down` when
+   * it declares one and is not answering on its port (asleep, starting, crashed). Only the
+   * preview's: it is the command whose page the picture stands for. */
+  stillOf(id: string): Promise<StillSource | "down" | null> {
     return this.ownPath(id, "still");
   }
 
-  /** Where the preview command takes input for its own program, for a press no tab can make: as
-   * `stillOf`, and of the same command, whose screen the point was read off. */
-  inputOf(id: string): InputSource | "down" | null {
+  /** Where the preview command takes input for its own program: as `stillOf`, and of the same
+   * command, whose screen the point was read off. Null for a command with no still, since a
+   * press there is made on a page. */
+  inputOf(id: string): Promise<InputSource | "down" | null> {
     return this.ownPath(id, "input");
   }
 
-  private ownPath(id: string, which: "still" | "input"): StillSource | "down" | null {
+  private async ownPath(id: string, which: "still" | "input"): Promise<StillSource | "down" | null> {
     const rt = this.runtimes.get(id);
     const name = rt?.previewName;
-    const path = name === undefined ? undefined : rt?.run?.[which][name];
-    if (!rt || name === undefined || path === undefined) return null;
-    const target = targetOf(rt.procs?.states().find((p) => p.name === name));
+    if (!rt || name === undefined) return null;
+    const st = rt.procs?.states().find((p) => p.name === name);
+    const declared = await this.declaredBy(rt, name, st);
+    const path = declared[which];
+    if (declared.still === undefined || path === undefined) return null;
+    const target = targetOf(st);
     if (!target) return "down";
-    const host = target.host.includes(":") ? `[${target.host}]` : target.host;
-    return { name, path, url: `http://${host}:${target.port}${path}`, port: target.port };
+    return { name, path, url: `http://${hostOf(target)}:${target.port}${path}`, port: target.port };
+  }
+
+  /** What the preview command declares, asked of the run that is answering now and kept for as
+   * long as that run is up. A command that is down is not asked: what its last run said stands,
+   * so the answer is that a program behind a page is down and not that it is a web page. The same
+   * holds for a run that does not answer, which is asked again by the next call: a command that
+   * builds first may be listening before it can say anything. */
+  private async declaredBy(rt: Runtime, name: string, st: ProcState | undefined): Promise<Declared> {
+    const had = rt.declared?.name === name ? rt.declared : null;
+    const target = targetOf(st);
+    if (!st || !target) return (await had?.paths) ?? {};
+    // a restart is a new process, and may be a new build of the adapter
+    const run = `${st.pid ?? ""}:${target.port}`;
+    if (had?.run === run) return (await had.paths) ?? {};
+    const asked = {
+      name,
+      run,
+      paths: (this.deps.readDeclared ?? readDeclared)({
+        name,
+        url: `http://${hostOf(target)}:${target.port}${DECLARED_PATH}`,
+        port: target.port,
+      }),
+    };
+    rt.declared = asked;
+    const paths = await asked.paths;
+    if (paths !== null) return paths;
+    if (rt.declared === asked) rt.declared = had;
+    return (await had?.paths) ?? {};
   }
 
   /** the terminal commands the worktree runs that Toyon runs again when the files change, as

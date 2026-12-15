@@ -68,45 +68,6 @@ describe("toyonConfigSchema", () => {
     expect(toyonConfigSchema.safeParse({ run: { web: { cmd: "vite", view: "window" } } }).success).toBe(false);
   });
 
-  test("a still is a path on the command's own port", () => {
-    const ok = (still: unknown) => toyonConfigSchema.safeParse({ run: { web: { cmd: "bun p.ts", still } } }).success;
-    expect(ok("/still.png")).toBe(true);
-    expect(ok("/frames/last.jpg?scale=2")).toBe(true);
-    // another host, however it is spelled, and nothing a browser would read as one
-    expect(ok("//elsewhere.example/still.png")).toBe(false);
-    expect(ok("/\\elsewhere.example/still.png")).toBe(false);
-    expect(ok("http://elsewhere.example/still.png")).toBe(false);
-    expect(ok("still.png")).toBe(false);
-    expect(ok("/a still.png")).toBe(false);
-    expect(ok(`/${"x".repeat(2000)}`)).toBe(false);
-    const r = toyonConfigSchema.safeParse({
-      run: { web: "vite", cli: { cmd: "cargo run", view: "terminal", still: "/still.png" } },
-    });
-    expect(r.success ? null : issueReason(r.error, "invalid")).toBe(
-      'run.cli: "cli" is a terminal command and has a still; it serves nothing',
-    );
-  });
-
-  test("an input is a path on the command's own port, beside a still", () => {
-    const why = (web: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
-      const r = toyonConfigSchema.safeParse({ run: { web: { cmd: "bun p.ts", ...web }, ...extra } });
-      return r.success ? null : issueReason(r.error, "invalid");
-    };
-    expect(why({ still: "/still.png", input: "/input" })).toBeNull();
-    expect(why({ still: "/still.png", input: "/device/input?from=toyon" })).toBeNull();
-    // another host, however it is spelled
-    expect(why({ still: "/still.png", input: "//elsewhere.example/input" })).not.toBeNull();
-    expect(why({ still: "/still.png", input: "http://elsewhere.example/input" })).not.toBeNull();
-    expect(why({ still: "/still.png", input: "input" })).not.toBeNull();
-    // the point is read off the still, and the still after it is the answer
-    expect(why({ input: "/input" })).toBe(
-      'run.web: "web" has an input and no still; a press there is read off its still',
-    );
-    expect(why({}, { cli: { cmd: "cargo run", view: "terminal", input: "/input" } })).toBe(
-      'run.cli: "cli" is a terminal command and has an input; it serves nothing',
-    );
-  });
-
   test("a command's stopTimeout is a duration from 1s to 30s", () => {
     const why = (stopTimeout: unknown) => {
       const r = toyonConfigSchema.safeParse({ run: { emulator: { cmd: "./emulator.sh", stopTimeout } } });

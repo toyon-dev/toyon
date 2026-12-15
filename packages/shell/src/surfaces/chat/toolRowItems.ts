@@ -37,13 +37,18 @@ const TIPS: Record<EditorView, string> = {
  *
  * A page the agent offered with its `show` tool is the one reading of another kind: the row's
  * button sends the person's own preview there. Nothing moved it when the call was made, since the
- * preview is theirs, so this press is the whole of what the tool does. */
+ * preview is theirs, so this press is the whole of what the tool does.
+ *
+ * `picture` shows the picture the row's calls came back with at the window's size, where they came
+ * back with one. It is the reading of a row that names no file (a screenshot, a press): a read of
+ * a picture in the worktree names its file, and that row opens the file as any read does. */
 export function toolRowOpens(
   tools: ToolItem[],
   roots: string[],
   wt: { id: string } | null,
   deps: Deps,
   page?: string,
+  picture?: () => void,
 ): ToolRowOpen[] {
   const head = tools[0];
   if (!head || !wt) return [];
@@ -58,7 +63,7 @@ export function toolRowOpens(
     ];
   }
   const rel = relPath(page || callPath(head), roots);
-  if (!rel) return [];
+  if (!rel) return picture ? [{ label: "open full size", tip: "Open full size", open: picture }] : [];
   if (rel.startsWith("/")) {
     return [{ label: "open", tip: TIPS.file, open: () => openByPath(deps, wt.id, { href: rel, path: rel }) }];
   }
@@ -78,8 +83,8 @@ export function toolRowOpens(
 export const toolRowOpen = (...args: Parameters<typeof toolRowOpens>): ToolRowOpen | null =>
   toolRowOpens(...args)[0] ?? null;
 
-/** what a tool row in the transcript offers: the file it named, in the editor pane and in Finder;
- * what it said it was doing, what it ran and what came back, as text; and the fold. The pane and
+/** what a tool row in the transcript offers: the file it named, in the editor pane and in Finder,
+ * or the picture it came back with where it named none; what it said it was doing, what it ran and what came back, as text; and the fold. The pane and
  * the fold are different verbs: the fold shows the row's own receipt inline, the pane shows the
  * whole file below the preview. A call on a file outside the worktree (a mock under /tmp) is
  * opened by its place on the daemon's disk, read rendered as any file is, and revealed the same
@@ -94,6 +99,8 @@ export function toolRowItems(
   href?: string | null,
   /** the file the row stands for where its call named none (toolRowOpens) */
   page?: string,
+  /** shows the picture the row's calls came back with (toolRowOpens) */
+  picture?: () => void,
 ): MenuEntry[] {
   const { sock } = deps;
   const head = tools[0];
@@ -101,8 +108,8 @@ export function toolRowItems(
   const link: MenuItem[] = href ? linkItems(href) : [];
   const open: MenuItem[] = [];
   const rel = relPath(page || callPath(head), roots);
-  const opens = toolRowOpens(tools, roots, wt, deps, page).map((o) => ({
-    id: o.label.replace(" ", "-"),
+  const opens = toolRowOpens(tools, roots, wt, deps, page, picture).map((o) => ({
+    id: o.label.replaceAll(" ", "-"),
     label: o.label,
     onClick: o.open,
   }));
@@ -113,6 +120,8 @@ export function toolRowItems(
     );
   } else if (rel.startsWith("/")) {
     open.push(...opens, ...revealItems(() => sock?.send({ t: "reveal-path", path: rel }), daemonHost(sock)));
+  } else if (picture) {
+    open.push(...opens);
   }
   const copies: MenuItem[] = [];
   // the path as the call named it, which is where the file is on disk: what a file's own menu

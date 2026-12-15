@@ -21,7 +21,8 @@ import { openSource } from "../../state/openSource.ts";
 import { type ChatItem, localOf, worktreeById } from "../../state/store.ts";
 import { Button, IconButton } from "../../ui/Button.tsx";
 import { cx } from "../../ui/cx.ts";
-import { FullAttachment, FullPicture } from "../../ui/FullAttachment.tsx";
+import { FullAttachment, type FullNav, FullPicture } from "../../ui/FullAttachment.tsx";
+import { stepIndex } from "../../ui/fullNav.ts";
 import { useLiveHtml, useOnChange, useReveal, useSecondsSince, useTail } from "../../ui/hooks.ts";
 import { Icon } from "../../ui/Icon.tsx";
 import { openOut } from "../../ui/links.ts";
@@ -349,26 +350,72 @@ function ToolOut({
   );
 }
 
-/** a picture the call returned, at the band's width, where a read of a text file prints its lines.
- * It is the receipt for a read of a screenshot, which has nothing to say in words; a press opens it
- * at the window's size, as a sent image chip does. The file is the daemon's copy, so a picture the
- * agent took under /tmp is here whatever became of the original.
- *
- * `mark` is where a press landed in the picture taken after it, as shares of the picture across
- * and down: a ring is drawn on it there, at this size and at the window's, so the row shows what
- * was pressed and not only what came of it. */
-function ToolPicture({ image, worktreeId, mark }: { image: ToolImage; worktreeId: string; mark?: Pt | null }) {
-  const src = useUrls().attachment(worktreeId, image.file);
-  const kept = { worktreeId, file: image.file, sock: useSock() };
-  const [full, setFull] = useState(false);
-  const cm = useContextMenu("chat");
-  const ring = mark && (
+/** where a press landed in the picture taken after it, as shares of the picture across and down
+ * (chat.css, .tool-mark) */
+function PressRing({ mark }: { mark: Pt }) {
+  return (
     <span
       className="tool-mark"
       aria-hidden="true"
       style={{ "--mark-x": `${mark[0] * 100}%`, "--mark-y": `${mark[1] * 100}%` } as CSSProperties}
     />
   );
+}
+
+/** a picture a row's calls returned, and where the press that took it landed */
+type RowPicture = { image: ToolImage; mark: Pt | null };
+
+/** the pictures a row's calls came back with, in the order the open row draws them. A press says
+ * where it landed in the picture it came back with (pressedLine). */
+function rowPictures(tools: ToolItem[]): RowPicture[] {
+  return tools.flatMap((t) => {
+    const mark = t.name === PRESS_TOOL ? pressedAt(t.output ?? "") : null;
+    return (t.images ?? []).map((image) => ({ image, mark }));
+  });
+}
+
+/** a call's picture at the window's size, its press marked on it. `nav` is the way along the
+ * row's other pictures, for a view opened from the row's line. */
+function ToolPictureFull({
+  picture,
+  worktreeId,
+  nav,
+  onClose,
+}: {
+  picture: RowPicture;
+  worktreeId: string;
+  nav?: FullNav;
+  onClose: () => void;
+}) {
+  const { image, mark } = picture;
+  const src = useUrls().attachment(worktreeId, image.file);
+  const kept = { worktreeId, file: image.file, sock: useSock() };
+  return (
+    <FullAttachment owner="chat" onClose={onClose} nav={nav} menu={() => imageItems(src, {}, kept)}>
+      {mark ? (
+        <FullPicture>
+          <img src={src} alt={image.file} />
+          <PressRing mark={mark} />
+        </FullPicture>
+      ) : (
+        <img src={src} alt={image.file} />
+      )}
+    </FullAttachment>
+  );
+}
+
+/** a picture the call returned, at the band's width, where a read of a text file prints its lines.
+ * It is the receipt for a read of a screenshot, which has nothing to say in words; a press opens it
+ * at the window's size, as a sent image chip does. The file is the daemon's copy, so a picture the
+ * agent took under /tmp is here whatever became of the original.
+ *
+ * `mark` is where a press landed in the picture taken after it: a ring is drawn on it there, at
+ * this size and at the window's, so the row shows what was pressed and not only what came of it. */
+function ToolPicture({ image, worktreeId, mark }: { image: ToolImage; worktreeId: string; mark?: Pt | null }) {
+  const src = useUrls().attachment(worktreeId, image.file);
+  const kept = { worktreeId, file: image.file, sock: useSock() };
+  const [full, setFull] = useState(false);
+  const cm = useContextMenu("chat");
   return (
     <>
       <button
@@ -380,49 +427,16 @@ function ToolPicture({ image, worktreeId, mark }: { image: ToolImage; worktreeId
         {...cm.contextMenu(() => imageItems(src, { open: () => setFull(true) }, kept))}
       >
         <img src={src} alt={image.file} />
-        {ring}
+        {mark && <PressRing mark={mark} />}
       </button>
       {full && (
-        <FullAttachment owner="chat" onClose={() => setFull(false)} menu={() => imageItems(src, {}, kept)}>
-          {ring ? (
-            <FullPicture>
-              <img src={src} alt={image.file} />
-              {ring}
-            </FullPicture>
-          ) : (
-            <img src={src} alt={image.file} />
-          )}
-        </FullAttachment>
+        <ToolPictureFull
+          picture={{ image, mark: mark ?? null }}
+          worktreeId={worktreeId}
+          onClose={() => setFull(false)}
+        />
       )}
     </>
-  );
-}
-
-/** The pictures a row's calls returned, small, under the closed row's line (Fold's `still`): what
- * the agent saw or pressed, read down a turn without opening each row. The body that draws them at
- * the band's width mounts only once a row has been opened, so without this a closed row of the
- * screenshot tool is a sentence about a picture. A press says where it landed (`pressedAt`), and
- * its still is marked there. Nothing here is a control: the stills are part of the line, and a
- * press on one opens the row, where the picture is. The browser fetches one when its row nears the
- * view, since a long chat holds many. */
-function ToolStills({ tools, worktreeId }: { tools: ToolItem[]; worktreeId: string }) {
-  const urls = useUrls();
-  return (
-    <span className="tool-stills">
-      {tools.flatMap((t) => {
-        const mark = t.name === PRESS_TOOL ? pressedAt(t.output ?? "") : null;
-        // shares, not lengths: the still's own rules turn them into a place and into a scroll
-        const at = mark ? ({ "--at-x": mark[0], "--at-y": mark[1] } as CSSProperties) : undefined;
-        return (t.images ?? []).map((img) => (
-          <span key={`${t.id}:${img.file}`} className="tool-still">
-            <span className="tool-still-page" style={at}>
-              <img src={urls.attachment(worktreeId, img.file)} alt="" loading="lazy" decoding="async" />
-              {mark && <span className="tool-still-mark" />}
-            </span>
-          </span>
-        ));
-      })}
-    </span>
   );
 }
 
@@ -517,7 +531,6 @@ function Fold({
   growing,
   label,
   summary,
-  still,
   menu,
   children,
 }: {
@@ -533,10 +546,6 @@ function Fold({
   growing?: boolean;
   label: string;
   summary: ReactNode;
-  /** what the line shows of its body while the row is closed, where it shows any (ToolStills).
-   * It is inside the summary because the body is not on the page until the row has been opened,
-   * and it goes when the row opens, where the body says the same thing at full size. */
-  still?: ReactNode;
   /** what a right-click on the row offers; told whether the row is open, and how to fold it, or
    * that there is nothing to fold, and the element under the pointer, for a body whose markup
    * holds things of its own (a fenced block in a thought) */
@@ -617,7 +626,6 @@ function Fold({
         }}
       >
         {summary}
-        {!open && still}
       </summary>
       <div className="tool-body" ref={body}>
         {open || opened ? children : null}
@@ -948,11 +956,6 @@ export const ToolRow = memo(
       tools.every(
         (t) => !toolLabel(t, roots).command && toolBlocks(t, t.output ?? "").length === 0 && !t.images?.length,
       );
-    // a call that came back with a picture shows it small on the closed row
-    const still =
-      worktreeId && tools.some((t) => t.images?.length) ? (
-        <ToolStills tools={tools} worktreeId={worktreeId} />
-      ) : undefined;
     const calls = run ? runCalls(run) : 0;
     const clean = ranClean(tools);
     // a row held open for a wakeup the agent booked says when it is back, not that it is running
@@ -989,153 +992,182 @@ export const ToolRow = memo(
     // the file the row names, opened in the pane: the first thing its menu offers, as a control on
     // the line. Not until the call has returned: a write's file is not on disk before that, and a
     // press on it answered "does not exist" for a file the row was plainly making.
+    // The pictures the row's calls came back with. A row that names no file opens the first from
+    // its line, at the window's size, and the arrows walk the rest: the body that draws them is
+    // not on the page until the row has been opened, and the view is the same one a press on a
+    // picture there brings up.
+    const pictures = useMemo(() => (worktreeId ? rowPictures(tools) : []), [tools, worktreeId]);
+    const [shownAt, setShownAt] = useState<number | null>(null);
+    const showPicture = pictures.length > 0 ? () => setShownAt(0) : undefined;
     const where = streaming
       ? null
       : (() => {
           const w = worktreeById(store.getState(), worktreeId);
           const deps = { sock, dispatch: store.dispatch };
-          return toolRowOpen(tools, roots ?? [], w ? { id: w.worktree.id } : null, deps, page);
+          return toolRowOpen(tools, roots ?? [], w ? { id: w.worktree.id } : null, deps, page, showPicture);
         })();
+    const shown = shownAt === null ? undefined : pictures[shownAt];
     return (
-      <Fold
-        className={cx(
-          "tool-row",
-          tools.some((t) => t.isError) && "error",
-          head.parentToolId && "nested",
-          run && "spawn",
-          waits && "queued",
-        )}
-        state={rowState({ cursor: marked })}
-        auto={auto}
-        leaf={leaf}
-        growing={running}
-        label={run && count ? `${what}, ${count}` : tools.length > 1 ? `${what}, ${tools.length} calls` : what}
-        still={still}
-        menu={(fold, target) => {
-          const w = worktreeById(store.getState(), worktreeId);
-          const wt = w ? { id: w.worktree.id } : null;
-          // an address the output printed, under the pointer: the row has no checkout root to
-          // read a file link against, and its output links out alone
-          const link = chatLink(target, null);
-          const href = link?.kind === "out" ? link.href : null;
-          return toolRowItems(tools, roots ?? [], wt, { sock, dispatch: store.dispatch }, fold, href, page);
-        }}
-        summary={
-          <>
-            {/* the kind says "think", which is the nearest word ACP has for a call that starts
+      <>
+        <Fold
+          className={cx(
+            "tool-row",
+            tools.some((t) => t.isError) && "error",
+            head.parentToolId && "nested",
+            run && "spawn",
+            waits && "queued",
+          )}
+          state={rowState({ cursor: marked })}
+          auto={auto}
+          leaf={leaf}
+          growing={running}
+          label={run && count ? `${what}, ${count}` : tools.length > 1 ? `${what}, ${tools.length} calls` : what}
+          menu={(fold, target) => {
+            const w = worktreeById(store.getState(), worktreeId);
+            const wt = w ? { id: w.worktree.id } : null;
+            // an address the output printed, under the pointer: the row has no checkout root to
+            // read a file link against, and its output links out alone
+            const link = chatLink(target, null);
+            const href = link?.kind === "out" ? link.href : null;
+            const deps = { sock, dispatch: store.dispatch };
+            return toolRowItems(tools, roots ?? [], wt, deps, fold, href, page, showPicture);
+          }}
+          summary={
+            <>
+              {/* the kind says "think", which is the nearest word ACP has for a call that starts
                 another agent, and the bulb is a thought's glyph: this row is an errand, not a thought */}
-            <Icon name={run ? "spawn" : icon} className="tool-icon" />
-            {/* one shine to a line: each span sweeps on its own width, so a name and a hint both lit
+              <Icon name={run ? "spawn" : icon} className="tool-icon" />
+              {/* one shine to a line: each span sweeps on its own width, so a name and a hint both lit
                 are two bands out of step. The hint is what the call is doing, so the name shines
                 only where it is the whole line. */}
-            {name && <span className={cx("tool-name", running && !hint && "live-text")}>{name}</span>}
-            {/* while the input streams the hint slot holds the mark, and the phrase is its tip: on
+              {name && <span className={cx("tool-name", running && !hint && "live-text")}>{name}</span>}
+              {/* while the input streams the hint slot holds the mark, and the phrase is its tip: on
                 the line it was replaced by the command a beat later, two lines of text for one
                 event, but an edit sits here for the whole replacement, and a mark alone for ten
                 seconds read as a stalled tool, so the phrase is there for whoever comes to ask.
                 It still names the row for the fold's label. */}
-            {writing && !said ? (
-              <span className="tool-writing" data-tip={hint}>
-                <Spinner />
-              </span>
-            ) : (
-              hint && (
-                <LiveHint live={running}>
-                  {to ? (
-                    <>
-                      {peerLead(to)} <WorktreeChip id={to.id} title={to.title} />
-                      {to.project ? ` in ${to.project}` : ""}
-                      {peerTail(to)}
-                    </>
-                  ) : (
-                    hint
-                  )}
-                </LiveHint>
-              )
-            )}
-            {status && <span className="tool-status">{status}</span>}
-            {tools.some((t) => t.reviewed) && (
-              <span
-                className="tool-status"
-                data-tip="Ran outside the sandbox. A reviewer model read the command first."
-              >
-                reviewed
-              </span>
-            )}
-            {/* the row is faint and still (chat.css), and the word says what the faintness means */}
-            {waits && <span className="tool-status">queued</span>}
-            {/* the mark is drawn, so the fold's label carries the word for it */}
-            {clean && <Icon name="check" className="tool-done" />}
-            {age >= QUIET_AFTER && (
-              <span className={cx("tool-age", inner >= 0 && "tool-age-folded")}>{elapsed(age)}</span>
-            )}
-            {count && <span className="tool-count">{count}</span>}
-            {/* the tip is the phrase the line does not already say */}
-            {said && (
-              <span className="tool-writing" data-tip={briefed ? writing : undefined}>
-                <Spinner />
-              </span>
-            )}
-            {stoppable && (
-              <IconButton
-                icon="stop"
-                className="tool-stop"
-                label={
-                  op
-                    ? `Stop ${SHIP_THE[op]}: this step is killed, and what it printed so far stays`
-                    : background
-                      ? "Kill what the command left running; what it printed so far stays"
-                      : "Kill the command and everything it started; what it printed so far stays"
-                }
-                onClick={(e) => {
-                  // the press is the button's, not the summary's: a click on the line opens the row
-                  e.preventDefault();
-                  e.stopPropagation();
-                  sock?.send({ t: "exec-stop", ...stoppable });
-                }}
-              />
-            )}
-            {where && (
-              <IconButton
-                icon="eye"
-                className="tool-open"
-                label={where.tip}
-                onClick={(e) => {
-                  // the press is the button's, not the summary's: a click on the line folds the row
-                  e.preventDefault();
-                  e.stopPropagation();
-                  where.open();
-                }}
-              />
-            )}
-          </>
-        }
-      >
-        {run && run.length > 0 && (
-          <div className="spawn-run">
-            {run.map((e, i) => (
-              <ToolRow
-                key={e.at}
-                tools={e.tools}
-                next={e.next}
-                since={i === inner ? since : undefined}
-                queued={waiting?.has(i)}
-                roots={roots}
-                worktreeId={worktreeId}
-              />
-            ))}
-          </div>
-        )}
-        {/* a spawn's own output is the subagent's narration and then its report: it comes last,
+              {writing && !said ? (
+                <span className="tool-writing" data-tip={hint}>
+                  <Spinner />
+                </span>
+              ) : (
+                hint && (
+                  <LiveHint live={running}>
+                    {to ? (
+                      <>
+                        {peerLead(to)} <WorktreeChip id={to.id} title={to.title} />
+                        {to.project ? ` in ${to.project}` : ""}
+                        {peerTail(to)}
+                      </>
+                    ) : (
+                      hint
+                    )}
+                  </LiveHint>
+                )
+              )}
+              {status && <span className="tool-status">{status}</span>}
+              {tools.some((t) => t.reviewed) && (
+                <span
+                  className="tool-status"
+                  data-tip="Ran outside the sandbox. A reviewer model read the command first."
+                >
+                  reviewed
+                </span>
+              )}
+              {/* the row is faint and still (chat.css), and the word says what the faintness means */}
+              {waits && <span className="tool-status">queued</span>}
+              {/* the mark is drawn, so the fold's label carries the word for it */}
+              {clean && <Icon name="check" className="tool-done" />}
+              {age >= QUIET_AFTER && (
+                <span className={cx("tool-age", inner >= 0 && "tool-age-folded")}>{elapsed(age)}</span>
+              )}
+              {count && <span className="tool-count">{count}</span>}
+              {/* the tip is the phrase the line does not already say */}
+              {said && (
+                <span className="tool-writing" data-tip={briefed ? writing : undefined}>
+                  <Spinner />
+                </span>
+              )}
+              {stoppable && (
+                <IconButton
+                  icon="stop"
+                  className="tool-stop"
+                  label={
+                    op
+                      ? `Stop ${SHIP_THE[op]}: this step is killed, and what it printed so far stays`
+                      : background
+                        ? "Kill what the command left running; what it printed so far stays"
+                        : "Kill the command and everything it started; what it printed so far stays"
+                  }
+                  onClick={(e) => {
+                    // the press is the button's, not the summary's: a click on the line opens the row
+                    e.preventDefault();
+                    e.stopPropagation();
+                    sock?.send({ t: "exec-stop", ...stoppable });
+                  }}
+                />
+              )}
+              {where && (
+                <IconButton
+                  icon="eye"
+                  className="tool-open"
+                  label={where.tip}
+                  onClick={(e) => {
+                    // the press is the button's, not the summary's: a click on the line folds the row
+                    e.preventDefault();
+                    e.stopPropagation();
+                    where.open();
+                  }}
+                />
+              )}
+            </>
+          }
+        >
+          {run && run.length > 0 && (
+            <div className="spawn-run">
+              {run.map((e, i) => (
+                <ToolRow
+                  key={e.at}
+                  tools={e.tools}
+                  next={e.next}
+                  since={i === inner ? since : undefined}
+                  queued={waiting?.has(i)}
+                  roots={roots}
+                  worktreeId={worktreeId}
+                />
+              ))}
+            </div>
+          )}
+          {/* a spawn's own output is the subagent's narration and then its report: it comes last,
             being the last thing the subagent did */}
-        {net ? (
-          <NetPart text={net} item={head} roots={roots} worktreeId={worktreeId} />
-        ) : (
-          tools.map((t) => (
-            <ToolPart key={t.id} item={t} roots={roots} worktreeId={worktreeId} running={executing && t === last} />
-          ))
+          {net ? (
+            <NetPart text={net} item={head} roots={roots} worktreeId={worktreeId} />
+          ) : (
+            tools.map((t) => (
+              <ToolPart key={t.id} item={t} roots={roots} worktreeId={worktreeId} running={executing && t === last} />
+            ))
+          )}
+        </Fold>
+        {/* beside the row and not in its line: a press in the view would otherwise reach the
+          summary and fold the row under it */}
+        {shown && worktreeId && shownAt !== null && (
+          <ToolPictureFull
+            // each picture is its own view, so a step starts the next one unzoomed
+            key={shown.image.file}
+            picture={shown}
+            worktreeId={worktreeId}
+            nav={{
+              at: shownAt,
+              of: pictures.length,
+              step: (dir) => {
+                const next = stepIndex(shownAt, pictures.length, dir);
+                if (next !== null) setShownAt(next);
+              },
+            }}
+            onClose={() => setShownAt(null)}
+          />
         )}
-      </Fold>
+      </>
     );
   },
   (a, b) =>

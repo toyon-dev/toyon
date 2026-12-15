@@ -53,6 +53,18 @@ describe("tool row opens", () => {
     expect(toolRowOpens([shot], roots, wt, deps)).toEqual([]);
   });
 
+  test("a row that names no file opens the picture it came back with; a read of a picture opens its file", () => {
+    const shot: ToolItem = { kind: "tool", id: "t", name: "screenshot", input: { path: "/packed" }, done: true };
+    let opened = 0;
+    const picture = () => void opened++;
+    const opens = toolRowOpens([shot], roots, wt, deps, undefined, picture);
+    expect(opens.map((o) => o.label)).toEqual(["open full size"]);
+    opens[0]?.open();
+    expect(opened).toBe(1);
+    const read = toolRowOpens([call("read", "/w/shots/a.png")], roots, wt, deps, undefined, picture);
+    expect(read.map((o) => o.label)).toEqual(["open file"]);
+  });
+
   test("a page the agent offered opens in the person's preview from the row, and nowhere before that", () => {
     const posted: unknown[] = [];
     const post = previewBus.post;
@@ -100,5 +112,10 @@ describe("tool row items", () => {
       .filter(isItem)
       .map((e) => e.id);
     expect(ids).toEqual(["copy-output", "fold"]);
+    // with a picture back, the menu leads with what the row's button opens
+    const withPicture = toolRowItems([shot], roots, wt, deps, fold, null, undefined, () => {})
+      .filter(isItem)
+      .map((e) => e.id);
+    expect(withPicture).toEqual(["open-full-size", "copy-output", "fold"]);
   });
 });

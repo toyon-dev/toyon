@@ -47,6 +47,7 @@ import type {
 import { KEEP_AWAKE_MODES, LOGIN_STREAM, PROC_VIEWS, SHELL_STREAM } from "../model.ts";
 import { PRESS_MISSES, PRESS_POINT_MAX, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
 import type { PageEntry, WorktreePages } from "../routes.ts";
+import { measuredSchema } from "./bridge.ts";
 import type { AgentCommand, AgentEvent, AskAnswer, PasteSource, PickMeta, PickRef, ToolOutput } from "./events.ts";
 import {
   FILE_MAX_CHARS,
@@ -423,8 +424,9 @@ export interface QueuedMessage {
  * whether the whole document is wanted rather than the part on screen. With `theirs` it is of the
  * person's own preview as it stands. Without, it is of the agent's own page: `path` is a page to
  * load on it first, as a path on the preview's own origin; `at` is where to put it up when the
- * tab holds none and no path was asked, which is where it last was; `width` is a width to draw it
- * at for this picture, in CSS pixels. */
+ * tab holds none and no path was asked, which is where it last was; `width` and `height` are a
+ * size to draw it at for this picture, in CSS pixels; `measure` is selectors, each naming one
+ * element whose place and size come back with the picture. */
 export interface ShotAsk {
   ask: string;
   full?: boolean;
@@ -432,6 +434,8 @@ export interface ShotAsk {
   path?: string;
   at?: string;
   width?: number;
+  height?: number;
+  measure?: string[];
 }
 
 /** A press asked of the tab that holds the agent's page: the name its answers come back under,
@@ -1014,6 +1018,8 @@ export const clientMsgSchema = z.discriminatedUnion("t", [
     /** the view the picture shows (`Seen`), when it is of the part on screen of the agent's own
      * page: what a point the agent reads off the picture is good for */
     seen: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()]).optional(),
+    /** what the page read of the elements a `measure` named, in the order asked */
+    measured: measuredSchema.optional(),
   }),
   /** The other answer: this tab drew no picture, and why, in words the agent reads. `why` is
    * which way (`PressMiss`): a tab that did nothing to a page leaves another free to be asked,

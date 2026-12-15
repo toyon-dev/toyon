@@ -112,9 +112,9 @@ const NO_INPUT = `${PROGRAM}, and its command names no \`input\` path to take a 
 const STALE =
   "Your page is not as it was in your last picture: it scrolled, changed size, reloaded or went to another page. Take a new picture and read the press off that.";
 const TAKE_ONE =
-  "A point is read off a picture of the part on screen of your page. Take one with screenshot, without full or width, or name the element with on.";
+  "A point is read off a picture of the part on screen of your page. Take one with screenshot, without full, width or height, or name the element with on.";
 const TAKE_ONE_TO =
-  "A drag ends at a point read off a picture of the part on screen of your page. Take one with screenshot, without full or width.";
+  "A drag ends at a point read off a picture of the part on screen of your page. Take one with screenshot, without full, width or height.";
 const THEIRS =
   "Your last picture was of the person's own preview, where no press is made. Take a picture of your own page with screenshot, and read the point off that.";
 const UNKNOWN =

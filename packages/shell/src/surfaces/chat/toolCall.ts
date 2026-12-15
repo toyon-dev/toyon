@@ -167,13 +167,22 @@ function restartWords(call: ToolCall): string {
  * under the row once it is in, and until then this is all that says one is being taken. Whose
  * page is said: the agent's own, which the person does not see, or the preview they have. */
 function shotWords(call: ToolCall): string {
-  const input = call.input as { full?: unknown; width?: unknown; theirs?: unknown } | null;
+  const input = call.input as {
+    full?: unknown;
+    width?: unknown;
+    height?: unknown;
+    measure?: unknown;
+    theirs?: unknown;
+  } | null;
   const whole = input?.full === true;
   if (input?.theirs === true)
     return whole ? "a picture of the whole page in your preview" : "a picture of your preview";
   const path = field(call, "path").trim();
   const wide = typeof input?.width === "number" ? `, ${input.width} wide` : "";
-  return `a picture of its ${whole ? "whole page" : "page"}${path ? ` at ${path}` : ""}${wide}`;
+  const tall = typeof input?.height === "number" ? `, ${input.height} tall` : "";
+  const count = Array.isArray(input?.measure) ? input.measure.length : 0;
+  const measuring = count ? `, measuring ${count} ${count === 1 ? "element" : "elements"}` : "";
+  return `a picture of its ${whole ? "whole page" : "page"}${path ? ` at ${path}` : ""}${wide}${tall}${measuring}`;
 }
 
 /** the page the show tool offers, as the row's line; the row's button is what opens it */

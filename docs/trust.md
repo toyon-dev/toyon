@@ -109,7 +109,8 @@ Limits:
 - `stop` interrupts the running turn of a chat started from one of the calling chat's tasks. It cannot stop any other chat. It changes no files and removes nothing. The stopped chat shows which chat asked and why.
 - `restart` restarts a run command of the calling chat's copy, or starts that copy's commands when they are not running. It runs only commands the settings file names, and never a shared command on main. It changes no files. It is refused in plan mode, and in a new project with no settings file yet.
 - `screenshot` gives the agent a picture of its own page of its chat's preview. See [the agent's page](#the-agents-page). The agent can call it at any time, and each call is a row in the chat with the picture under it. It changes no files, and it cannot take a picture of anything outside the preview.
-- `screenshot` can also give the agent a picture of your preview as it is in your browser, with what you typed into the page. It does not move or resize your preview.
+- `screenshot` can tell the agent the size and place of elements it names on its own page, and how many elements a selector matches. It reads no text from the page and runs no script of the agent's. It does this in plan mode too.
+- `screenshot` can also give the agent a picture of your preview as it is in your browser, with what you typed into the page. It does not move, resize or measure your preview.
 - `screenshot` starts the copy's commands if they are asleep.
 - `press` clicks, types, scrolls and drags on the agent's page. See below.
 - `show` puts a button in the chat that opens a page of the preview in your preview. Nothing moves until you press it. It is allowed in every mode.

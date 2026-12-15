@@ -413,7 +413,9 @@ describe("PressTool", () => {
     // a page with no picture of the part on screen: no point to end at
     up(tab, "/board");
     const none = await tool.call("w1", { do: "drag", on: "#knob", to: [500, 600] });
-    expect(none.text).toStartWith("A drag ends at a point read off a picture of the part on screen of your page.");
+    expect(none.text).toBe(
+      "A drag ends at a point read off a picture of the part on screen of your page. Take one with screenshot, without full, width or height.",
+    );
     up(tab, "/board", SEEN);
     const out = await tool.call("w1", { do: "drag", at: [200, 500], to: [1400, 600] });
     expect(out.text).toBe("1400, 600 is outside your last picture, which is 1400 by 900 pixels.");
@@ -445,8 +447,8 @@ describe("PressTool", () => {
     const { tool, asks, views, up } = setup({ tabs: [tab] });
     // a page that is up, with a last picture no point can be read off (the whole page, a width)
     up(tab);
-    expect((await tool.call("w1", { do: "click", at: [10, 10] })).text).toStartWith(
-      "A point is read off a picture of the part on screen of your page.",
+    expect((await tool.call("w1", { do: "click", at: [10, 10] })).text).toBe(
+      "A point is read off a picture of the part on screen of your page. Take one with screenshot, without full, width or height, or name the element with on.",
     );
     // the last picture was of the person's own preview, where nothing is pressed
     views.noteTheirs("w1");

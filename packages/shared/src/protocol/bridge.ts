@@ -7,7 +7,15 @@
 
 import { z } from "zod";
 import { ATTACHMENT_LIMITS } from "../attachment.ts";
-import { PRESS_POINT_MAX, PRESS_SAID_MAX, type PressAct, type Seen } from "../press.ts";
+import {
+  MEASURE_EDGE,
+  MEASURE_MAX,
+  MEASURE_NAME_MAX,
+  PRESS_POINT_MAX,
+  PRESS_SAID_MAX,
+  type PressAct,
+  type Seen,
+} from "../press.ts";
 import { elementTraitsSchema, pickMetaSchema } from "./pick.ts";
 
 declare global {
@@ -43,8 +51,19 @@ export type ShellToBridgeMsg =
    * for an ask that no hand timed. With `width` the shell has just set the frame that many CSS
    * pixels wide, and the page is drawn once it is that wide and has laid itself out for it. With
    * `outline`, a selector, the answer says where the one element it names stands in the picture.
-   * The answer is a `shot` carrying the same `id`. */
-  | { type: "shot"; id: number; full?: boolean; settle?: boolean; width?: number; outline?: string }
+   * `height` is `width`'s twin, for a frame the shell has just set that tall. With `measure`,
+   * selectors, the answer says where the one element each names stands and how far it scrolls
+   * (`Measured`). The answer is a `shot` carrying the same `id`. */
+  | {
+      type: "shot";
+      id: number;
+      full?: boolean;
+      settle?: boolean;
+      width?: number;
+      height?: number;
+      outline?: string;
+      measure?: string[];
+    }
   /** A press on the page, for its worktree's agent: the act, with any point in the frame's own
    * CSS pixels. With `seen`, the view the point was read off: the page presses only while it is
    * still that view. The answer is a `pressed` carrying the same `id`, and is the only one: a
@@ -97,6 +116,32 @@ const range = z.tuple([z.number(), z.number()]);
 /** a picked element as the bridge reports it: the PickMeta, the text and markup that travel with it
  * as a chat attachment, and what only the shell uses (its classes, the route, the traits a source
  * search looks for) */
+/** a number a page reports of itself: finite, and within any document */
+const measure = z.number().min(-MEASURE_EDGE).max(MEASURE_EDGE);
+
+/** `Measured` as a page says it and as a tab passes it on. Bounded, since the page is untrusted
+ * and the daemon puts these numbers in a sentence. */
+export const measuredSchema = z.object({
+  view: z.tuple([measure, measure]),
+  of: z
+    .array(
+      z.union([
+        z.object({
+          el: z.string().min(1).max(MEASURE_NAME_MAX),
+          box: z.tuple([measure, measure, measure, measure]),
+          over: z.tuple([measure, measure]),
+          at: z.tuple([measure, measure]),
+          scrolls: z.tuple([z.boolean(), z.boolean()]),
+          page: z.literal(true).optional(),
+          hidden: z.literal(true).optional(),
+        }),
+        z.object({ found: z.number().int().min(0).max(MEASURE_EDGE) }),
+        z.object({ unread: z.literal(true) }),
+      ]),
+    )
+    .max(MEASURE_MAX),
+});
+
 export const pickedElementSchema = pickMetaSchema.extend({
   classes: z.string(),
   text: z.string(),
@@ -171,6 +216,8 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     blob: z.instanceof(Blob).optional(),
     /** how wide the page was when it drew, in CSS pixels: an ask at a width is held to it */
     wide: z.number().optional(),
+    /** and how tall, which an ask at a height is held to */
+    tall: z.number().optional(),
     /** how many CSS pixels wide the picture is: what a point or a box of the page is scaled by to
      * land on it. Not `wide`, which counts a scrollbar the picture leaves out. */
     across: z.number().optional(),
@@ -181,6 +228,9 @@ export const bridgeToShellSchema = z.discriminatedUnion("type", [
     /** the view the picture shows (`Seen`), which a point read off the picture is good for.
      * Absent from a picture of the whole document, which shows no view. */
     seen: z.tuple([z.number(), z.number(), z.number(), z.number(), z.number()]).optional(),
+    /** what a `measure` read. One the page shaped wrongly is left out and the picture kept: the
+     * numbers are an extra, and whoever asked is told there were none. */
+    measured: measuredSchema.optional().catch(undefined),
     warnings: z.array(z.string().max(60)).max(24),
     error: z.string().max(200).optional(),
   }),

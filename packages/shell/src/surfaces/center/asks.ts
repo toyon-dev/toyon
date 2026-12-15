@@ -3,7 +3,16 @@
 // frame (the desk's centre, the phone's preview), each posting to its own frames and hearing its
 // own answers.
 
-import type { BridgeToShellMsg, PickedElement, PressAct, PressMiss, Pt, Seen, ShellToBridgeMsg } from "@toyon/shared";
+import type {
+  BridgeToShellMsg,
+  Measured,
+  PickedElement,
+  PressAct,
+  PressMiss,
+  Pt,
+  Seen,
+  ShellToBridgeMsg,
+} from "@toyon/shared";
 
 /** how long a page has to draw its picture: the first one also fetches the renderer, and a
  * large page takes a while to walk */
@@ -16,7 +25,7 @@ const NO_PICTURE = "the page did not draw its picture";
 const POLICY_REFUSED = "this page's Content-Security-Policy does not let it draw its picture";
 /** said when the page a picture would be of is not the thing on screen */
 export const NOT_SHOWN = "the preview is not on screen, so there is no page to draw";
-/** how long a picture at a width waits its turn before it is given up: each turn can take as long
+/** how long a picture at a size of its own waits its turn before it is given up: each turn can take as long
  * as a picture does, and whoever asked for this one has a patience of its own */
 const TURN_MAX_MS = 15_000;
 /** said of a picture given up in the queue */
@@ -46,20 +55,30 @@ export class PressMissed extends Error {
   }
 }
 
-/** how a picture is asked for. `outline` is the selector of an element to be found in it. */
-export type Shot = { full?: boolean; settle?: boolean; width?: number; outline?: string };
+/** how a picture is asked for. `outline` is the selector of an element to be found in it, and
+ * `measure` the selectors of elements whose place and size come back with it. */
+export type Shot = {
+  full?: boolean;
+  settle?: boolean;
+  width?: number;
+  height?: number;
+  outline?: string;
+  measure?: string[];
+};
 
 /** A picture as the page drew it: the PNG and the renderer's codes for what it left out. Asked
  * with an `outline`, `box` is where that element stands (left, top, width, height in CSS pixels)
  * when the page found exactly one, and `across` is the picture's width in those pixels, which is
  * what scales a box or a point onto it. `seen` is the view a picture of the part on screen
- * showed, which a point read off it is good for. */
+ * showed, which a point read off it is good for. `measured` is what the page read of the elements
+ * a `measure` named. */
 export type Drawn = {
   blob: Blob;
   warnings: string[];
   box?: [number, number, number, number];
   across?: number;
   seen?: Seen;
+  measured?: Measured;
 };
 
 export interface Asks {
@@ -67,8 +86,8 @@ export interface Asks {
    * none when the page does not answer */
   marked(id: string, box: [number, number, number, number]): Promise<PickedElement[]>;
   /** a picture of a page, drawn by the page; rejects with the reason when it draws none. With
-   * `width` the page's frame is set that many CSS pixels wide for the picture and put back after:
-   * the page lays itself out as it would on a screen that wide. */
+   * `width` or `height` the page's frame is set that many CSS pixels wide or tall for the picture
+   * and put back after: the page lays itself out as it would in a window that size. */
   shot(id: string, how?: Shot): Promise<Drawn>;
   /** A press on a page, once, in its turn behind the pictures asked before it. Settles with what
    * the page said; rejects with a `PressMissed` when the page said nothing. With `seen`, the page
@@ -85,19 +104,37 @@ export interface Asks {
   hear(msg: BridgeToShellMsg, from?: string): boolean;
 }
 
-/** A frame held at `width` for as long as `draw` takes. Set on the element itself, over the
- * stylesheet's own width, and wider than the place it stands in when asked: what runs past is
- * clipped by that place, and the page inside is laid out at the full width all the same. Only the
- * width: the phone's frame takes its height from the column it flexes in, and keeps it. */
-async function atWidth<T>(frame: HTMLElement, width: number, draw: () => Promise<T>): Promise<T> {
-  const { width: was, maxWidth } = frame.style;
-  frame.style.width = `${width}px`;
-  frame.style.maxWidth = "none";
+/** A frame held at a size for as long as `draw` takes. Set on the element itself, over the
+ * stylesheet's own size, and larger than the place it stands in when asked: what runs past is
+ * clipped by that place, and the page inside is laid out at the full size all the same. Only the
+ * axes asked are touched: a frame asked for a width alone keeps the height it takes from the
+ * column it flexes in, as the phone's does. */
+async function atSize<T>(
+  frame: HTMLElement,
+  { width, height }: { width?: number; height?: number },
+  draw: () => Promise<T>,
+): Promise<T> {
+  const { style } = frame;
+  const was = { width: style.width, maxWidth: style.maxWidth, height: style.height, maxHeight: style.maxHeight };
+  if (width) {
+    style.width = `${width}px`;
+    style.maxWidth = "none";
+  }
+  if (height) {
+    style.height = `${height}px`;
+    style.maxHeight = "none";
+  }
   try {
     return await draw();
   } finally {
-    frame.style.width = was;
-    frame.style.maxWidth = maxWidth;
+    if (width) {
+      style.width = was.width;
+      style.maxWidth = was.maxWidth;
+    }
+    if (height) {
+      style.height = was.height;
+      style.maxHeight = was.maxHeight;
+    }
   }
 }
 
@@ -111,8 +148,8 @@ export function createAsks(
   point?: (id: string, at: Pt) => Promise<boolean>,
 ): Asks {
   let seq = 0;
-  // One frame is one width at a time, so everything asked of a page takes its turn behind a
-  // picture at a width: a plain picture or a mark answered while the frame is held would be of a
+  // One frame is one size at a time, so everything asked of a page takes its turn behind a
+  // picture at a size of its own: a plain picture or a mark answered while the frame is held would be of a
   // layout nobody is looking at. A turn of its own for each frame: a person's mark on their page
   // and an agent's press on its own wait on nothing of each other's.
   const turns = new Map<string, Promise<unknown>>();
@@ -128,7 +165,10 @@ export function createAsks(
   const marks = new Map<number, (elements: PickedElement[]) => void>();
   const shots = new Map<number, { id: string; ask: () => void; settle: (shot: ShotAnswer | null) => void }>();
   const presses = new Map<number, { id: string; pointed: boolean; settle: (pressed: Pressed | null) => void }>();
-  const draw = (id: string, how: Required<Pick<Shot, "full" | "settle">> & Pick<Shot, "width" | "outline">) =>
+  const draw = (
+    id: string,
+    how: Required<Pick<Shot, "full" | "settle">> & Pick<Shot, "width" | "height" | "outline" | "measure">,
+  ) =>
     new Promise<ShotAnswer & { blob: Blob }>((resolve, reject) => {
       const n = ++seq;
       let late: ReturnType<typeof setTimeout>;
@@ -143,7 +183,9 @@ export function createAsks(
           full: how.full,
           settle: how.settle,
           ...(how.width ? { width: how.width } : {}),
+          ...(how.height ? { height: how.height } : {}),
           ...(how.outline ? { outline: how.outline } : {}),
+          ...(how.measure?.length ? { measure: how.measure } : {}),
         });
       };
       shots.set(n, {
@@ -176,32 +218,37 @@ export function createAsks(
             post(id, { type: "mark", id: ask, box });
           }),
       ),
-    shot(id, { full = false, settle = false, width, outline } = {}) {
+    shot(id, { full = false, settle = false, width, height, outline, measure } = {}) {
       const asked = Date.now();
       const run = inTurn(id, async () => {
-        if (!width) return draw(id, { full, settle, outline });
+        if (!width && !height) return draw(id, { full, settle, outline, measure });
         // whoever asked has stopped waiting by now, and the person's preview is not resized for
         // a picture nobody reads
         if (Date.now() - asked > TURN_MAX_MS) throw new Error(BUSY);
         // read at its turn: the frame it was asked of may have gone while it waited
         const frame = frameOf(id);
         if (!frame) throw new Error(NOT_SHOWN);
-        return atWidth(frame, width, async () => {
-          const shot = await draw(id, { full, settle, width });
+        return atSize(frame, { width, height }, async () => {
+          const shot = await draw(id, { full, settle, width, height, measure });
           // an older bridge does not say; one that does is held to the width
-          if (shot.wide !== undefined && shot.wide !== width)
+          if (width && shot.wide !== undefined && shot.wide !== width)
             throw new Error(`the preview did not become ${width} wide`);
+          // A height is held to what the page says, and a page that does not say is refused: the
+          // agent is told the height it asked for, and a page holding a bundle from before a
+          // height could be asked draws at the size it had.
+          if (height && shot.tall !== height) throw new Error(`the preview did not become ${height} tall`);
           return shot;
         });
       });
       // what a caller reads of the page's answer
-      return run.then(({ blob, warnings, box, across, seen }) => ({
+      return run.then(({ blob, warnings, box, across, seen, measured }) => ({
         blob,
         warnings,
         ...(box ? { box } : {}),
         ...(across ? { across } : {}),
-        // a frame held at a width for the picture is not the view the person has
-        ...(seen && !width ? { seen } : {}),
+        // a frame held at a size for the picture is not the view the page has after it
+        ...(seen && !width && !height ? { seen } : {}),
+        ...(measured ? { measured } : {}),
       }));
     },
     press(id, act, seen) {

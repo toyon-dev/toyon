@@ -319,6 +319,66 @@ describe("ShotTool", () => {
       expect(views.of("w1")).toBeUndefined();
     });
 
+    test("a height goes with the ask as a width does, and the answer says how tall the page was laid out", async () => {
+      const { tool, asks, taken, views } = setup();
+      const call = tool.call("w1", { height: 700 });
+      const { ask } = await sent(asks);
+      expect(ask).toEqual({ ask: ask.ask, height: 700 });
+      await taken(ask.ask, "a", { across: 1280 });
+      expect((await call).text).toBe(
+        "The part on screen of your page at /settings, 1400 by 900 pixels, the page laid out 1280 wide and 700 tall. That height is for this picture only.",
+      );
+      // no point is read off a picture of a size the page does not keep
+      expect(views.of("w1")).toBeUndefined();
+      const both = tool.call("w1", { width: 390, height: 667 });
+      const second = (await sent(asks, 2)).ask;
+      // the page is up by now, so the ask also says where it was last
+      expect(second).toEqual({ ask: second.ask, at: "/settings", width: 390, height: 667 });
+      await taken(second.ask, "a", { across: 390 });
+      expect((await both).text).toBe(
+        "The part on screen of your page at /settings, 1400 by 900 pixels, the page laid out 390 wide and 667 tall. That size is for this picture only.",
+      );
+    });
+
+    test("a measure goes with the ask, and what the page read follows the picture's sentence and leads what it threw", async () => {
+      const { tool, asks, taken, errors } = setup();
+      errors.report("w1", "TypeError: rows is undefined (/src/Table.tsx:14)", true);
+      const call = tool.call("w1", { height: 700, measure: [" #keys-help ", ".keys-stack"] });
+      const { ask } = await sent(asks);
+      expect(ask).toEqual({ ask: ask.ask, height: 700, measure: ["#keys-help", ".keys-stack"] });
+      await taken(ask.ask, "a", {
+        across: 1280,
+        measured: {
+          view: [1280, 700],
+          of: [
+            { el: "<div#keys-help>", box: [0, 38, 1280, 662], over: [0, 94], at: [0, 0], scrolls: [false, true] },
+            { el: "<div.keys-stack>", box: [400, 50, 480, 732], over: [0, 0], at: [0, 0], scrolls: [false, false] },
+          ],
+        },
+      });
+      expect((await call).text).toBe(
+        [
+          "The part on screen of your page at /settings, 1400 by 900 pixels, the page laid out 1280 wide and 700 tall. That height is for this picture only.",
+          "Measured in CSS pixels of the page, from the top left of the part on screen, which is 1280 by 700. These are not the picture's pixels: press a measured element with `on`.",
+          "`#keys-help` is <div#keys-help>: at 0, 38, 1280 by 662. Its content is 94 taller than it, and it scrolls: it is 0 down.",
+          "`.keys-stack` is <div.keys-stack>: at 400, 50, 480 by 732.",
+          "Your page has thrown since it last loaded:",
+          "- TypeError: rows is undefined (/src/Table.tsx:14)",
+        ].join("\n"),
+      );
+    });
+
+    test("a measure the tab's answer does not carry is said, and the picture still comes", async () => {
+      const { tool, asks, taken } = setup();
+      const call = tool.call("w1", { measure: ["#save"] });
+      await taken((await sent(asks)).ask.ask, "a");
+      const answer = await call;
+      expect(answer.images).toHaveLength(1);
+      expect(answer.text).toBe(
+        "The part on screen of your page at /settings, 1400 by 900 pixels, the page laid out 700 wide.\nNothing was measured: the page in that tab did not answer it. Load the page again with `path` and ask once more.",
+      );
+    });
+
     test("what the agent's page threw ends the answer, and what the person's threw is not in it", async () => {
       const { tool, asks, taken, errors } = setup();
       errors.report("w1", "the person's page threw");
@@ -394,11 +454,13 @@ describe("ShotTool", () => {
       expect(await call).toEqual({ text: "There is no picture: this tab cannot draw that preview.", isError: true });
     });
 
-    test("their preview is never sent to a page or made another width for a picture", async () => {
+    test("their preview is never sent to a page, made another size or measured for a picture", async () => {
       const { tool, rounds } = setup();
       for (const args of [
         { theirs: true, path: "/settings" },
         { theirs: true, width: 390 },
+        { theirs: true, height: 700 },
+        { theirs: true, measure: ["#save"] },
       ]) {
         const r = await tool.call("w1", args);
         expect(r.isError).toBe(true);
@@ -413,9 +475,28 @@ describe("ShotTool", () => {
     for (const args of [{ width: 100 }, { width: 5000 }]) {
       expect((await tool.call("w1", args)).text).toStartWith("width is the screen's width in CSS pixels");
     }
-    for (const args of [{ width: 390.5 }, { width: "390" }, { full: "yes" }, { theirs: 1 }, { path: 7 }, "x", []]) {
+    for (const args of [{ height: 100 }, { height: 5000 }]) {
+      expect((await tool.call("w1", args)).text).toStartWith("height is the window's height in CSS pixels");
+    }
+    for (const args of [
+      { width: 390.5 },
+      { width: "390" },
+      { height: 700.5 },
+      { height: "700" },
+      { full: "yes" },
+      { theirs: 1 },
+      { path: 7 },
+      "x",
+      [],
+    ]) {
       expect((await tool.call("w1", args)).text).toStartWith("screenshot takes {");
     }
+    for (const measure of ["#save", [], ["a", "b", "c", "d", "e"], ["#save", 7], ["  "], ["x".repeat(501)]]) {
+      expect((await tool.call("w1", { measure })).text).toStartWith("measure is one to four CSS selectors");
+    }
+    expect((await tool.call("w1", { full: true, measure: ["#save"] })).text).toStartWith(
+      "measure reads where elements stand in the part on screen.",
+    );
     for (const path of ["settings", "//evil.example/x", "/a b", "https://evil.example/", `/${"x".repeat(3000)}`]) {
       expect((await tool.call("w1", { path })).text).toStartWith("path is a page of the preview");
     }
@@ -473,6 +554,9 @@ describe("ShotTool", () => {
       );
       expect((await tool.call("w1", { path: "/settings", full: true })).text).toContain(
         "`path` and `full` do not apply to a still.",
+      );
+      expect((await tool.call("w1", { height: 700, measure: ["#save"] })).text).toContain(
+        "`height` and `measure` do not apply to a still.",
       );
     });
 

@@ -13,7 +13,7 @@
 // unseen behind another row's (hold.ts), and never moved or made another width for it. The
 // daemon asks the tabs that have the row on screen, and with none of those drawing it every other.
 
-import type { ClientMsg, PressMiss, Seen, ServerMsg, Uploaded } from "@toyon/shared";
+import type { ClientMsg, Measured, PressMiss, Seen, ServerMsg, Uploaded } from "@toyon/shared";
 import { previewBus } from "../../app/previewBus.ts";
 import type { Store } from "../../state/context.tsx";
 import { type DaemonSocket, uploadAttachment } from "../../ws.ts";
@@ -66,6 +66,7 @@ interface Taken {
   page: string;
   across?: number;
   seen?: Seen;
+  measured?: Measured;
   opened?: boolean;
 }
 
@@ -90,7 +91,13 @@ export async function answerShot(d: ShotDeps, msg: ShotAskMsg): Promise<void> {
           () => msg.at ?? d.page(id),
           async (key, opened) => {
             mine = true;
-            const drawn = await d.shot(key, { full: msg.full, settle: true, width: msg.width });
+            const drawn = await d.shot(key, {
+              full: msg.full,
+              settle: true,
+              width: msg.width,
+              height: msg.height,
+              measure: msg.measure,
+            });
             return { ...drawn, page: d.at(id) ?? msg.path ?? "/", opened };
           },
         );
@@ -112,6 +119,7 @@ export async function answerShot(d: ShotDeps, msg: ShotAskMsg): Promise<void> {
       leftOut: leftOutParts(shot.warnings),
       // the view it showed, for a point the agent reads off it and asks to have pressed
       ...(shot.seen ? { seen: shot.seen } : {}),
+      ...(shot.measured ? { measured: shot.measured } : {}),
     });
   } catch (e) {
     fail(

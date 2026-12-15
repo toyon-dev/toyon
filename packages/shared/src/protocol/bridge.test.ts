@@ -64,6 +64,27 @@ describe("bridge messages", () => {
     expect(parseBridgeMsg({ __toyon: true, type: "marked", elements: [element] })).toBeNull();
   });
 
+  test("a picture's answer may say how tall the page was and what it measured, and a measure shaped wrongly costs only itself", () => {
+    const blob = new Blob(["png"], { type: "image/png" });
+    const one = { el: "<div#a>", box: [0, 38, 1280, 662], over: [0, 94], at: [0, 0], scrolls: [false, true] };
+    const shot = (measured: unknown) =>
+      parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, tall: 700, measured, warnings: [] });
+    const good = { view: [1280, 700], of: [one, { found: 3 }, { unread: true }] };
+    expect(shot(good)).toMatchObject({ type: "shot", id: 4, blob, tall: 700, measured: good, warnings: [] });
+    // the picture is kept: the numbers are an extra, and the page is untrusted
+    for (const bad of [
+      { view: [1280, 700], of: [{ ...one, box: [0, 0, Number.NaN, 1] }] },
+      { view: [1280, 700], of: [{ ...one, over: [0, 1e9] }] },
+      { view: [1280, 700], of: Array(5).fill({ found: 0 }) },
+      { view: [1280, 700], of: [{ ...one, el: "x".repeat(101) }] },
+      "nonsense",
+    ]) {
+      const heard = shot(bad);
+      expect(heard).toMatchObject({ type: "shot", id: 4, blob, tall: 700 });
+      expect((heard as { measured?: unknown }).measured).toBeUndefined();
+    }
+  });
+
   test("a picture's answer is a blob with what it left out, or the reason there is none", () => {
     const blob = new Blob(["png"], { type: "image/png" });
     expect(parseBridgeMsg({ __toyon: true, type: "shot", id: 4, blob, warnings: ["iframe-cross-origin"] })).toEqual({

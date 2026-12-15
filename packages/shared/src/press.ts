@@ -54,6 +54,40 @@ export const PRESS_KEY_MAX = 40;
  * an answer over it is dropped whole, which would read as a page that never answered. */
 export const PRESS_SAID_MAX = 300;
 
+/** the most elements one picture measures */
+export const MEASURE_MAX = 4;
+/** the furthest any number a page reports of itself can stand from zero: past any document */
+export const MEASURE_EDGE = 1e7;
+/** the longest a measured element's name is: its tag with its id or first class, and a field's type */
+export const MEASURE_NAME_MAX = 100;
+
+/** What a page read of the one element a selector names, for a picture asked with `measure`. Its
+ * name is its tag with its id or first class and none of its text: a measure tells sizes, and
+ * what the page says is the picture's to show. `box` is left, top, width and height from the
+ * viewport's corner; `over` is how far its content runs past its box across and down; `at` is how
+ * far it is scrolled; `scrolls` is whether each axis scrolls, by the test a `press` scroll uses.
+ * All in CSS pixels. `page` marks the document's own scroller, whose box is the viewport, and
+ * `hidden` an element with no size. Or what was found in place of one element: `found` is how
+ * many the selector names, none or several, and `unread` is a selector the page could not read. */
+export type MeasuredOne =
+  | {
+      el: string;
+      box: [left: number, top: number, width: number, height: number];
+      over: [across: number, down: number];
+      at: [across: number, down: number];
+      scrolls: [across: boolean, down: boolean];
+      page?: true;
+      hidden?: true;
+    }
+  | { found: number }
+  | { unread: true };
+
+/** a picture's measures, in the order they were asked, and the viewport they were read in */
+export interface Measured {
+  view: [across: number, down: number];
+  of: MeasuredOne[];
+}
+
 /** how a tab that did not press says which way: `none`, nothing was sent to the page, so another
  * tab may be asked; `refused`, the page said no before it did anything; `unknown`, the press was
  * sent and no answer came, so it may have landed */

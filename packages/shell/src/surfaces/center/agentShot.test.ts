@@ -97,6 +97,17 @@ describe("a tab's answer to an agent's picture", () => {
     expect(world.theirs).toBe("/orders");
   });
 
+  test("a height and a measure go to the page with the ask, and what it read goes back with the picture", async () => {
+    const { deps, sent, steps } = tab({ own: "/" });
+    const measured = { view: [1280, 700] as [number, number], of: [{ found: 0 }] };
+    const draw = deps.shot;
+    deps.shot = async (frame, how) => ({ ...(await draw(frame, how)), seen: undefined, measured });
+    await answerShot(deps, ask({ height: 700, measure: ["#save"] }));
+    expect(steps[1]).toBe('shot agent:1 {"settle":true,"height":700,"measure":["#save"]}');
+    expect(sent[0]).toMatchObject({ t: "shot-taken", agent: true, measured });
+    expect(sent[0]).not.toHaveProperty("seen");
+  });
+
   test("the answer names the page it ended on, which a redirect makes another", async () => {
     const { deps, sent, world } = tab({ own: "/" });
     deps.shot = async () => {

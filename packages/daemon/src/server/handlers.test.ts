@@ -1532,9 +1532,9 @@ describe("handlers", () => {
     await dispatch({ t: "shot-failed", ask: asks[0]!.ask, why: "none", reason: "There is no picture." }, ctx, services);
     expect(await missed).toEqual({ text: "There is no picture.", isError: true });
     // the tab draws, uploads and names the upload
-    const call = shots.call(wt.id, { path: "/a" });
+    const call = shots.call(wt.id, { path: "/a", measure: ["#save"] });
     await asked(2);
-    expect(asks[1]).toEqual({ ask: asks[1]!.ask, path: "/a" });
+    expect(asks[1]).toEqual({ ask: asks[1]!.ask, path: "/a", measure: ["#save"] });
     const uploads = services.attachments.uploads;
     const up = await uploads.put("image", "image/png", [Buffer.from("png bytes")]);
     await dispatch(
@@ -1547,12 +1547,14 @@ describe("handlers", () => {
         width: 800,
         height: 600,
         leftOut: [],
+        // what the page read reaches the tool with the picture it came with
+        measured: { view: [400, 300], of: [{ found: 0 }] },
       },
       ctx,
       services,
     );
     expect(await call).toEqual({
-      text: "The part on screen of your page at /a, 800 by 600 pixels.",
+      text: "The part on screen of your page at /a, 800 by 600 pixels.\nMeasured in CSS pixels of the page, from the top left of the part on screen, which is 400 by 300. These are not the picture's pixels: press a measured element with `on`.\n`#save` names nothing on the page.",
       images: [{ data: Buffer.from("png bytes").toString("base64"), mimeType: "image/png" }],
     });
     expect(uploads.path(up.upload)).toBeNull();

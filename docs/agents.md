@@ -147,8 +147,9 @@ Takes a picture and gives it to the agent. The chat shows the picture under the 
 - If no tab is open, the agent is told that there is no picture.
 - The picture is of the part on screen. The agent can ask for the whole page.
 - The agent can name a page of the preview. Its page loads that page first. A page that is named always loads, so what the agent typed on its page is lost.
-- The agent can ask for a width from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. The width is for that picture only.
-- The agent can ask for your preview instead. The picture is your page as it is, with what you typed and opened. The agent cannot press in that picture, send your preview to a page or resize it.
+- The agent can ask for a width and a height, each from 320 to 1920 pixels, to see the page as a phone or a desk lays it out. The size is for that picture only. The page can be left scrolled somewhere else. A page larger than the preview's room in the window is drawn whole. A part of it that loads only when it comes on screen is not loaded if it is outside that room.
+- The agent can name up to four elements by CSS selector. It is told where each one is, how big it is and whether it scrolls, in the page's pixels. Nothing on the page is changed.
+- The agent can ask for your preview instead. The picture is your page as it is, with what you typed and opened. The agent cannot press in that picture, send your preview to a page, resize it or measure it.
 - A picture of your preview can come from a tab on another chat. That tab draws your page out of sight. A page that [asked whether it is hidden](preview.md#when-the-preview-is-hidden) is told it is shown while the picture is taken.
 - The picture is taken when the page has not changed for half a second. A page that loads its data more slowly can be drawn before the data arrives.
 - The agent is told when its page was opened for the picture, and when a page it had before was closed in between.

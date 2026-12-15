@@ -6,7 +6,7 @@
 // Of the agent's own page by default: a second page on the preview, which one tab keeps where
 // nobody sees it (the shell's agentPage.ts). This tool is what puts that page up and what sends
 // it to another page, and `press` acts on it. The person's own preview is never moved, made
-// another width or pressed for an agent: they are using it. So the ask goes to one tab at a time,
+// another size, measured or pressed for an agent: they are using it. So the ask goes to one tab at a time,
 // the one that holds the page first, and to the next only when the last said it did nothing: a
 // second tab asked beside the first would put up a second page.
 //
@@ -28,13 +28,24 @@
 
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { PREVIEW_PATH, PREVIEW_PATH_MAX, type PressMiss, type Seen, SHOT_TOOL, type ShotAsk } from "@toyon/shared";
+import {
+  MEASURE_MAX,
+  type Measured,
+  PRESS_SELECTOR_MAX,
+  PREVIEW_PATH,
+  PREVIEW_PATH_MAX,
+  type PressMiss,
+  type Seen,
+  SHOT_TOOL,
+  type ShotAsk,
+} from "@toyon/shared";
 import type { McpTool, McpToolResult, ToolProvider } from "../agent/mcp.ts";
 import type { UploadStore } from "../agent/uploads.ts";
 import type { Hub, ShotAudience } from "../core/hub.ts";
 import { log } from "../core/log.ts";
 import { type PageErrorService, thrown } from "./errors.ts";
 import { NO_TAB } from "./input.ts";
+import { measuredLines } from "./measured.ts";
 import { readStill, type StillSource } from "./still.ts";
 import type { TabPick } from "./tabs.ts";
 import type { Views } from "./views.ts";
@@ -80,22 +91,30 @@ export interface ShotTaken {
   leftOut: string[];
   /** the view it showed, when it is of the part on screen of the agent's own page */
   seen?: Seen;
+  /** what the page read of the elements a `measure` named */
+  measured?: Measured;
 }
 
 /** A tab draws within ten seconds or gives up, after up to eight waiting on a page it had to put
  * up or send somewhere and four on that page settling, and the upload follows; past this nobody
  * is going to answer. */
 const WAIT_MS = 30_000;
-/** the widths a picture can be asked at, in CSS pixels: a small phone to a wide desk. Twice the
- * top is still within what an image is sent at. */
+/** the sizes a picture can be asked at on either axis, in CSS pixels: a small phone to a wide
+ * desk. A dense screen draws the top of that over what an image is sent at, and the tab scales
+ * the picture down to fit. */
 const WIDTH_MIN = 320;
 const WIDTH_MAX = 1920;
+const HEIGHT_MIN = 320;
+const HEIGHT_MAX = 1920;
 
-const SHAPE = "screenshot takes { full?: boolean, path?: string, width?: number, theirs?: boolean }.";
+const SHAPE =
+  "screenshot takes { full?: boolean, path?: string, width?: number, height?: number, measure?: string[], theirs?: boolean }.";
+const MEASURE_SHAPE = 'measure is one to four CSS selectors, each naming one element: ["#save", ".sidebar"].';
+const MEASURE_FULL = "measure reads where elements stand in the part on screen. Leave `full` out to measure.";
 const NOT_OPEN = `${NO_TAB}, so there is no page to draw: a page is drawn in a browser that has Toyon open. Go on without it, and say so if the look mattered.`;
 const NO_ANSWER = "The Toyon tab that was asked did not answer in time, so there is no picture.";
 const THEIRS_ONLY =
-  "The person's own preview is drawn as it stands: it is not sent to a page or made another width for a picture. Leave `theirs` out to do either on your own page.";
+  "The person's own preview is drawn as it stands: it is not sent to a page, made another size or measured for a picture. Leave `theirs` out to do any of those on your own page.";
 const OPENED =
   " It was loaded new for this picture, so it has nothing the person typed, opened or scrolled to. For what is on their screen, ask with `theirs`.";
 const OPENED_AGAIN =
@@ -121,6 +140,8 @@ interface Asked {
   full?: boolean;
   path?: string;
   width?: number;
+  height?: number;
+  measure?: string[];
   theirs?: true;
 }
 
@@ -156,10 +177,25 @@ export class ShotTool implements ToolProvider {
             description:
               "Draw your page as it lays itself out on a screen this many CSS pixels wide: 390 for a phone, 768 for a tablet, 1280 for a desk. For this picture only: afterwards your page is the width it was, a press is made at that width, and no point can be read off this picture.",
           },
+          height: {
+            type: "integer",
+            minimum: HEIGHT_MIN,
+            maximum: HEIGHT_MAX,
+            description:
+              "Draw your page as it lays itself out in a window this many CSS pixels tall: 667 for a phone, 800 for a laptop. For this picture only, as `width` is: afterwards your page is the height it was, a press is made at that height, and no point can be read off this picture. A page scrolled near its foot can be left scrolled somewhere else. Past the room your page has in Toyon's window the page is still laid out and drawn, but nothing there is on screen to the page, so content that loads only when it comes into view can be missing.",
+          },
+          measure: {
+            type: "array",
+            items: { type: "string", maxLength: PRESS_SELECTOR_MAX },
+            minItems: 1,
+            maxItems: MEASURE_MAX,
+            description:
+              "Up to four CSS selectors, each matching exactly one element of your page. The answer gives each one's place and size, how far its content runs past its box and whether it scrolls: for when a number settles it and a picture cannot be read that finely. The numbers are CSS pixels of the page from the top left of the part on screen, not pixels of the picture; to press a measured element, name it with `on`. Nothing on the page is changed. With `width` or `height` the page is measured laid out at that size. Not with `full` or `theirs`.",
+          },
           theirs: {
             type: "boolean",
             description:
-              "Draw the person's own preview as it stands, not your page: for what is on their screen now, such as something they opened or typed, or something they say looks wrong. Nothing in that picture can be pressed, and it takes no `path` or `width`: their preview is never moved or resized for a picture.",
+              "Draw the person's own preview as it stands, not your page: for what is on their screen now, such as something they opened or typed, or something they say looks wrong. Nothing in that picture can be pressed, and it takes no `path`, `width`, `height` or `measure`: their preview is never moved or resized for a picture, and only your own page is measured.",
           },
         },
         additionalProperties: false,
@@ -193,6 +229,8 @@ export class ShotTool implements ToolProvider {
         ...(asked.full ? { full: true } : {}),
         ...(asked.path === undefined ? {} : { path: asked.path }),
         ...(asked.width === undefined ? {} : { width: asked.width }),
+        ...(asked.height === undefined ? {} : { height: asked.height }),
+        ...(asked.measure === undefined ? {} : { measure: asked.measure }),
         ...(at === undefined ? {} : { at }),
       };
       const drawn = await this.askOne(worktreeId, ask, pick);
@@ -218,10 +256,14 @@ export class ShotTool implements ToolProvider {
           : null,
       );
       const opened = taken.opened ? (again ? OPENED_AGAIN : OPENED) : "";
-      const once = asked.width ? " That width is for this picture only." : "";
+      const sized =
+        asked.width && asked.height ? "size is" : asked.width ? "width is" : asked.height ? "height is" : "";
+      const once = sized ? ` That ${sized} for this picture only.` : "";
+      // ahead of the throws, which end the answer as a list of their own
+      const read = measuredLines(asked.measure, taken.measured);
       const threw = thrown("Your page has thrown since it last loaded", this.d.errors.recent(worktreeId, true));
       return {
-        text: `${part(asked)} of your page at ${taken.page}, ${size(taken)}.${once}${opened}${leftOut(taken)}${threw}`,
+        text: `${part(asked)} of your page at ${taken.page}, ${size(taken, asked.height)}.${once}${opened}${leftOut(taken)}${read}${threw}`,
         images: [{ data: drawn.bytes.toString("base64"), mimeType: drawn.mimeType }],
       };
     }
@@ -304,7 +346,7 @@ export class ShotTool implements ToolProvider {
    * agent has no page of its own, or because no tab drew the person's preview. `tabs` is what
    * the tabs said then, or null when there was none to ask. A still is the program's screen and
    * not the page, so the answer says so, and says what of the ask it could not honour: there is
-   * no page to send somewhere, lay out at a width or draw to its foot. */
+   * no page to send somewhere, lay out at a size, measure or draw to its foot. */
   private async orStill(
     worktreeId: string,
     asked: Asked,
@@ -323,7 +365,9 @@ export class ShotTool implements ToolProvider {
     }
     // the agent's latest picture is the program's screen now, which no page's point maps onto
     this.d.views.noteStill(worktreeId, { width: still.width, height: still.height });
-    const unused = (["path", "full", "width", "theirs"] as const).filter((k) => asked[k] !== undefined);
+    const unused = (["path", "full", "width", "height", "measure", "theirs"] as const).filter(
+      (k) => asked[k] !== undefined,
+    );
     const said = unused.length
       ? ` ${unused.map((k) => `\`${k}\``).join(" and ")} ${unused.length > 1 ? "do" : "does"} not apply to a still.`
       : "";
@@ -406,9 +450,12 @@ export class ShotTool implements ToolProvider {
 
 const part = (asked: Asked) => (asked.full ? "The whole" : "The part on screen");
 
-/** a picture's size in its own pixels, and how wide the page in it was laid out */
-const size = (taken: ShotTaken) =>
-  `${taken.width} by ${taken.height} pixels${taken.across ? `, the page laid out ${taken.across} wide` : ""}`;
+/** A picture's size in its own pixels, and how wide the page in it was laid out; how tall too,
+ * when a height was asked: the tab draws no picture of a page that did not become that tall. */
+function size(taken: ShotTaken, tall?: number): string {
+  const laid = [taken.across ? `${taken.across} wide` : "", tall ? `${tall} tall` : ""].filter(Boolean);
+  return `${taken.width} by ${taken.height} pixels${laid.length ? `, the page laid out ${laid.join(" and ")}` : ""}`;
+}
 
 const leftOut = (taken: ShotTaken) =>
   taken.leftOut.length
@@ -419,22 +466,46 @@ const leftOut = (taken: ShotTaken) =>
 function parse(args: unknown): Asked | string {
   if (args === undefined || args === null) return {};
   if (typeof args !== "object" || Array.isArray(args)) return SHAPE;
-  const { full, path, width, theirs } = args as Record<string, unknown>;
+  const { full, path, width, height, measure, theirs } = args as Record<string, unknown>;
   if (full !== undefined && typeof full !== "boolean") return SHAPE;
   if (theirs !== undefined && typeof theirs !== "boolean") return SHAPE;
   if (path !== undefined && typeof path !== "string") return SHAPE;
   if (width !== undefined && (typeof width !== "number" || !Number.isInteger(width))) return SHAPE;
-  if (theirs && (path !== undefined || width !== undefined)) return THEIRS_ONLY;
+  if (height !== undefined && (typeof height !== "number" || !Number.isInteger(height))) return SHAPE;
+  if (measure !== undefined && !Array.isArray(measure)) return MEASURE_SHAPE;
+  if (theirs && (path !== undefined || width !== undefined || height !== undefined || measure !== undefined)) {
+    return THEIRS_ONLY;
+  }
   if (width !== undefined && (width < WIDTH_MIN || width > WIDTH_MAX)) {
     return `width is the screen's width in CSS pixels, from ${WIDTH_MIN} to ${WIDTH_MAX}: 390 for a phone, 768 for a tablet, 1280 for a desk.`;
+  }
+  if (height !== undefined && (height < HEIGHT_MIN || height > HEIGHT_MAX)) {
+    return `height is the window's height in CSS pixels, from ${HEIGHT_MIN} to ${HEIGHT_MAX}: 667 for a phone, 800 for a laptop.`;
   }
   if (path !== undefined && (path.length > PREVIEW_PATH_MAX || !PREVIEW_PATH.test(path))) {
     return "path is a page of the preview, starting with one slash: /settings, /orders?tab=open.";
   }
+  const selectors = measure === undefined ? undefined : selectorsOf(measure);
+  if (selectors === null) return MEASURE_SHAPE;
+  if (selectors && full) return MEASURE_FULL;
   return {
     ...(full ? { full: true } : {}),
     ...(path === undefined ? {} : { path }),
     ...(width === undefined ? {} : { width }),
+    ...(height === undefined ? {} : { height }),
+    ...(selectors ? { measure: selectors } : {}),
     ...(theirs ? { theirs: true } : {}),
   };
+}
+
+/** the selectors of a `measure`, each trimmed; null when it is not one to four of them */
+function selectorsOf(measure: unknown[]): string[] | null {
+  if (measure.length < 1 || measure.length > MEASURE_MAX) return null;
+  const selectors: string[] = [];
+  for (const one of measure) {
+    const selector = typeof one === "string" ? one.trim() : "";
+    if (!selector || selector.length > PRESS_SELECTOR_MAX) return null;
+    selectors.push(selector);
+  }
+  return selectors;
 }

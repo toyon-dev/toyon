@@ -594,6 +594,17 @@ describe("toolLabel", () => {
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { path: "/cart", width: 768 } }).hint).toBe(
       "a picture of its page at /cart, 768 wide",
     );
+    // and a height, and how many elements it was asked to measure
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { height: 700 } }).hint).toBe(
+      "a picture of its page, 700 tall",
+    );
+    expect(
+      toolLabel({ name: "screenshot", title: "screenshot", input: { width: 1280, height: 700, measure: ["#a", "#b"] } })
+        .hint,
+    ).toBe("a picture of its page, 1280 wide, 700 tall, measuring 2 elements");
+    expect(toolLabel({ name: "screenshot", title: "screenshot", input: { measure: ["#a"] } }).hint).toBe(
+      "a picture of its page, measuring 1 element",
+    );
     // and one of the person's own preview says so: that is the page they are looking at
     expect(toolLabel({ name: "screenshot", title: "screenshot", input: { theirs: true } }).hint).toBe(
       "a picture of your preview",

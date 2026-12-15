@@ -102,6 +102,86 @@ describe("what a preview's page is asked", () => {
     expect(frame.style).toEqual({ width: "", maxWidth: "" } as never);
   });
 
+  test("a picture at a height holds the frame that tall and puts it back, and a width alone leaves the height be", async () => {
+    const frame = {
+      style: { width: "1280px", maxWidth: "", height: "525px", maxHeight: "" },
+    } as unknown as HTMLElement;
+    const { posted, asks } = page(frame);
+    const blob = new Blob(["png"]);
+    const tall = asks.shot("a", { height: 800 });
+    await turn();
+    expect(posted[0]?.[1]).toEqual({ type: "shot", id: 1, full: false, settle: false, height: 800 });
+    expect(frame.style).toEqual({ width: "1280px", maxWidth: "", height: "800px", maxHeight: "none" } as never);
+    asks.hear({ type: "shot", id: 1, blob, wide: 1280, tall: 800, warnings: [] });
+    await tall;
+    expect(frame.style).toEqual({ width: "1280px", maxWidth: "", height: "525px", maxHeight: "" } as never);
+    // both at once, and both put back
+    const both = asks.shot("a", { width: 390, height: 667 });
+    await turn();
+    expect(posted[1]?.[1]).toEqual({ type: "shot", id: 2, full: false, settle: false, width: 390, height: 667 });
+    expect(frame.style).toEqual({ width: "390px", maxWidth: "none", height: "667px", maxHeight: "none" } as never);
+    asks.hear({ type: "shot", id: 2, blob, wide: 390, tall: 667, warnings: [] });
+    await both;
+    expect(frame.style).toEqual({ width: "1280px", maxWidth: "", height: "525px", maxHeight: "" } as never);
+    // a width alone: the height is whatever the frame's place gives it, and is not written
+    const wide = asks.shot("a", { width: 390 });
+    await turn();
+    expect(frame.style).toEqual({ width: "390px", maxWidth: "none", height: "525px", maxHeight: "" } as never);
+    asks.hear({ type: "shot", id: 3, blob, wide: 390, warnings: [] });
+    await wide;
+  });
+
+  test("a page that drew at another height, or does not say how tall it was, is no picture of that height", async () => {
+    const frame = { style: { width: "", maxWidth: "", height: "525px", maxHeight: "" } } as unknown as HTMLElement;
+    const { asks } = page(frame);
+    const blob = new Blob(["png"]);
+    const short = asks.shot("a", { height: 800 });
+    await turn();
+    asks.hear({ type: "shot", id: 1, blob, wide: 980, tall: 525, warnings: [] });
+    expect(short).rejects.toThrow("the preview did not become 800 tall");
+    await short.catch(() => {});
+    // a page holding a bundle from before a height could be asked says nothing of its height
+    const silent = asks.shot("a", { height: 800 });
+    await turn();
+    asks.hear({ type: "shot", id: 2, blob, wide: 980, warnings: [] });
+    expect(silent).rejects.toThrow("the preview did not become 800 tall");
+    await silent.catch(() => {});
+    expect(frame.style.height).toBe("525px");
+  });
+
+  test("a measure is asked with the picture, at its standing size or a held one, and what the page read comes back", async () => {
+    const { posted, asks } = page(frameAt());
+    const blob = new Blob(["png"]);
+    const measured = { view: [1280, 700] as [number, number], of: [{ found: 0 }] };
+    const plain = asks.shot("a", { settle: true, measure: ["#save"] });
+    await turn();
+    expect(posted[0]?.[1]).toEqual({ type: "shot", id: 1, full: false, settle: true, measure: ["#save"] });
+    asks.hear({ type: "shot", id: 1, blob, across: 1280, measured, warnings: [] });
+    expect(await plain).toEqual({ blob, warnings: [], across: 1280, measured });
+    const sized = asks.shot("a", { height: 700, measure: ["#save"] });
+    await turn();
+    expect(posted[1]?.[1]).toEqual({
+      type: "shot",
+      id: 2,
+      full: false,
+      settle: false,
+      height: 700,
+      measure: ["#save"],
+    });
+    // the view is dropped at a height as at a width, and the measure is kept
+    asks.hear({
+      type: "shot",
+      id: 2,
+      blob,
+      tall: 700,
+      across: 1280,
+      seen: [1280, 700, 0, 0, 1],
+      measured,
+      warnings: [],
+    });
+    expect(await sized).toEqual({ blob, warnings: [], across: 1280, measured });
+  });
+
   test("a plain picture and a mark wait behind a held width, so neither is of a layout nobody is looking at", async () => {
     const frame = frameAt();
     const { posted, asks } = page(frame);

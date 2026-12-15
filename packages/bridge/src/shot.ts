@@ -7,6 +7,7 @@
 import type { Pt } from "@toyon/shared/press";
 import type { BridgeToShellMsg, ShellToBridgeMsg } from "@toyon/shared/protocol/bridge";
 import { snapdom } from "@zumer/snapdom";
+import { measure } from "./measure.ts";
 import { keyboard, laidOut, press, seenNow } from "./press.ts";
 import { standIn, stills } from "./still.ts";
 
@@ -69,18 +70,19 @@ function settled(): Promise<void> {
   });
 }
 
-/** how long the frame has to become the width the shell set it to before the page is drawn as
+/** how long the frame has to become the size the shell set it to before the page is drawn as
  * it is: the resize crosses to this process on its own time */
-const WIDE_MAX_MS = 1500;
+const SIZED_MAX_MS = 1500;
 
-/** The page at the width it was asked to be drawn at. The shell sets the frame's width and asks in
- * the same breath, and the ask can arrive first. A timer and not a frame callback: a frame wider
- * than its window is partly off screen, and a browser may stop painting one of those. */
-async function wide(width: number): Promise<void> {
+/** The page at the size it was asked to be drawn at, on each axis that was asked. The shell sets
+ * the frame's size and asks in the same breath, and the ask can arrive first. A timer and not a
+ * frame callback: a frame larger than its window is partly off screen, and a browser may stop
+ * painting one of those. */
+async function sized(width?: number, height?: number): Promise<void> {
   // by the clock and not by counting waits: a tab in the background runs its timers a second apart
   const from = performance.now();
-  while (window.innerWidth !== width && performance.now() - from < WIDE_MAX_MS)
-    await new Promise((resolve) => setTimeout(resolve, 20));
+  const off = () => (!!width && window.innerWidth !== width) || (!!height && window.innerHeight !== height);
+  while (off() && performance.now() - from < SIZED_MAX_MS) await new Promise((resolve) => setTimeout(resolve, 20));
 }
 
 /** Where the one element `selector` names stands in the viewport, as left, top, width and height.
@@ -156,12 +158,13 @@ async function shown(post: Post): Promise<void> {
 }
 
 async function draw(ask: Shot, post: Post): Promise<void> {
-  if (ask.width) await wide(ask.width);
+  const resized = !!ask.width || !!ask.height;
+  if (resized) await sized(ask.width, ask.height);
   // a picture asked for unseen: the wait below is then the page's time to draw what it had
   // stopped drawing
   if (ask.settle) await shown(post);
-  // a page laid out again for another width is one that has just changed, however it was asked
-  if (ask.settle || ask.width) await settled();
+  // a page laid out again for another size is one that has just changed, however it was asked
+  if (ask.settle || resized) await settled();
   // The picture is drawn through an SVG image the renderer makes from the page, held in a data:
   // or blob: URL. A page whose Content-Security-Policy keeps images to named origins refuses it,
   // and the refusal is all that tells that failure from any other.
@@ -180,6 +183,8 @@ async function draw(ask: Shot, post: Post): Promise<void> {
     // the view the picture is of, for a point read off it later: the whole document shows none
     const seen = ask.full ? {} : { seen: seenNow() };
     const box = ask.outline && !ask.full ? boxOf(ask.outline) : undefined;
+    // read in the same tick, for the same reason: the numbers are of the layout in the picture
+    const measured = ask.measure && !ask.full ? { measured: measure(ask.measure) } : {};
     const shot = await snapdom(document.documentElement, {
       clip: ask.full ? null : "viewport",
       backgroundColor: ground(),
@@ -199,13 +204,24 @@ async function draw(ask: Shot, post: Post): Promise<void> {
       ],
     });
     const blob = await shot.toBlob({ format: "png" });
-    // the width it was drawn at goes back with it: a frame that never became the width asked for
+    // the size it was drawn at goes back with it: a frame that never became the size asked for
     // is the shell's to refuse
     const warnings = [...new Set(shot.warnings.map((w) => String(w.code)))];
     // a frame resized while it was drawn (the chat opening beside it) laid the page out again
     // under the box: no box, rather than one in the wrong place
     const held = box && document.documentElement.clientWidth === across ? { box } : {};
-    post({ type: "shot", id: ask.id, blob, wide: window.innerWidth, across, ...seen, ...held, warnings });
+    post({
+      type: "shot",
+      id: ask.id,
+      blob,
+      wide: window.innerWidth,
+      tall: window.innerHeight,
+      across,
+      ...seen,
+      ...held,
+      ...measured,
+      warnings,
+    });
   } catch (e) {
     // the refusal is an event of its own, queued behind the failure it caused
     await new Promise((resolve) => setTimeout(resolve, 50));

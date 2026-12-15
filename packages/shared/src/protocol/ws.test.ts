@@ -445,6 +445,31 @@ describe("parseClientMsg", () => {
     expect(parseClientMsg({ ...taken, seen: [700, 450, 0, 120] }).ok).toBe(false);
   });
 
+  test("a picture may come with what its page measured, each number within any document", () => {
+    const taken = {
+      t: "shot-taken",
+      ask: "k",
+      upload: "u1",
+      page: "/",
+      agent: true,
+      width: 1400,
+      height: 900,
+      leftOut: [],
+    };
+    const one = { el: "<div#a>", box: [0.5, -38, 1280, 662], over: [0, 94], at: [0, 0], scrolls: [false, true] };
+    const measured = (of: unknown[], view: unknown = [1280, 700]) =>
+      parseClientMsg({ ...taken, measured: { view, of } }).ok;
+    expect(measured([one, { ...one, page: true }, { found: 0 }, { unread: true }])).toBe(true);
+    // the daemon puts these in a sentence: nothing unbounded, and nothing that is not a number
+    expect(measured([{ ...one, box: [0, 0, 1e8, 1] }])).toBe(false);
+    expect(measured([{ ...one, at: [0, Number.NaN] }])).toBe(false);
+    expect(measured([{ ...one, over: [0, Number.POSITIVE_INFINITY] }])).toBe(false);
+    expect(measured([{ ...one, el: "x".repeat(101) }])).toBe(false);
+    expect(measured([{ found: -1 }])).toBe(false);
+    expect(measured(Array(5).fill({ found: 0 }))).toBe(false);
+    expect(measured([one], [1280])).toBe(false);
+  });
+
   test("a press's answer is what the page did, or which way nothing is known to have been done", () => {
     const done = { t: "press-done", ask: "k", did: 'clicked <button#save> "Save"', page: "/a?b#c" };
     expect(parseClientMsg(done).ok).toBe(true);

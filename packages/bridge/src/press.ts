@@ -77,14 +77,19 @@ function deepAt(x: number, y: number): Element | null {
   return el;
 }
 
-/** an element in a few words: its tag with what tells it from its neighbours, and what it says */
-function describe(el: Element | null): string {
-  if (!el) return "nothing";
+/** an element by its tag and what tells it from its neighbours, with none of what it says */
+export function tagged(el: Element): string {
   const tag = el.tagName.toLowerCase();
   const id = el.id ? `#${el.id}` : "";
   const cls = !id && el.classList[0] ? `.${el.classList[0]}` : "";
-  const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
   const type = el instanceof HTMLInputElement ? `[type=${el.type}]` : "";
+  return `<${clip(`${tag}${id}${cls}`, 60)}${type}>`;
+}
+
+/** an element in a few words: its tag with what tells it from its neighbours, and what it says */
+function describe(el: Element | null): string {
+  if (!el) return "nothing";
+  const field = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el : null;
   // a select's text is every option it holds, which names nothing
   const says = (
     el.getAttribute("aria-label") ||
@@ -93,7 +98,7 @@ function describe(el: Element | null): string {
   )
     .replace(/\s+/g, " ")
     .trim();
-  return `<${clip(`${tag}${id}${cls}`, 60)}${type}>${says ? ` "${clip(says, 40)}"` : ""}`;
+  return `${tagged(el)}${says ? ` "${clip(says, 40)}"` : ""}`;
 }
 
 /** the chain from a node out through its shadow hosts */
@@ -720,12 +725,18 @@ async function key(act: Extract<PressAct, { do: "key" }>): Promise<Pressed> {
 
 // ---- scroll ----
 
+/** Whether a box scrolls on one axis: its overflow there says it may, and its content runs past
+ * it by more than the pixel a fraction rounds to. One test for a scroll and for a measure, so
+ * what the one calls a scroller the other scrolls. */
+export const scrollable = (overflow: string, content: number, box: number) =>
+  /auto|scroll/.test(overflow) && content > box + 1;
+
 /** the nearest box around `el` that scrolls the way asked, or the page */
 function scroller(el: Element, dx: number, dy: number): Element {
   for (let n: Element | null = el; n && n !== document.documentElement && n !== document.body; n = n.parentElement) {
     const cs = getComputedStyle(n);
-    const down = dy !== 0 && /auto|scroll/.test(cs.overflowY) && n.scrollHeight > n.clientHeight + 1;
-    const across = dx !== 0 && /auto|scroll/.test(cs.overflowX) && n.scrollWidth > n.clientWidth + 1;
+    const down = dy !== 0 && scrollable(cs.overflowY, n.scrollHeight, n.clientHeight);
+    const across = dx !== 0 && scrollable(cs.overflowX, n.scrollWidth, n.clientWidth);
     if (down || across) return n;
   }
   return document.scrollingElement ?? document.documentElement;

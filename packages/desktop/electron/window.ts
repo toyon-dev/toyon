@@ -19,7 +19,7 @@ import { freeName } from "../src/downloads.ts";
 import { LostFrames } from "../src/frames.ts";
 import { classify } from "../src/origins.ts";
 import { failedTitle, pageTitle } from "../src/pageWindow.ts";
-import { allowsPermission, asker, onNavigate, onOpen, onPageNavigate } from "../src/policy.ts";
+import { type Ask, allowsPermission, asker, onNavigate, onOpen, onPageNavigate } from "../src/policy.ts";
 
 export interface WindowSpec {
   /** the origins the shell's window may show at the top */
@@ -147,7 +147,7 @@ function adopt(win: BrowserWindow, url: string, spec: WindowSpec): void {
   win.on("closed", spec.pageClosed);
 }
 
-/** send a page to the person's browser, or a mail link to their mail app */
+/** send a page to the person's browser, or a link that is some app's own to that app */
 function toBrowser(url: string): void {
   // the address is one a page asked for, so a failure to open it is the page's loss alone
   shell.openExternal(url).catch(() => {});
@@ -175,7 +175,7 @@ function guard(contents: WebContents, spec: WindowSpec, shows: "shell" | "page")
   }
   // a popup is a window of the app's; anything else a page opens is the browser's
   contents.setWindowOpenHandler(({ url, disposition }) => {
-    const where = onOpen(url, classify(url, shells), disposition);
+    const where = onOpen(url, classify(url, shells), disposition, contents.getURL());
     if (where === "window") return { action: "allow", overrideBrowserWindowOptions: pageWindowOptions(spec) };
     if (where === "browser") toBrowser(url);
     return { action: "deny" };
@@ -206,15 +206,19 @@ export function guardSession(
   // preview's; one from anywhere else gets what an outside page gets, whoever framed its page.
   const where = (contents: WebContents | null, url: string) =>
     contents ? inShell(contents) : classify(url, shells) !== "external";
+  const allows = (contents: WebContents | null, permission: string, isMainFrame: boolean, ask: Ask) =>
+    allowsPermission(permission, asker(classify(ask.page, shells), isMainFrame, where(contents, ask.page)), ask);
   session.setPermissionCheckHandler((contents, permission, origin, details) =>
-    allowsPermission(permission, asker(classify(origin, shells), details.isMainFrame, where(contents, origin))),
+    allows(contents, permission, details.isMainFrame, { page: origin }),
   );
+  // A page that goes to an address no browser shows is asking for `openExternal`, with the address
+  // beside it: Electron hands it to macOS itself on a yes.
   session.setPermissionRequestHandler((contents, permission, done, details) =>
     done(
-      allowsPermission(
-        permission,
-        asker(classify(details.requestingUrl, shells), details.isMainFrame, where(contents, details.requestingUrl)),
-      ),
+      allows(contents, permission, details.isMainFrame, {
+        page: details.requestingUrl,
+        opens: "externalURL" in details ? details.externalURL : undefined,
+      }),
     ),
   );
   // A download goes to the Downloads folder under a name no file there has, as a browser's does,

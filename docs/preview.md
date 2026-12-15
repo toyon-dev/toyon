@@ -110,6 +110,7 @@ The Mac app keeps its own cookies. A site you are signed in to in your browser i
 
 - A popup the page opens is a window of the app. A sign-in there applies to the preview.
 - A sign-in page usually cannot be shown in a frame. When the preview goes to one, Toyon shows its address in place of the page. Press "open in a window" and sign in. The preview reloads when you close the window.
+- Okta FastPass works in a window when the sign-in page is on `*.okta.com`, `*.oktapreview.com` or `*.okta-emea.com`. That page may open Okta Verify. FastPass does not work on a sign-in page at your company's own address.
 - A link that opens a new tab opens in your browser.
 
 In a browser tab, the preview uses that browser's cookies.

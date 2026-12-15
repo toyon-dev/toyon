@@ -38,6 +38,47 @@ const PREVIEW = new Set([
 /** a page from somewhere else, shown whole in a window: what a browser tab does without asking */
 const OUTSIDE = new Set(["clipboard-sanitized-write", "fullscreen"]);
 
+/** Okta's own hosts, where a company's sign-in page is served unless it gave the page a name of
+ * its own. That page signs a person in through Okta Verify, an app on this machine: it reads
+ * whether it may reach this machine, and where the answer is no it stops there and tells the
+ * person to change a browser setting the app does not have. Where the answer is yes it talks to
+ * the app's server on loopback, and opens the app by the app's own link when nothing answers. */
+const SIGN_IN_HOST = /^[a-z0-9-]+\.(okta|oktapreview|okta-emea)\.com$/;
+
+/** the one address a sign-in page may hand to another app: Okta Verify's */
+const SIGN_IN_APP = "com-okta-authenticator:";
+
+export function isSignInPage(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && SIGN_IN_HOST.test(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+export function opensSignInApp(url: string): boolean {
+  try {
+    return new URL(url).protocol === SIGN_IN_APP;
+  } catch {
+    return false;
+  }
+}
+
+/** What a page asked for beyond the permission's name: its own address, and for `openExternal`
+ * the address it wants another app to open. */
+export interface Ask {
+  page: string;
+  opens?: string;
+}
+
+/** what a sign-in page gets on top of an outside page's share: the way to its app, and nothing more */
+function allowsSignIn(permission: string, ask: Ask): boolean {
+  if (!isSignInPage(ask.page)) return false;
+  if (NETWORK.includes(permission)) return true;
+  return permission === "openExternal" && ask.opens !== undefined && opensSignInApp(ask.opens);
+}
+
 /** Whose page is asking, from where it sits. The top of the shell's window is the shell or it is
  * nothing. Every frame under it is a page the shell framed or one nested in such a page: a
  * preview, whatever its address, since a machine listed beside this one serves its previews from
@@ -49,10 +90,10 @@ export function asker(kind: PageKind, isMainFrame: boolean, inShellWindow: boole
   return kind === "shell" ? "shell" : "other";
 }
 
-export function allowsPermission(permission: string, asker: PageKind): boolean {
+export function allowsPermission(permission: string, asker: PageKind, ask?: Ask): boolean {
   if (asker === "shell") return SHELL.has(permission);
   if (asker === "preview") return PREVIEW.has(permission);
-  if (asker === "external") return OUTSIDE.has(permission);
+  if (asker === "external") return OUTSIDE.has(permission) || (ask !== undefined && allowsSignIn(permission, ask));
   return false;
 }
 
@@ -73,11 +114,18 @@ export function onPageNavigate(to: PageKind): "stay" | "drop" {
 /** Where a page asked for in a new window goes. A popup is a window of the app's: the page that
  * opened it waits to hear from it, and a sign-in done there is one the previews share, neither of
  * which the browser can give. A popup may start empty and be sent to its address after. Any other
- * web page is a link, and goes to the browser; a mail link goes to the mail app. */
-export function onOpen(url: string, kind: PageKind, disposition: string): "window" | "browser" | "drop" {
+ * web page is a link, and goes to the browser; a mail link goes to the mail app, and a sign-in
+ * page's link to its app goes to that app. `opener` is the page at the top of the window asking. */
+export function onOpen(
+  url: string,
+  kind: PageKind,
+  disposition: string,
+  opener: string,
+): "window" | "browser" | "drop" {
   const popup = disposition === "new-window";
   if (kind === "preview" || kind === "external") return popup ? "window" : "browser";
   if (kind === "shell") return "browser";
   if (popup && url === "about:blank") return "window";
+  if (opensSignInApp(url) && isSignInPage(opener)) return "browser";
   return url.startsWith("mailto:") ? "browser" : "drop";
 }

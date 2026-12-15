@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { allowsPermission, asker, onNavigate, onOpen, onPageNavigate } from "./policy.ts";
+import { allowsPermission, asker, isSignInPage, onNavigate, onOpen, onPageNavigate, opensSignInApp } from "./policy.ts";
 
 describe("allowsPermission", () => {
   test("the shell reads and writes the clipboard, notifies and saves dropped files", () => {
@@ -24,10 +24,90 @@ describe("allowsPermission", () => {
     }
   });
 
+  test("an Okta sign-in page in a window reaches Okta Verify: this machine, and the app by its own link", () => {
+    const page = "https://acme.okta.com/";
+    for (const p of ["local-network-access", "loopback-network", "local-network"]) {
+      expect(allowsPermission(p, "external", { page })).toBe(true);
+    }
+    const opens = "com-okta-authenticator://authenticate";
+    expect(allowsPermission("openExternal", "external", { page, opens })).toBe(true);
+    // the page's address in full, as a request carries it
+    expect(allowsPermission("openExternal", "external", { page: `${page}oauth2/v1/authorize?x=1`, opens })).toBe(true);
+  });
+
+  test("a sign-in page gets no other app, and nothing else an outside page does not", () => {
+    const page = "https://acme.okta.com/";
+    expect(allowsPermission("openExternal", "external", { page })).toBe(false);
+    for (const opens of ["zoommtg://join", "file:///etc/passwd", "mailto:someone@example.com", "not an address"]) {
+      expect(allowsPermission("openExternal", "external", { page, opens })).toBe(false);
+    }
+    for (const p of ["clipboard-read", "notifications", "media", "geolocation", "hid"]) {
+      expect(allowsPermission(p, "external", { page })).toBe(false);
+    }
+  });
+
+  test("no other outside page reaches this machine or opens Okta Verify", () => {
+    const opens = "com-okta-authenticator://authenticate";
+    for (const page of [
+      "https://example.com/",
+      "https://okta.com.example.com/",
+      "https://acme.okta.com.evil.example/",
+    ]) {
+      expect(allowsPermission("loopback-network", "external", { page })).toBe(false);
+      expect(allowsPermission("openExternal", "external", { page, opens })).toBe(false);
+    }
+  });
+
+  test("a preview and the shell open no app, whatever address they are served from", () => {
+    const ask = { page: "https://acme.okta.com/", opens: "com-okta-authenticator://authenticate" };
+    expect(allowsPermission("openExternal", "preview", ask)).toBe(false);
+    expect(allowsPermission("openExternal", "shell", ask)).toBe(false);
+    expect(allowsPermission("openExternal", "other", ask)).toBe(false);
+  });
+
   test("nobody gets the camera, and no other page gets anything", () => {
     expect(allowsPermission("media", "shell")).toBe(false);
     expect(allowsPermission("notifications", "other")).toBe(false);
     expect(allowsPermission("fullscreen", "other")).toBe(false);
+  });
+});
+
+describe("a sign-in page", () => {
+  test("is a page on one of Okta's own hosts, over https", () => {
+    for (const url of [
+      "https://acme.okta.com",
+      "https://acme.okta.com/login/login.htm?fromURI=%2F",
+      "https://dev-123456.oktapreview.com/",
+      "https://acme.okta-emea.com/",
+      "https://ACME.okta.com/",
+    ]) {
+      expect(isSignInPage(url)).toBe(true);
+    }
+  });
+
+  test("is no other host, no name under one, and nothing over http", () => {
+    for (const url of [
+      "http://acme.okta.com/",
+      "https://okta.com/",
+      "https://a.b.okta.com/",
+      "https://acme.okta.com.example.com/",
+      "https://example.com/acme.okta.com",
+      "https://acme-okta.com/",
+      "https://acme.okta.com@example.com/",
+      "https://acme.okta.co/",
+      "about:blank",
+      "",
+    ]) {
+      expect(isSignInPage(url)).toBe(false);
+    }
+  });
+
+  test("opens Okta Verify by its link, and no other app", () => {
+    expect(opensSignInApp("com-okta-authenticator:/deviceChallenge?challengeRequest=abc")).toBe(true);
+    expect(opensSignInApp("com-okta-authenticator://authenticate")).toBe(true);
+    for (const url of ["https://com-okta-authenticator/", "okta-verify://x", "mailto:a@example.com", ""]) {
+      expect(opensSignInApp(url)).toBe(false);
+    }
   });
 });
 
@@ -63,24 +143,44 @@ describe("where a page goes", () => {
   });
 
   test("a link in a new tab is the browser's, and a scheme that is not a page is dropped", () => {
-    expect(onOpen("https://example.com", "external", "foreground-tab")).toBe("browser");
-    expect(onOpen("http://w3.toyon.localhost:10001/", "preview", "foreground-tab")).toBe("browser");
-    expect(onOpen("https://example.com", "external", "background-tab")).toBe("browser");
-    expect(onOpen("mailto:someone@example.com", "other", "foreground-tab")).toBe("browser");
-    expect(onOpen("file:///etc/passwd", "other", "foreground-tab")).toBe("drop");
+    expect(onOpen("https://example.com", "external", "foreground-tab", "http://toyon.localhost:4141/")).toBe("browser");
+    expect(
+      onOpen("http://w3.toyon.localhost:10001/", "preview", "foreground-tab", "http://toyon.localhost:4141/"),
+    ).toBe("browser");
+    expect(onOpen("https://example.com", "external", "background-tab", "http://toyon.localhost:4141/")).toBe("browser");
+    expect(onOpen("mailto:someone@example.com", "other", "foreground-tab", "http://toyon.localhost:4141/")).toBe(
+      "browser",
+    );
+    expect(onOpen("file:///etc/passwd", "other", "foreground-tab", "http://toyon.localhost:4141/")).toBe("drop");
   });
 
   test("a popup is a window of the app's, one that starts empty included", () => {
-    expect(onOpen("https://accounts.example.com/authorize", "external", "new-window")).toBe("window");
-    expect(onOpen("http://w3.toyon.localhost:10001/callback", "preview", "new-window")).toBe("window");
-    expect(onOpen("about:blank", "other", "new-window")).toBe("window");
+    expect(
+      onOpen("https://accounts.example.com/authorize", "external", "new-window", "http://toyon.localhost:4141/"),
+    ).toBe("window");
+    expect(
+      onOpen("http://w3.toyon.localhost:10001/callback", "preview", "new-window", "http://toyon.localhost:4141/"),
+    ).toBe("window");
+    expect(onOpen("about:blank", "other", "new-window", "http://toyon.localhost:4141/")).toBe("window");
   });
 
   test("no popup is the shell, a file or a mail link", () => {
-    expect(onOpen("http://toyon.localhost:4141/", "shell", "new-window")).toBe("browser");
-    expect(onOpen("file:///etc/passwd", "other", "new-window")).toBe("drop");
-    expect(onOpen("mailto:someone@example.com", "other", "new-window")).toBe("browser");
-    expect(onOpen("about:blank", "other", "foreground-tab")).toBe("drop");
+    expect(onOpen("http://toyon.localhost:4141/", "shell", "new-window", "http://toyon.localhost:4141/")).toBe(
+      "browser",
+    );
+    expect(onOpen("file:///etc/passwd", "other", "new-window", "http://toyon.localhost:4141/")).toBe("drop");
+    expect(onOpen("mailto:someone@example.com", "other", "new-window", "http://toyon.localhost:4141/")).toBe("browser");
+    expect(onOpen("about:blank", "other", "foreground-tab", "http://toyon.localhost:4141/")).toBe("drop");
+  });
+
+  test("a sign-in page's link to its app goes to that app, from that page alone", () => {
+    const link = "com-okta-authenticator://authenticate";
+    for (const disposition of ["new-window", "foreground-tab"]) {
+      expect(onOpen(link, "other", disposition, "https://acme.okta.com/login")).toBe("browser");
+      expect(onOpen(link, "other", disposition, "https://example.com/")).toBe("drop");
+      expect(onOpen(link, "other", disposition, "http://w3.toyon.localhost:10001/")).toBe("drop");
+      expect(onOpen("zoommtg://join", "other", disposition, "https://acme.okta.com/login")).toBe("drop");
+    }
   });
 
   test("a page's window goes wherever a sign-in sends it, and never to the shell", () => {

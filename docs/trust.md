@@ -24,6 +24,7 @@ The log, `~/.toyon/daemon.log`, is readable only by your user and never contains
 - The app is signed with a Developer ID and notarised by Apple. It installs an update only if the same developer signed it.
 - The app includes Chromium, through Electron, and Bun, git and ripgrep.
 - The window shows Toyon only. A link to another site opens in your browser.
+- An Okta sign-in page in a window of the app may open Okta Verify. See [preview.md](preview.md#sign-in).
 - A release build refuses to start with a debugging port.
 - For a press, the app attaches Chromium's debugger to its own window from inside the app, sends one pointer move to the agent's page of the preview, and detaches. It opens no debugging port and sends no click and no key.
 - What a preview may use in the app is in [preview.md](preview.md#permissions).

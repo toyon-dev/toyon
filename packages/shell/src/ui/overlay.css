@@ -10,6 +10,20 @@
     align-content: start;
     padding-top: clamp(72px, 18vh, 220px);
   }
+  /* A box of fixed content (the settings and shortcut cards) can stand taller than the room under
+   that margin, and a top-layer box the window cuts off has no page behind it to scroll. So here
+   the margin is a track rather than padding: it holds the palette's place while the window has
+   the room, and gives way down to the gap between two cards before a row goes under the window's
+   edge. In a window shorter than the box itself the scrim scrolls, with the same gap at both
+   ends, so the last row is always reachable. */
+  .overlay-fit {
+    padding-top: 0;
+    grid-template-rows: minmax(12px, clamp(72px, 18vh, 220px)) auto 12px;
+    overflow-y: auto;
+    & > * {
+      grid-row: 2;
+    }
+  }
   .overlay-box {
     width: min(560px, 90%);
     background: var(--surface1);

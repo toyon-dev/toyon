@@ -38,7 +38,7 @@ export function AgentPage({ agentId }: { agentId: string }) {
     sock?.send({ t: "reveal-agent-file", agent: agentId, file: f.id, ...(repo ? { repoId: repo.id } : {}) });
 
   return (
-    <Overlay bare boxClass="keys-stack" onClose={back}>
+    <Overlay bare fit boxClass="keys-stack" onClose={back}>
       <div className="keys-card keys-settings">
         <div className="agent-page-back">
           {/* the way back, for the hand on the mouse; Escape does the same. An icon on the gutter

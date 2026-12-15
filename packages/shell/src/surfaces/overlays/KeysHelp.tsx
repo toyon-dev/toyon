@@ -60,7 +60,7 @@ export function KeysHelp() {
     dispatch(a);
   };
   return (
-    <Overlay bare boxClass="keys-stack" id="keys-help" onClose={() => dispatch({ a: "close" })}>
+    <Overlay bare fit boxClass="keys-stack" id="keys-help" onClose={() => dispatch({ a: "close" })}>
       <div className="keys-card">
         <div>
           <div className="section-title keys-h">Appearance</div>

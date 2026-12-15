@@ -23,6 +23,9 @@ type Props = {
   boxClass?: string;
   /** no box chrome: the children bring their own cards (shortcuts + settings) */
   bare?: boolean;
+  /** for a centred box whose content can stand taller than a short window: the margin above it
+   * gives way before a row is cut off, and past that the scrim scrolls */
+  fit?: boolean;
   /** a dropdown on the control that opened it, rather than a centred overlay over the window */
   anchored?: boolean | Anchored;
   /** the part of the box that lands on the control: the panel's own field, so the value it holds
@@ -78,11 +81,19 @@ function Dropdown({
  * closes itself. The id sits on the float for the same reason: the stack reads `aria-controls`
  * against the box it holds.
  */
-function Centred({ onClose, onEscape, boxClass = "", bare = false, id, children }: Omit<Props, "anchored">) {
+function Centred({
+  onClose,
+  onEscape,
+  boxClass = "",
+  bare = false,
+  fit = false,
+  id,
+  children,
+}: Omit<Props, "anchored">) {
   const { onKey, back } = useEscape(onEscape);
   return (
     <Float
-      className="overlay scrim"
+      className={cx("overlay scrim", fit && "overlay-fit")}
       id={id}
       onDismiss={onClose ? () => onClose() : undefined}
       onKey={onKey}

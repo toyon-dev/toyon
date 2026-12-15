@@ -1,8 +1,10 @@
 // What a page in the Mac app may do. Electron grants every permission a page asks for unless
 // told otherwise, and a browser's own prompts are not there to ask the person, so the answer is
 // decided here by whose page is asking: the shell, a preview it frames, or a page shown in a
-// window of its own.
+// window of its own. A request a page sends to this machine or its network is answered from the
+// same table, since in Electron a refused permission stops nothing by itself.
 
+import { isLoopbackHost } from "@toyon/shared";
 import type { PageKind } from "./origins.ts";
 
 /** Reaching this machine and its network. The shell and every preview are served from this
@@ -95,6 +97,88 @@ export function allowsPermission(permission: string, asker: PageKind, ask?: Ask)
   if (asker === "preview") return PREVIEW.has(permission);
   if (asker === "external") return OUTSIDE.has(permission) || (ask !== undefined && allowsSignIn(permission, ask));
   return false;
+}
+
+/** the two networks a browser keeps a public page out of, by the permission that opens each */
+export type Network = "loopback-network" | "local-network";
+
+function ipv4Network(a: number, b: number): Network | null {
+  // 0.0.0.0 reaches this machine's own listeners
+  if (a === 127 || a === 0) return "loopback-network";
+  const local =
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    // addresses a machine gives itself, and the range a carrier or a tailnet hands out
+    (a === 169 && b === 254) ||
+    (a === 100 && b >= 64 && b <= 127);
+  return local ? "local-network" : null;
+}
+
+/** an IPv6 address as a URL's host carries it, less the brackets: lowercase, zeros run together */
+function ipv6Network(address: string): Network | null {
+  if (address === "::1" || address === "::") return "loopback-network";
+  // an IPv4 address written as an IPv6 one, which a URL's host carries in hex
+  const mapped = /^::ffff:([0-9a-f]{1,4}):[0-9a-f]{1,4}$/.exec(address);
+  if (mapped?.[1]) {
+    const high = Number.parseInt(mapped[1], 16);
+    return ipv4Network(high >> 8, high & 0xff);
+  }
+  const first = address.startsWith("::") ? 0 : Number.parseInt(address, 16);
+  // unique local addresses (fc00::/7) and link-local ones (fe80::/10)
+  return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 ? "local-network" : null;
+}
+
+/** Which network a host is on, told from the host alone: this machine, the network around it, or
+ * null for anywhere else. `host` is a URL's hostname, which has an IPv4 address in its plain
+ * dotted form however the page wrote it. A name says nothing about where it leads unless it can
+ * lead to one place only: `localhost`, and `.local`, which the machines on the same network
+ * answer. */
+function networkOf(host: string): Network | null {
+  const name = host.toLowerCase().replace(/\.$/, "");
+  if (isLoopbackHost(name)) return "loopback-network";
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(name);
+  if (v4) return ipv4Network(Number(v4[1]), Number(v4[2]));
+  if (name.startsWith("[")) return ipv6Network(name.slice(1, -1));
+  return name.endsWith(".local") ? "local-network" : null;
+}
+
+/** Where an address leads, read off the address: the network its host is on, or null for anywhere
+ * else and for an address that names no machine (a blob, a data: page). A name that some server
+ * far away resolves to this machine reads as anywhere else. That is the one request a server here
+ * can turn away itself, by the name it was asked for, and a request by address is the one it
+ * cannot tell from the person's own. */
+export function reaches(url: string): Network | null {
+  try {
+    return networkOf(new URL(url).hostname);
+  } catch {
+    return null;
+  }
+}
+
+const WEB_PAGE = /^https?:/;
+
+/** The page a request is judged as: the origin that issued it, which a frame keeps through every
+ * redirect and a worker has with no page behind it. A page with no origin of its own (a sandboxed
+ * frame, a data: page) is the nearest page around it that has one: `around` is its frame's address
+ * and each parent's, innermost first. `"null"` when nothing around it has one either, and null
+ * for a request no page issued: the app's own. */
+export function sender(origin: string | undefined, around: readonly string[]): string | null {
+  if (origin !== undefined && origin !== "null") return origin;
+  return around.find((url) => WEB_PAGE.test(url)) ?? origin ?? null;
+}
+
+/** Whether a request may be sent. `network` is where it leads (`reaches`) and `type` is Electron's
+ * word for what it is for. A page going somewhere is not a page reaching for something: a sign-in
+ * ends on an address nobody can list beforehand, this machine included, so the top of a window
+ * goes where it is sent (`onPageNavigate`). Anything else a page loads, frames or connects to on
+ * this machine or its network needs the permission that names that network. A page that is on
+ * the network itself, by its own address, reaches its neighbours as it would in a browser, and
+ * still not this machine. */
+export function allowsRequest(network: Network | null, type: string, asker: PageKind, ask: Ask): boolean {
+  if (network === null || type === "mainFrame") return true;
+  if (network === "local-network" && reaches(ask.page) !== null) return true;
+  return allowsPermission(network, asker, ask);
 }
 
 /** where a navigation of the shell window's own page goes: it stays on the shell and nowhere else */

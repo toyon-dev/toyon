@@ -13,13 +13,24 @@ import {
   type Session,
   shell,
   type WebContents,
+  type WebFrameMain,
   webFrameMain,
 } from "electron";
 import { freeName } from "../src/downloads.ts";
 import { LostFrames } from "../src/frames.ts";
 import { classify } from "../src/origins.ts";
 import { failedTitle, pageTitle } from "../src/pageWindow.ts";
-import { type Ask, allowsPermission, asker, onNavigate, onOpen, onPageNavigate } from "../src/policy.ts";
+import {
+  type Ask,
+  allowsPermission,
+  allowsRequest,
+  asker,
+  onNavigate,
+  onOpen,
+  onPageNavigate,
+  reaches,
+  sender,
+} from "../src/policy.ts";
 
 export interface WindowSpec {
   /** the origins the shell's window may show at the top */
@@ -194,6 +205,17 @@ function guard(contents: WebContents, spec: WindowSpec, shows: "shell" | "page")
   });
 }
 
+/** the address of the frame a request came from and of each frame around it, innermost first */
+function around(frame: WebFrameMain | null | undefined): string[] {
+  const urls: string[] = [];
+  try {
+    for (let at = frame; at; at = at.parent) urls.push(at.url);
+  } catch {
+    // a frame gone between the request and this read has no address left to give
+  }
+  return urls;
+}
+
 /** Electron grants a page every permission it asks for unless told otherwise, so both of its
  * hooks answer from the one table (src/policy.ts), by whose page is asking. `inShell`: the page is
  * in the shell's window, at its top or in a frame. */
@@ -204,8 +226,11 @@ export function guardSession(
 ): void {
   // A check with no page behind it comes from a worker. One from this machine is the shell's or a
   // preview's; one from anywhere else gets what an outside page gets, whoever framed its page.
-  const where = (contents: WebContents | null, url: string) =>
-    contents ? inShell(contents) : classify(url, shells) !== "external";
+  const where = (contents: WebContents | null, url: string) => {
+    if (contents) return inShell(contents);
+    const kind = classify(url, shells);
+    return kind === "shell" || kind === "preview";
+  };
   const allows = (contents: WebContents | null, permission: string, isMainFrame: boolean, ask: Ask) =>
     allowsPermission(permission, asker(classify(ask.page, shells), isMainFrame, where(contents, ask.page)), ask);
   session.setPermissionCheckHandler((contents, permission, origin, details) =>
@@ -221,6 +246,22 @@ export function guardSession(
       }),
     ),
   );
+  // Chromium has a guard of its own for a public page reaching this machine, and Electron leaves
+  // it off: a refused permission changes what the page reads back, and the request is sent all the
+  // same. So every request is asked about here, before it is sent and again at each redirect.
+  session.webRequest.onBeforeRequest((details, done) => {
+    const network = reaches(details.url);
+    // most requests lead somewhere else, whoever sent them
+    if (network === null) return done({});
+    const frames = around(details.frame);
+    const page = sender(details.initiatorOrigin, frames);
+    if (page === null) return done({});
+    const kind = classify(page, shells);
+    // a worker has no frame: the shell's is the shell, any other is as a frame would be
+    const top = frames.length > 0 ? frames.length === 1 : kind === "shell";
+    const who = asker(kind, top, where(details.webContents ?? null, page));
+    done({ cancel: !allowsRequest(network, details.resourceType, who, { page }) });
+  });
   // A download goes to the Downloads folder under a name no file there has, as a browser's does,
   // and the Dock says when it is there. Left alone, Electron would stop and ask where to put it.
   session.on("will-download", (_event, item) => {

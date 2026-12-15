@@ -1,5 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { allowsPermission, asker, isSignInPage, onNavigate, onOpen, onPageNavigate, opensSignInApp } from "./policy.ts";
+import {
+  allowsPermission,
+  allowsRequest,
+  asker,
+  isSignInPage,
+  onNavigate,
+  onOpen,
+  onPageNavigate,
+  opensSignInApp,
+  reaches,
+  sender,
+} from "./policy.ts";
 
 describe("allowsPermission", () => {
   test("the shell reads and writes the clipboard, notifies and saves dropped files", () => {
@@ -108,6 +119,149 @@ describe("a sign-in page", () => {
     for (const url of ["https://com-okta-authenticator/", "okta-verify://x", "mailto:a@example.com", ""]) {
       expect(opensSignInApp(url)).toBe(false);
     }
+  });
+});
+
+describe("where a request leads", () => {
+  test("this machine, by any of its names and addresses", () => {
+    for (const url of [
+      "http://127.0.0.1:5173/",
+      "http://localhost:5173/api",
+      "http://LOCALHOST:5173/",
+      "http://localhost.:5173/",
+      "http://w3.toyon.localhost:10001/",
+      "ws://127.0.0.1:5173/hmr",
+      "wss://localhost/",
+      "http://127.8.9.10/",
+      "http://[::1]:3000/",
+      "http://0.0.0.0:3000/",
+      "http://[::]:3000/",
+      "http://[::ffff:127.0.0.1]/",
+      // one number, hex and short forms are all the same address once parsed
+      "http://2130706433/",
+      "http://0x7f.0.0.1/",
+      "http://127.1/",
+    ]) {
+      expect(reaches(url)).toBe("loopback-network");
+    }
+  });
+
+  test("the network around it, by address or by a name only that network answers", () => {
+    for (const url of [
+      "http://10.0.0.5/",
+      "http://172.16.0.1/",
+      "http://172.31.255.255:8080/",
+      "http://192.168.1.20:5173/",
+      "http://169.254.169.254/latest/meta-data",
+      "http://100.64.0.1/",
+      "http://100.127.255.254/",
+      "http://[fd12:3456:789a::1]/",
+      "http://[fe80::1]/",
+      "http://[::ffff:10.0.0.1]/",
+      "http://printer.local/",
+      "https://nas.local:5001/",
+    ]) {
+      expect(reaches(url)).toBe("local-network");
+    }
+  });
+
+  test("anywhere else, and an address that names no machine", () => {
+    for (const url of [
+      "https://example.com/",
+      "https://localhost.example.com/",
+      "https://notlocalhost/",
+      "https://example.local.com/",
+      "http://8.8.8.8/",
+      "http://172.32.0.1/",
+      "http://172.15.0.1/",
+      "http://100.128.0.1/",
+      "http://192.169.0.1/",
+      "http://128.0.0.1/",
+      "http://[2606:4700:10::6814:179a]/",
+      "http://[::ffff:8.8.8.8]/",
+      "blob:http://127.0.0.1:5173/0a1b",
+      "data:text/html,http://127.0.0.1/",
+      "about:blank",
+      "not an address",
+    ]) {
+      expect(reaches(url)).toBe(null);
+    }
+  });
+
+  test("a name says nothing about where it resolves", () => {
+    for (const url of ["http://lvh.me:5173/", "http://127.0.0.1.nip.io/", "https://local.example.com/"]) {
+      expect(reaches(url)).toBe(null);
+    }
+  });
+});
+
+describe("who sent a request", () => {
+  test("the origin that issued it, whatever frame it came through", () => {
+    expect(sender("https://example.com", ["https://other.example/"])).toBe("https://example.com");
+    expect(sender("http://localhost:5173", [])).toBe("http://localhost:5173");
+  });
+
+  test("a page with no origin of its own is the nearest page around it", () => {
+    expect(sender("null", ["about:srcdoc", "https://example.com/page"])).toBe("https://example.com/page");
+    expect(sender("null", ["data:text/html,x", "about:srcdoc", "http://localhost:5173/"])).toBe(
+      "http://localhost:5173/",
+    );
+    expect(sender(undefined, ["", "https://example.com/"])).toBe("https://example.com/");
+  });
+
+  test("a page with nothing around it stays nobody, and a request no page issued is the app's own", () => {
+    expect(sender("null", [])).toBe("null");
+    expect(sender("null", ["data:text/html,x"])).toBe("null");
+    expect(sender(undefined, [])).toBe(null);
+  });
+});
+
+describe("allowsRequest", () => {
+  const outside = { page: "https://example.com" };
+
+  test("an outside page in a window reaches nothing on this machine or its network", () => {
+    for (const type of ["xhr", "image", "script", "subFrame", "webSocket", "ping", "other"]) {
+      expect(allowsRequest("loopback-network", type, "external", outside)).toBe(false);
+      expect(allowsRequest("local-network", type, "external", outside)).toBe(false);
+    }
+  });
+
+  test("a request that leads anywhere else is sent, whoever asks", () => {
+    for (const who of ["shell", "preview", "external", "other"] as const) {
+      expect(allowsRequest(null, "xhr", who, outside)).toBe(true);
+    }
+  });
+
+  test("a window goes where a sign-in sends it, this machine included", () => {
+    expect(allowsRequest("loopback-network", "mainFrame", "external", outside)).toBe(true);
+    expect(allowsRequest("local-network", "mainFrame", "external", outside)).toBe(true);
+  });
+
+  test("a preview and the shell reach this machine and its network", () => {
+    for (const network of ["loopback-network", "local-network"] as const) {
+      expect(allowsRequest(network, "xhr", "preview", { page: "http://w3.toyon.localhost:10001" })).toBe(true);
+      expect(allowsRequest(network, "webSocket", "preview", { page: "https://w3.box.example" })).toBe(true);
+      expect(allowsRequest(network, "xhr", "shell", { page: "http://toyon.localhost:4141" })).toBe(true);
+    }
+  });
+
+  test("an Okta sign-in page reaches Okta Verify, and no page that only looks like one does", () => {
+    expect(allowsRequest("loopback-network", "xhr", "external", { page: "https://acme.okta.com" })).toBe(true);
+    for (const page of ["https://acme.okta.com.evil.example", "http://acme.okta.com", "null"]) {
+      expect(allowsRequest("loopback-network", "xhr", "external", { page })).toBe(false);
+    }
+  });
+
+  test("a page served from the network reaches its neighbours and itself, and still not this machine", () => {
+    for (const page of ["http://192.168.1.20:5173", "http://10.0.0.5", "https://nas.local:5001"]) {
+      expect(allowsRequest("local-network", "xhr", "external", { page })).toBe(true);
+      expect(allowsRequest("loopback-network", "xhr", "external", { page })).toBe(false);
+    }
+  });
+
+  test("the top of the shell's window, when it is not the shell, reaches nothing", () => {
+    expect(allowsRequest("loopback-network", "xhr", "other", outside)).toBe(false);
+    expect(allowsRequest("loopback-network", "xhr", "other", { page: "null" })).toBe(false);
   });
 });
 

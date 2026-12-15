@@ -382,7 +382,7 @@ export function createMachine(init: MachineInit, env: MachineEnv): Machine {
       // to what the first had just stored
       storedVersion: storage.get(STORAGE.version),
       // how the window is laid out is the window's, whichever machine it shows
-      storedRailOpen: read(STORAGE.rail) === "1",
+      storedRailOpen: storedRail(read(STORAGE.rail)),
       storedChatSide: read(STORAGE.chatSide) === "right" ? "right" : "left",
       storedBlackGround: read(STORAGE.blackGround) === "1",
       storedLayouts: storedLayouts(read(STORAGE.layouts)),
@@ -570,6 +570,11 @@ export function createMachine(init: MachineInit, env: MachineEnv): Machine {
       keeper.dispose();
     },
   };
+}
+
+/** Nothing stored is a window that never chose, and the store's own default answers for it. */
+function storedRail(raw: string | null): boolean | undefined {
+  return raw === null ? undefined : raw === "1";
 }
 
 function read(key: string): string | null {

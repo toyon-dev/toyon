@@ -1192,7 +1192,8 @@ export interface InitialOpts {
   storedRepo?: string | null;
   /** the daemon's version the last page on this machine ran, for the what's-new chip */
   storedVersion?: string | null;
-  /** the worktree panel was left open, so it starts open rather than peeking */
+  /** how the worktree panel was left: open, or shut to the strip that peeks. Unset on a window
+   * that never chose, which starts open because the strip alone is dots with no titles. */
   storedRailOpen?: boolean;
   /** the side the chat dock was left on */
   storedChatSide?: ChatSide;
@@ -1276,7 +1277,7 @@ export function initialState(opts: InitialOpts): State {
     editCommit: 0,
     focusChat: 0,
     walked: 0,
-    railOpen: opts.storedRailOpen ?? false,
+    railOpen: opts.storedRailOpen ?? true,
     chatSide: opts.storedChatSide ?? "left",
     blackGround: opts.storedBlackGround ?? false,
     focusRail: 0,

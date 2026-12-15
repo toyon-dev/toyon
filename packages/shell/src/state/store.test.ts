@@ -3576,6 +3576,16 @@ describe("new-project view", () => {
   });
 });
 
+describe("worktree panel", () => {
+  test("a window that never chose starts with the panel open", () => {
+    expect(initialState({ clientId: ME }).railOpen).toBe(true);
+  });
+  test("a reload keeps the panel the way it was left", () => {
+    expect(initialState({ clientId: ME, storedRailOpen: false }).railOpen).toBe(false);
+    expect(initialState({ clientId: ME, storedRailOpen: true }).railOpen).toBe(true);
+  });
+});
+
 describe("chat side", () => {
   test("the chat stands on the right until told otherwise", () => {
     expect(initial.chatSide).toBe("left");

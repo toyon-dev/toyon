@@ -94,7 +94,7 @@ Each feature with how to reach it. The short list and the automatic features are
 | Command palette | <kbd>⌘⇧P</kbd>, or <kbd>F1</kbd> in Firefox. |
 | Open a project | <kbd>⌘O</kbd>. Opens a folder, or clones from a git URL. |
 | Settings and shortcuts | <kbd>⌘,</kbd> lists every shortcut. |
-| Theme | <kbd>⌘,</kbd>. "mode" is light, dark, follow system or follow daylight. "theme" lists Toyon's themes, the themes of extensions installed in VS Code, Cursor or Windsurf, and files in `~/.toyon/themes`. "import a VS Code theme" in the command palette adds one from a file. |
+| Theme | <kbd>⌘,</kbd>. "theme" lists Toyon's themes, the themes of extensions installed in VS Code, Cursor or Windsurf, and files in `~/.toyon/themes`. "mode" is light, dark, follow system or follow daylight. "import a VS Code theme" in the command palette adds one from a file. |
 | Chat side | "chat side" under <kbd>⌘,</kbd> puts the chat on the left or the right. |
 | Keep the Mac awake | "keep awake" in settings. See [settings.md](settings.md#sleep). |
 | Release notes | After an update, a chip in the top bar opens them. |

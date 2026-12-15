@@ -16,6 +16,7 @@ import {
   resolveTheme,
   themeColorKeys,
   themeFamilies,
+  themeLabel,
   themeToCssVars,
   toyonDark,
   vscodeDark2026,
@@ -213,6 +214,15 @@ describe("families", () => {
     expect(byName.Solo?.dark?.id).toBe("vscode:a.x:solo");
     // every theme lands in exactly one family
     expect(fams.flatMap((f) => [f.dark, f.light].filter(Boolean)).length).toBe(builtinThemes.length + ext.length);
+  });
+  test("themeLabel names the theme in effect by its family, as the picker lists it", () => {
+    const all = [...builtinThemes, ...ext];
+    const night = { system: true, daylight: true };
+    const p = { mode: "system" as const, dark: toyonDark.id, light: "vscode:a.x:one-light" };
+    expect(themeLabel(p, all, night)).toBe("Toyon");
+    expect(themeLabel(p, all, { system: false, daylight: false })).toBe("One");
+    // a single with no pair keeps what is left of its own name
+    expect(themeLabel({ ...p, dark: "vscode:a.x:solo" }, all, night)).toBe("Solo");
   });
   test("pickFamily fills the slots it has and keeps appearance unless it can't paint it", () => {
     const fams = themeFamilies(builtinThemes);

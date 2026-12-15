@@ -1078,21 +1078,23 @@ export interface ThemeFamily {
   light?: Theme;
 }
 
+/** a theme's family name: the one it declares, else its own name less the word for its kind */
+const familyName = (t: Theme) =>
+  t.family ??
+  (t.name
+    .replace(/\b(dark|light)\b/gi, "")
+    .replace(/\s+/g, " ")
+    .trim() ||
+    t.name);
+
 /** picker rows: a dark/light pair collapses into one family; singles stand alone */
 export function themeFamilies(themes: Theme[]): ThemeFamily[] {
   const out: ThemeFamily[] = [];
   const seen = new Set<string>();
-  const derive = (t: Theme) =>
-    t.family ??
-    (t.name
-      .replace(/\b(dark|light)\b/gi, "")
-      .replace(/\s+/g, " ")
-      .trim() ||
-      t.name);
   for (const t of themes) {
     if (seen.has(t.id)) continue;
     const sib = pairOf(t, themes);
-    const fam: ThemeFamily = { name: derive(t) };
+    const fam: ThemeFamily = { name: familyName(t) };
     fam[t.kind] = t;
     seen.add(t.id);
     if (sib) {
@@ -1102,6 +1104,14 @@ export function themeFamilies(themes: Theme[]): ThemeFamily[] {
     out.push(fam);
   }
   return out;
+}
+
+/** The theme in effect under the name the picker lists it by, its family's: "Toyon" and not
+ * "Toyon Dark". Which of the pair shows is the mode's to say, and a setting that names the theme
+ * beside one that names the mode would say it twice. */
+export function themeLabel(prefs: ThemePrefs, themes: Theme[], dark: DarkNow): string {
+  const t = resolveTheme(prefs, themes, dark);
+  return themeFamilies(themes).find((f) => f[t.kind]?.id === t.id)?.name ?? familyName(t);
 }
 
 /** choose a family: fills every slot it has; a fixed appearance the family can't paint follows the kind it does have */

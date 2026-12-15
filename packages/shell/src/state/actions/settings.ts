@@ -1,4 +1,4 @@
-import { type KeepAwakeMode, resolveTheme, type ThemePrefs } from "@toyon/shared";
+import { type KeepAwakeMode, type ThemePrefs, themeLabel } from "@toyon/shared";
 import { clipboardOfferState, setClipboardOffer } from "../../app/clipboardOffer.ts";
 import { grouped, type MenuEntry } from "../../ui/menu.ts";
 import { githubLabel } from "../github.ts";
@@ -57,7 +57,7 @@ export function settingsItems(s: SettingsState, { sock, dispatch }: Deps): MenuE
       {
         id: "theme",
         label: "theme…",
-        detail: resolveTheme(prefs, s.themes, darkNow(s)).name,
+        detail: themeLabel(prefs, s.themes, darkNow(s)),
         sub: true,
         onClick: () => dispatch({ a: "open", overlay: { kind: "theme", slot: "theme" } }),
       },

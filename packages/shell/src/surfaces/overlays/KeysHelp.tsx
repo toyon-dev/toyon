@@ -4,7 +4,7 @@ import {
   CHORD_SECTIONS,
   chordsInSection,
   describeManaged,
-  resolveTheme,
+  themeLabel,
 } from "@toyon/shared";
 import { useEffect } from "react";
 import { CHECK_SETTLE_MS, versionRow } from "../../app/versionRow.ts";
@@ -64,18 +64,18 @@ export function KeysHelp() {
       <div className="keys-card">
         <div>
           <div className="section-title keys-h">Appearance</div>
-          {/* mode first: the theme row shows the theme resolved for the current mode, so mode is
-              the decision and theme follows it */}
+          {/* theme first, the order the gear's menu lists them in: a pick fills the light and the
+              dark slot together, so it does not wait on the mode, which only says which slot shows */}
+          <div className="keys-setting">
+            <span className="keys-d">theme</span>
+            <Button variant="field" mono onClick={() => open({ a: "open", overlay: { kind: "theme", slot: "theme" } })}>
+              {themeLabel(prefs, themes, dark)}
+            </Button>
+          </div>
           <div className="keys-setting">
             <span className="keys-d">mode</span>
             <Button variant="field" mono onClick={() => open({ a: "open", overlay: { kind: "appearance" } })}>
               {appearanceLabel[prefs.mode]}
-            </Button>
-          </div>
-          <div className="keys-setting">
-            <span className="keys-d">theme</span>
-            <Button variant="field" mono onClick={() => open({ a: "open", overlay: { kind: "theme", slot: "theme" } })}>
-              {resolveTheme(prefs, themes, dark).name}
             </Button>
           </div>
           {/* two values, so the row is the switch: a press flips it and nothing opens */}

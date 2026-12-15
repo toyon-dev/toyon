@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { CHORDS, chordKeydown, matchChord } from "@toyon/shared";
-import { accelerator, menuLabel, menuTemplate, pageMenuTemplate } from "./menu.ts";
+import { CHORD_LABELS, CHORDS, chordKeydown, MENU_TOGGLES, matchChord } from "@toyon/shared";
+import {
+  accelerator,
+  daemonItems,
+  menuLabel,
+  menuTemplate,
+  pageMenuTemplate,
+  readChecks,
+  SYSTEM_EDIT_ITEMS_OFF,
+} from "./menu.ts";
 
 const entries = menuTemplate().flatMap((s) => s.items);
 const chords = entries.filter((e) => e.kind === "chord");
@@ -24,11 +32,54 @@ describe("menuTemplate", () => {
     for (const k of keys) expect(ROLE_KEYS).not.toContain(k);
   });
 
+  test("reloading the shell has the key a browser tab reloads it with", () => {
+    expect(entries.find((e) => e.kind === "act" && e.act === "reload-shell")).toMatchObject({
+      accelerator: "Cmd+Shift+R",
+    });
+  });
+
   test("the keys the shell owns are not handed to the system's reload and close", () => {
     const roles = entries.flatMap((e) => (e.kind === "role" ? [e.role] : []));
     expect(roles).not.toContain("reload");
     expect(roles).not.toContain("forceReload");
     expect(roles).not.toContain("close");
+  });
+});
+
+describe("the menus follow the shortcuts card", () => {
+  const sectionsOf = (label: string) =>
+    (menuTemplate().find((s) => s.label === label)?.items ?? []).flatMap((e) =>
+      e.kind === "chord" ? [CHORD_LABELS[e.id].section] : [],
+    );
+
+  test("a key is under the same word in the menu bar as on the card", () => {
+    expect(new Set(sectionsOf("Find"))).toEqual(new Set(["Find"]));
+    expect(new Set(sectionsOf("Preview"))).toEqual(new Set(["Preview"]));
+    expect(new Set(sectionsOf("View"))).toEqual(new Set(["Panels"]));
+    // File is the card's Worktrees, with the key that closes a pane
+    expect(new Set(sectionsOf("File"))).toEqual(new Set(["Worktrees", "Panels"]));
+    expect(sectionsOf("Edit")).toEqual([]);
+  });
+
+  test("no chord a text field keeps is named: the menu would take the key from the field", () => {
+    for (const e of chords) expect(CHORDS.find((c) => c.id === e.id)?.textKeeps).toBeUndefined();
+  });
+});
+
+describe("the marks beside the toggles", () => {
+  test("each toggle is one item, and no other item takes a mark", () => {
+    const marked = chords.filter((e) => e.check).map((e) => e.id);
+    expect([...marked].sort()).toEqual([...MENU_TOGGLES].sort());
+  });
+
+  test("what the shell says is read whole or not at all", () => {
+    const on = Object.fromEntries(MENU_TOGGLES.map((id) => [id, id === "terminal"]));
+    expect(readChecks(on)).toEqual(on as ReturnType<typeof readChecks>);
+    expect(readChecks({ ...on, more: true })).toEqual(on as ReturnType<typeof readChecks>);
+    expect(readChecks({ ...on, terminal: "yes" })).toBeNull();
+    expect(readChecks({ terminal: true })).toBeNull();
+    expect(readChecks(null)).toBeNull();
+    expect(readChecks("terminal")).toBeNull();
   });
 });
 
@@ -62,6 +113,57 @@ describe("updates in the menu", () => {
   test("a check is always offered, and the restart only once the app has something to install", () => {
     expect(acts.find((e) => e.act === "check-updates")?.hidden).toBeUndefined();
     expect(acts.find((e) => e.act === "restart-update")?.hidden).toBe(true);
+  });
+});
+
+describe("start and stop in the menu", () => {
+  const app = menuTemplate()[0]?.items ?? [];
+  const at = (act: string) => app.findIndex((e) => e.kind === "act" && e.act === act);
+
+  test("they share one place: start is not shown until Toyon is found stopped, and sits on stop", () => {
+    expect(app[at("start")]).toMatchObject({ hidden: true });
+    expect(app[at("stop-quit")]).not.toHaveProperty("hidden");
+    expect(at("stop-quit")).toBe(at("start") + 1);
+  });
+
+  test("one of the two is shown, never both and never neither", () => {
+    expect(daemonItems(true)).toEqual({ start: false, "stop-quit": true });
+    expect(daemonItems(false)).toEqual({ start: true, "stop-quit": false });
+  });
+});
+
+describe("what macOS adds to a menu by itself", () => {
+  const both = [menuTemplate(), pageMenuTemplate()];
+
+  test("full screen is one item of the app's own, never the role macOS doubles", () => {
+    for (const sections of both) {
+      const items = sections.flatMap((s) => s.items);
+      expect(items.filter((e) => e.kind === "role" && e.role === "togglefullscreen")).toEqual([]);
+      expect(items.filter((e) => e.kind === "act" && e.act === "fullscreen")).toHaveLength(1);
+    }
+  });
+
+  test("the Edit menu's extras are turned off, and the emoji picker keeps its key", () => {
+    expect(Object.keys(SYSTEM_EDIT_ITEMS_OFF).sort()).toEqual([
+      "NSAutoFillSystemInsertMenuEnabled",
+      "NSDisabledCharacterPaletteMenuItem",
+      "NSDisabledDictationMenuItem",
+    ]);
+    for (const sections of both) {
+      const edit = sections.find((s) => s.role === "editMenu")?.items ?? [];
+      expect(edit.find((e) => e.kind === "act" && e.act === "emoji")).toMatchObject({
+        accelerator: "Ctrl+Cmd+Space",
+        hidden: true,
+      });
+    }
+  });
+});
+
+describe("the help menu", () => {
+  const help = menuTemplate().find((s) => s.role === "help")?.items ?? [];
+
+  test("the manual, the notes, the source, a place to report, and the logs", () => {
+    expect(help.flatMap((e) => (e.kind === "act" ? [e.act] : []))).toEqual(["help", "notes", "repo", "report", "logs"]);
   });
 });
 
@@ -99,6 +201,7 @@ describe("menuLabel", () => {
     expect(menuLabel("new")).toBe("New Worktree");
     expect(menuLabel("search")).toBe("Search in Files");
     expect(menuLabel("reload")).toBe("Reload Preview");
+    expect(menuLabel("refs")).toBe("Open Branch or PR");
     expect(menuLabel("composer")).toBe("Chat Panel");
   });
 });

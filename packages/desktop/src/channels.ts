@@ -3,3 +3,6 @@
 
 /** the shell asks for the app's pointer on a point of one preview */
 export const POINT_CHANNEL = "toyon:point";
+
+/** the shell says which of the menu's toggles are on */
+export const CHECKS_CHANNEL = "toyon:checks";

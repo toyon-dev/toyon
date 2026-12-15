@@ -99,5 +99,5 @@ Each feature with how to reach it. The short list and the automatic features are
 | Keep the Mac awake | "keep awake" in settings. See [settings.md](settings.md#sleep). |
 | Release notes | After an update, a chip in the top bar opens them. |
 | When Toyon is not running | A tab on the same machine shows the command that starts it. The tab opens Toyon when it answers. The Mac app starts Toyon itself. |
-| Mac app menus | The Toyon menu has "Check for Updates", "Install Command Line Tool" and "Stop Toyon and Quit". The View menu has "Reload Toyon" and "Developer Tools". The Help menu has "Show Logs". |
+| Mac app menus | The Toyon menu has "Check for Updates", "Install Command Line Tool" and "Stop Toyon and Quit". "Start Toyon" takes its place while Toyon is stopped. The File, Find, View and Preview menus list the shortcuts above; a panel that is open has a checkmark in the View menu. The View menu also has "Reload Toyon" (<kbd>⌘⇧R</kbd>) and "Developer Tools". The Help menu has "Release Notes", "Toyon on GitHub", "Report a Problem" and "Show Logs". |
 | On a phone | The last known chats are readable when Toyon cannot be reached. Add Toyon to the home screen to send it files from the share sheet. "OLED black" in settings makes the dark theme black. |

@@ -1,4 +1,4 @@
-import { APP_WINDOW_FEATURES } from "@toyon/shared";
+import { APP_WINDOW_FEATURES, type MenuChecks } from "@toyon/shared";
 
 /** Whether this page is the Mac app's own window (packages/desktop). The app marks its user agent,
  * and the inline script in index.html turns that into `data-mac-app` on the root element before
@@ -19,8 +19,12 @@ declare global {
   interface Window {
     /** What the Mac app hands its own window's page and no frame inside it (desktop preload.ts):
      * its pointer put on a point of one preview's viewport, in that page's CSS pixels. `frame` is
-     * the worktree, as the frame's `data-frame` names it. */
-    toyonApp?: { point?: (ask: { frame: string; at: [x: number, y: number] }) => Promise<boolean> };
+     * the worktree, as the frame's `data-frame` names it. And the marks in its menu, which it
+     * is told. */
+    toyonApp?: {
+      point?: (ask: { frame: string; at: [x: number, y: number] }) => Promise<boolean>;
+      checks?: (on: MenuChecks) => void;
+    };
   }
 }
 
@@ -32,4 +36,13 @@ export function appPointer(): ((id: string, at: [x: number, y: number]) => Promi
   if (!inMacApp()) return null;
   const point = globalThis.window?.toyonApp?.point;
   return typeof point === "function" ? (id, at) => point({ frame: id, at }) : null;
+}
+
+/** The marks in the Mac app's menu, where this page has one: the menu shows which panels are open
+ * and cannot see the shell, so it is told. A browser tab has no menu, and an app from before the
+ * marks takes none. */
+export function appMenuMarks(): ((on: MenuChecks) => void) | null {
+  if (!inMacApp()) return null;
+  const checks = globalThis.window?.toyonApp?.checks;
+  return typeof checks === "function" ? checks : null;
 }

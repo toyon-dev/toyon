@@ -8,11 +8,15 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   APP_CHORD_EVENT,
+  APP_MENU_EVENT,
   APP_PAGE_EVENT,
+  type AppMenuAsk,
   type AppPageNote,
   type ChordMenuPress,
   DAEMON_FILES,
   HEALTH_FRESH_QUERY,
+  MENU_TOGGLES,
+  type MenuChecks,
 } from "@toyon/shared";
 import {
   app,
@@ -25,12 +29,22 @@ import {
   powerMonitor,
   session,
   shell,
+  systemPreferences,
   type WebContents,
 } from "electron";
-import { POINT_CHANNEL } from "../src/channels.ts";
+import { CHECKS_CHANNEL, POINT_CHANNEL } from "../src/channels.ts";
 import { linkDialog, linkOffered, linkOnce, readOutcome } from "../src/cliLink.ts";
 import { cliEnv, type DaemonInfra, DaemonLink, daemonPlace } from "../src/daemon.ts";
-import { type MenuAct, type MenuEntry, type MenuSection, menuTemplate, pageMenuTemplate } from "../src/menu.ts";
+import {
+  daemonItems,
+  type MenuAct,
+  type MenuEntry,
+  type MenuSection,
+  menuTemplate,
+  pageMenuTemplate,
+  readChecks,
+  SYSTEM_EDIT_ITEMS_OFF,
+} from "../src/menu.ts";
 import { classify } from "../src/origins.ts";
 import { type DebuggerPort, Pointer, readPoint } from "../src/pointer.ts";
 import { locateRuntime, readBuild } from "../src/runtime.ts";
@@ -39,7 +53,7 @@ import { appUserAgent } from "../src/userAgent.ts";
 import { updaterPort } from "./updater.ts";
 import { createWindow, guardSession, startingPage, tellPage } from "./window.ts";
 
-/** how often a window that is open asks whether the daemon is still there */
+/** how often the app asks whether the daemon is still there */
 const WATCH_MS = 5000;
 /** how often the app looks at whether there is an update to fetch or put in place */
 const UPDATE_TICK_MS = 10_000;
@@ -47,7 +61,8 @@ const UPDATE_TICK_MS = 10_000;
 const UNATTENDED_S = 120;
 
 const DOCS = "https://toyon.dev/docs/";
-const NOTES = "https://github.com/toyon-dev/toyon/blob/main/CHANGELOG.md";
+const REPO = "https://github.com/toyon-dev/toyon";
+const NOTES = `${REPO}/blob/main/CHANGELOG.md`;
 
 const build = readBuild(JSON.parse(readFileSync(join(app.getAppPath(), "package.json"), "utf8")));
 
@@ -309,6 +324,7 @@ function connect(): Promise<void> {
           otherAccepted = true;
         }
       }
+      daemonIs(started.ok);
       if (started.ok) {
         await win.loadURL(started.url);
         await flush();
@@ -371,6 +387,8 @@ function open(): void {
   win.on("closed", () => {
     win = null;
     pointer = null;
+    // no window, so no panel is open in one
+    mark(null);
   });
   // A load that failed outright: the daemon is gone and the page that was showing is too. -3 is
   // a load this process cut short itself, to start another.
@@ -466,11 +484,32 @@ async function act(what: MenuAct): Promise<void> {
     case "devtools":
       win?.webContents.openDevTools({ mode: "detach" });
       break;
+    case "fullscreen": {
+      const front = BrowserWindow.getFocusedWindow();
+      front?.setFullScreen(!front.isFullScreen());
+      break;
+    }
+    case "emoji":
+      app.showEmojiPanel();
+      break;
     case "help":
       await shell.openExternal(DOCS);
       break;
     case "notes":
-      await shell.openExternal(NOTES);
+      // The shell reads the notes of the version that is running, from the daemon. With no shell
+      // in the window to ask, the browser shows the newest ones.
+      if (win && classify(win.webContents.getURL(), shells) === "shell") {
+        open();
+        tellPage(win.webContents, APP_MENU_EVENT, "release-notes" satisfies AppMenuAsk);
+      } else {
+        await shell.openExternal(NOTES);
+      }
+      break;
+    case "repo":
+      await shell.openExternal(REPO);
+      break;
+    case "report":
+      await shell.openExternal(`${REPO}/issues/new`);
       break;
     case "logs":
       shell.showItemInFolder(join(place.home, DAEMON_FILES.log));
@@ -484,12 +523,20 @@ function menuItem(entry: MenuEntry): MenuItemConstructorOptions {
       return { type: "separator" };
     case "role":
       return { role: entry.role as MenuItemConstructorOptions["role"] };
-    case "chord":
+    case "chord": {
+      const toggle = entry.check ? MENU_TOGGLES.find((id) => id === entry.id) : undefined;
       return {
         label: entry.label,
         accelerator: entry.accelerator,
-        click: (_item, _window, event) => pressChord({ id: entry.id, byKey: event.triggeredByAccelerator === true }),
+        ...(toggle ? { id: toggle, type: "checkbox" as const, checked: checks?.[toggle] ?? false } : {}),
+        click: (item, _window, event) => {
+          // A checkbox marks itself on a press. The mark is the shell's to give: the press may
+          // do nothing where the keyboard is, and the shell says so once the panel has moved.
+          if (toggle) item.checked = checks?.[toggle] ?? false;
+          pressChord({ id: entry.id, byKey: event.triggeredByAccelerator === true });
+        },
       };
+    }
     case "act":
       return {
         id: entry.act,
@@ -519,6 +566,29 @@ function installMenu(): void {
   Menu.setApplicationMenu(menus.shell);
 }
 
+/** which of the menu's toggles the shell last said are on; null with no shell to say */
+let checks: MenuChecks | null = null;
+
+/** Mark the panels that are open and the preview that fills the window, as the shell tells it. */
+function mark(on: MenuChecks | null): void {
+  checks = on;
+  for (const id of MENU_TOGGLES) {
+    const item = menus?.shell.getMenuItemById(id);
+    if (item) item.checked = on?.[id] ?? false;
+  }
+}
+
+/** The Toyon menu offers Start while Toyon is not running and Stop while it is, as the app last
+ * heard: from its own start, and from the watch below for a Toyon stopped from a terminal. */
+function daemonIs(up: boolean): void {
+  for (const menu of menus ? [menus.shell, menus.page] : []) {
+    for (const [id, shown] of Object.entries(daemonItems(up))) {
+      const item = menu.getMenuItemById(id);
+      if (item) item.visible = shown;
+    }
+  }
+}
+
 /** The menu bar follows the window in front. A menu's keys go to the app whichever window has the
  * keyboard, and the shell's chords pressed over a page's window would act on the shell behind it. */
 function showMenu(front: BrowserWindow | null): void {
@@ -536,6 +606,8 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.userAgentFallback = appUserAgent(app.userAgentFallback, app.getName(), app.getVersion());
+  // read by macOS once, before the app is ready
+  systemPreferences.registerDefaults(SYSTEM_EDIT_ITEMS_OFF);
   // The shell asks for the pointer on a point of a preview. Heard only from the page at the top
   // of the window while that page is the shell: a frame has no way to send this, and a page the
   // window should never be on gets no answer but no.
@@ -545,6 +617,15 @@ if (!app.requestSingleInstanceLock()) {
     if (classify(from.url, shells) !== "shell") return false;
     const ask = readPoint(raw);
     return ask ? pointer.move(ask) : false;
+  });
+  // The shell says which panels are open. Heard from the shell at the top of the window alone, as
+  // the pointer is asked for above.
+  ipcMain.on(CHECKS_CHANNEL, (event, raw: unknown) => {
+    const from = event.senderFrame;
+    if (!win || !from || from !== win.webContents.mainFrame) return;
+    if (classify(from.url, shells) !== "shell") return;
+    const on = readChecks(raw);
+    if (on) mark(on);
   });
   app.on("second-instance", open);
   // both can arrive before the app is ready, as the reason it was started
@@ -573,9 +654,10 @@ if (!app.requestSingleInstanceLock()) {
     // left alone, and the shell says it is not running.
     setInterval(() => void updates.tick().catch(() => {}), UPDATE_TICK_MS);
     setInterval(() => {
-      if (!win || connecting || build.dev?.url) return;
+      if (connecting || build.dev?.url) return;
       void link.health().then((up) => {
-        if (!up && link.crashed()) void connect();
+        daemonIs(up !== null);
+        if (!up && win && link.crashed()) void connect();
       });
     }, WATCH_MS);
   });

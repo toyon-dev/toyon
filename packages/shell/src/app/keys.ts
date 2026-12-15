@@ -1,5 +1,7 @@
 import {
   APP_CHORD_EVENT,
+  APP_MENU_EVENT,
+  type AppMenuAsk,
   type ChordId,
   type ChordMenuPress,
   chordKeydown,
@@ -35,12 +37,15 @@ import {
 import { viewedStep } from "../state/viewed.ts";
 import { paneStreams } from "../surfaces/terminal/termTabs.ts";
 import { ownWindow } from "../surfaces/util.ts";
+import { openOut } from "../ui/links.ts";
 import { type PaneKind, paneInHand } from "../ui/Pane.tsx";
-import { inMacApp } from "./macApp.ts";
+import { appMenuMarks, inMacApp } from "./macApp.ts";
+import { menuChecks } from "./menuChecks.ts";
 import { previewBus, togglePick } from "./previewBus.ts";
 import { createHeldRun, createWalkPeek } from "./railPeek.ts";
 import { railWalk } from "./railWalk.ts";
 import { unseenJump } from "./unseenJump.ts";
+import { releaseUrl } from "./versionRow.ts";
 
 /** the chords a focused Monaco keeps for itself (see useChords) */
 const MONACO_OWNS = new Set<ChordId>(["design", "chats"]);
@@ -124,6 +129,14 @@ export function useChords() {
       if (!press || !init) return;
       if (press.byKey && heard?.id === press.id && performance.now() - heard.at < MENU_ECHO_MS) return;
       window.dispatchEvent(new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }));
+    };
+    // An item of that menu that is no chord. The new-project view stands for every pane and shows
+    // no view over its draft, so there the notes open beside the app.
+    const onAppMenu = (ev: Event) => {
+      if ((ev as CustomEvent<AppMenuAsk | undefined>).detail !== "release-notes") return;
+      const s = store.getState();
+      if (s.newProject) openOut(releaseUrl(s.version));
+      else store.dispatch({ a: "open-release-notes" });
     };
     const onKey = (e: KeyboardEvent) => {
       onMods(e);
@@ -402,6 +415,7 @@ export function useChords() {
     window.addEventListener("keydown", onFolderEscape, true);
     window.addEventListener("keydown", onKey);
     if (inMacApp()) window.addEventListener(APP_CHORD_EVENT, onMenu);
+    if (inMacApp()) window.addEventListener(APP_MENU_EVENT, onAppMenu);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("pointermove", onMods);
     window.addEventListener("pointerdown", onMods);
@@ -411,6 +425,7 @@ export function useChords() {
       window.removeEventListener("keydown", onFolderEscape, true);
       window.removeEventListener("keydown", onKey);
       window.removeEventListener(APP_CHORD_EVENT, onMenu);
+      window.removeEventListener(APP_MENU_EVENT, onAppMenu);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("pointermove", onMods);
       window.removeEventListener("pointerdown", onMods);
@@ -419,6 +434,23 @@ export function useChords() {
       endPeek();
     };
   }, [store, sock]);
+
+  // The Mac app's menu marks the panels that are on screen, and only the shell knows which are:
+  // it is told now and whenever one changes.
+  useEffect(() => {
+    const tell = appMenuMarks();
+    if (!tell) return;
+    let last = "";
+    const send = () => {
+      const on = menuChecks(store.getState());
+      const now = JSON.stringify(on);
+      if (now === last) return;
+      last = now;
+      tell(on);
+    };
+    send();
+    return store.subscribe(send);
+  }, [store]);
 
   // The picker's second verb rides alt and its second destination rides shift, and the chord that
   // armed the picker left focus in the shell: the frame sees no key at all until something is
